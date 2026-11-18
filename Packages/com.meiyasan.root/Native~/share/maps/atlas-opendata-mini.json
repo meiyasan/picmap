@@ -1,0 +1,22 @@
+{
+  "_comment": "ATLAS 13 TeV open data for education (2020 release), the 'mini' ntuples (1lep, 2lep, 4lep, GamGam ...): one tree, mini; each object kind an array of branches (lep_pt, lep_eta, ...), momenta and energies in MeV. Reconstructed objects only: no generator particles, hits or trajectories. Charged leptons are drawn as tracks from the origin (no vertex position is kept; taus have no charge here; lep_z0 is relative to the primary vertex), followed through the field. The missing transverse momentum is one invisible object across the beam. lep_type is 11 or 13.",
+  "name": "ATLAS open data mini ntuple",
+  "tree": "mini",
+  "detect": ["lep_n", "lep_pt", "lep_type", "met_et"],
+  "units": { "length": "mm", "energy": "MeV" },
+  "header": { "run": "runNumber", "event": "eventNumber" },
+  "collections": [
+    { "name": "Leptons", "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "pt": "lep_pt", "eta": "lep_eta", "phi": "lep_phi",
+      "mass": "0.510999*(lep_type == 11) + 105.658*(lep_type == 13)",
+      "charge": "lep_charge", "pdg": "-lep_type*lep_charge" },
+    { "name": "Photons", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "photon_pt", "eta": "photon_eta", "phi": "photon_phi", "mass": 0, "pdg": 22 },
+    { "name": "Taus", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "tau_pt", "eta": "tau_eta", "phi": "tau_phi", "mass": 1776.86, "pdg": 15 },
+    { "name": "Jets", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "jet_pt", "eta": "jet_eta", "phi": "jet_phi", "mass": 0, "pdg": 0 },
+    { "name": "MissingET", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "met_et", "eta": 0, "phi": "met_phi", "mass": 0, "pdg": 12 }
+  ]
+}

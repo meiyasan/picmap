@@ -1,0 +1,147 @@
+{
+ "format": 1,
+ "folder": "shape_nested_spheres",
+ "name": "Nested spheres",
+ "mode": "outreach",
+ "about": "Three hollow balls, one inside the other. No flat map keeps them nested: watch them come apart.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "position",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 1.849944601417519e-05,
+   "max": 0.9999337196350098,
+   "file": "fields/position.bytes"
+  },
+  {
+   "name": "part",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "inner",
+    "middle",
+    "outer"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/part.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "shape",
+   "title": "The shape",
+   "method": "shape",
+   "dims": 3,
+   "settings": "as it is, in 3-D",
+   "group": "",
+   "file": "maps/shape.bytes",
+   "quality": -1.0
+  },
+  {
+   "name": "umap2_n5_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.1.bytes",
+   "quality": 0.8371000289916992
+  },
+  {
+   "name": "umap2_n5_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.5.bytes",
+   "quality": 0.8680833578109741
+  },
+  {
+   "name": "umap2_n15_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.1.bytes",
+   "quality": 0.8947999477386475
+  },
+  {
+   "name": "umap2_n15_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.5.bytes",
+   "quality": 0.8743166327476501
+  },
+  {
+   "name": "umap2_n50_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.1.bytes",
+   "quality": 0.8810666799545288
+  },
+  {
+   "name": "umap2_n50_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.5.bytes",
+   "quality": 0.8536666631698608
+  },
+  {
+   "name": "umap2_n200_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.1.bytes",
+   "quality": 0.8455999493598938
+  },
+  {
+   "name": "umap2_n200_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.5.bytes",
+   "quality": 0.8182666897773743
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "its shadow: the two widest directions",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.5792499780654907
+  }
+ ],
+ "atlases": [],
+ "glyph": false,
+ "default_map": "shape",
+ "default_color": "position",
+ "n_pcs": 3,
+ "pc_variance": [
+  0.3366324353166986,
+  0.3361606495478657,
+  0.32720691513543576
+ ],
+ "k_neighbors": 10
+}

@@ -1,0 +1,67 @@
+{
+ "datasets": [
+  {
+   "folder": "mnist",
+   "name": "Handwritten digits (MNIST)",
+   "mode": "standard",
+   "n": 20000,
+   "about": "20000 handwritten digits, 28 x 28 pixels each. Every point is one digit, placed by how its 784 pixels compare with the others'. Data: MNIST (LeCun, Cortes, Burges), CC BY-SA 3.0."
+  },
+  {
+   "folder": "shape_torus",
+   "name": "Torus",
+   "mode": "outreach",
+   "n": 6000,
+   "about": "A ring doughnut. It has a hole, so it cannot be laid flat without a cut."
+  },
+  {
+   "folder": "shape_knot",
+   "name": "Knot",
+   "mode": "outreach",
+   "n": 6000,
+   "about": "A trefoil knot: one closed rope, knotted. Flat, it should become a simple loop."
+  },
+  {
+   "folder": "shape_swiss_roll",
+   "name": "Swiss roll",
+   "mode": "outreach",
+   "n": 6000,
+   "about": "A rolled-up sheet. Unrolling it is exactly what a map should do."
+  },
+  {
+   "folder": "shape_double_helix",
+   "name": "Double helix",
+   "mode": "outreach",
+   "n": 6000,
+   "about": "Two strands wound around each other, never touching: flat, two separate lines."
+  },
+  {
+   "folder": "shape_nested_spheres",
+   "name": "Nested spheres",
+   "mode": "outreach",
+   "n": 6000,
+   "about": "Three hollow balls, one inside the other. No flat map keeps them nested: watch them come apart."
+  },
+  {
+   "folder": "glitches",
+   "name": "LIGO glitches (Gravity Spy 2.0 classes)",
+   "mode": "standard",
+   "n": 24546,
+   "about": "24546 glitches outlined by the detector in LIGO strain (O1-O3). Each picture is one glitch: red, green and blue are the Morse wavelet planes beta = 3, 30 and 300. The suggested class is the classifier's; the catalogue's is one label per window."
+  },
+  {
+   "folder": "glitches_ssl",
+   "name": "LIGO glitches, discovered without labels",
+   "mode": "standard",
+   "n": 24185,
+   "about": "24185 isolated glitches (O1-O3), each seen through four fixed windows (0.5, 1, 2, 4 s; full band). Red, green and blue are the Morse wavelet planes beta = 3, 30, 300. The map comes from a self-supervised encoder that never saw a label; clusters were found first and named afterwards from the catalogue's confident labels."
+  },
+  {
+   "folder": "glitch_cleaning",
+   "name": "Glitch cleaning: before and after",
+   "mode": "standard",
+   "n": 1515,
+   "about": "505 real glitches of 22 Gravity Spy classes (O1-O3, GWOSC), each with a compact-binary chirp (SNR 15) injected across it, in three versions: the original data, starformer's fast (blind) cleaning and its joint cleaning (with the chirp's template). Picture: Morse wavelet RGB (beta 3, 30, 300) above the Q-transform, 10-2000 Hz, 4 s. The reference map places every point among the 24185 glitches of the glitches_ssl map: cleaned versions should leave the glitch families."
+  }
+ ]
+}

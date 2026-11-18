@@ -1,0 +1,146 @@
+{
+ "format": 1,
+ "folder": "shape_double_helix",
+ "name": "Double helix",
+ "mode": "outreach",
+ "about": "Two strands wound around each other, never touching: flat, two separate lines.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "position",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 1.07979294625693e-05,
+   "max": 0.9999561309814453,
+   "file": "fields/position.bytes"
+  },
+  {
+   "name": "part",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "strand 1",
+    "strand 2"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/part.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "shape",
+   "title": "The shape",
+   "method": "shape",
+   "dims": 3,
+   "settings": "as it is, in 3-D",
+   "group": "",
+   "file": "maps/shape.bytes",
+   "quality": -1.0
+  },
+  {
+   "name": "umap2_n5_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.1.bytes",
+   "quality": 0.8481000065803528
+  },
+  {
+   "name": "umap2_n5_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.5.bytes",
+   "quality": 0.8927000164985657
+  },
+  {
+   "name": "umap2_n15_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.1.bytes",
+   "quality": 0.8755332827568054
+  },
+  {
+   "name": "umap2_n15_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.5.bytes",
+   "quality": 0.9097000360488892
+  },
+  {
+   "name": "umap2_n50_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.1.bytes",
+   "quality": 0.8708166480064392
+  },
+  {
+   "name": "umap2_n50_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.5.bytes",
+   "quality": 0.8790499567985535
+  },
+  {
+   "name": "umap2_n200_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.1.bytes",
+   "quality": 0.8658166527748108
+  },
+  {
+   "name": "umap2_n200_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.5.bytes",
+   "quality": 0.865683376789093
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "its shadow: the two widest directions",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.6971500515937805
+  }
+ ],
+ "atlases": [],
+ "glyph": false,
+ "default_map": "shape",
+ "default_color": "position",
+ "n_pcs": 3,
+ "pc_variance": [
+  0.7670693176206191,
+  0.11793790080221792,
+  0.11499278157716306
+ ],
+ "k_neighbors": 10
+}

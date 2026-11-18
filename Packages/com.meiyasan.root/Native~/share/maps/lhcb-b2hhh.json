@@ -1,0 +1,59 @@
+{
+  "_comment": "LHCb open data 'Antimatter Matters 2017' (B+- -> h h h, 2011 data, magnet down and up files; also its phase-space simulation): one B candidate per entry, its three hadrons' momenta (MeV), charges and kaon/pion probabilities. A hadron is called a kaon when its kaon probability is the higher. No vertex positions are kept: the hadrons start at the origin. Other LHCb ntuples name their particles otherwise: a map each.",
+  "name": "LHCb B to hhh (open data 2017)",
+  "tree": "DecayTree",
+  "detect": [
+    "H1_PX",
+    "H2_PX",
+    "H3_PX",
+    "H1_ProbK"
+  ],
+  "units": {
+    "length": "mm",
+    "energy": "MeV"
+  },
+  "collections": [
+    {
+      "name": "H1",
+      "as": [
+        "reconstructedParticles",
+        "tracks"
+      ],
+      "stage": "reconstruction",
+      "px": "H1_PX",
+      "py": "H1_PY",
+      "pz": "H1_PZ",
+      "mass": "493.677*(H1_ProbK > H1_ProbPi) + 139.570*(H1_ProbK <= H1_ProbPi)",
+      "charge": "H1_Charge",
+      "pdg": "(321*(H1_ProbK > H1_ProbPi) + 211*(H1_ProbK <= H1_ProbPi))*H1_Charge"
+    },
+    {
+      "name": "H2",
+      "as": [
+        "reconstructedParticles",
+        "tracks"
+      ],
+      "stage": "reconstruction",
+      "px": "H2_PX",
+      "py": "H2_PY",
+      "pz": "H2_PZ",
+      "mass": "493.677*(H2_ProbK > H2_ProbPi) + 139.570*(H2_ProbK <= H2_ProbPi)",
+      "charge": "H2_Charge",
+      "pdg": "(321*(H2_ProbK > H2_ProbPi) + 211*(H2_ProbK <= H2_ProbPi))*H2_Charge"
+    },
+    {
+      "name": "H3",
+      "as": [
+        "reconstructedParticles",
+        "tracks"
+      ],
+      "stage": "reconstruction",
+      "px": "H3_PX",
+      "py": "H3_PY",
+      "pz": "H3_PZ",
+      "mass": "493.677*(H3_ProbK > H3_ProbPi) + 139.570*(H3_ProbK <= H3_ProbPi)",
+      "charge": "H3_Charge",
+      "pdg": "(321*(H3_ProbK > H3_ProbPi) + 211*(H3_ProbK <= H3_ProbPi))*H3_Charge"
+    }
+  ]
+}

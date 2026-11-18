@@ -1,0 +1,25 @@
+{
+    "name": "RootView.Editor",
+    "rootNamespace": "RootView.EditorTools",
+    "references": [
+        "RootView.Physics",
+        "RootView.Bridge",
+        "RootView.Geometry",
+        "RootView.Rendering",
+        "RootView.Plots",
+        "RootView.Player"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

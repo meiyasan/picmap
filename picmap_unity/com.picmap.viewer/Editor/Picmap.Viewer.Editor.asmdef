@@ -1,0 +1,8 @@
+{
+  "name": "Picmap.Viewer.Editor",
+  "rootNamespace": "Picmap",
+  "references": ["Picmap.Viewer"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "autoReferenced": true
+}

@@ -1,0 +1,1173 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace Picmap.Live
+{
+    /// <summary>
+    /// Picmap Live: a live glitch producer's results, read from its Redis streams (layout version 1 of
+    /// LIVE_PROMPT.md), kept for a range of time and browsed with a cursor - the player - and each trigger
+    /// added to the Picmap Viewer's reference map as it comes. Works in the editor without Play. Everything
+    /// received stays in memory: nothing is written anywhere.
+    /// </summary>
+    [ExecuteAlways]
+    [AddComponentMenu("Picmap/Picmap Live")]
+    public class PicmapLive : MonoBehaviour
+    {
+        /// <summary>Where the triggers come from: the producer's Redis while it runs, or an archive it wrote (a folder
+        /// of `<IFO>/triggers.jsonl` and `<IFO>/png/`, or `*.jsonl` files such as a test set's expected glitches).</summary>
+        public enum Source { Producer, Archive }
+        [Tooltip("The producer's Redis while it runs, or a folder it wrote (triggers and their pictures; no strain).")]
+        public Source source = Source.Producer;
+        [Tooltip("The archive folder: read where it is, never copied (it may be proprietary).")]
+        public string archiveFolder = "";
+        [Tooltip("The reference collection and map an archive's positions are in (the producer's live:meta says it otherwise).")]
+        public string archiveCollection = "glitches_ssl";
+        public string archiveMap = "umap3";
+
+        [Tooltip("The Redis the producer writes to: the mock (Mock~/mock_server.py), or the SSH tunnel to weber (localhost:6380).")]
+        public string host = "localhost";
+        public int port = 6380;
+        [Tooltip("A file holding the password, outside the project; none: no password is sent.")]
+        public string passwordFile = "~/.config/picmap/redis.pass";
+        [Tooltip("Connect as soon as this is on (in the editor too).")]
+        public bool connect = true;
+        [Tooltip("Minutes of data kept to browse; older ones are read back from the streams when browsed to.")]
+        [Range(1f, 120f)] public float keptMinutes = 15f;
+        [Tooltip("Minutes of wavelet pictures kept (they are the largest part).")]
+        [Range(1f, 60f)] public float keptPictureMinutes = 5f;
+        [Tooltip("The detector shown in the player, the traces and the wavelet picture: one at a time, each is one R, G, B picture.")]
+        public string detector = "H1";
+        [Tooltip("Seconds of the traces shown, ending at the cursor.")]
+        [Range(1f, 64f)] public float window = 8f;
+        [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
+        [Range(0f, 1f)] public float cursorAt = 0.2f;
+        [Tooltip("The wavelet pictures as one (R, G, B added) or one per beta, stacked: every Live panel shows the same.")]
+        [SerializeField] bool splitBetas;
+        [Tooltip("Detectors the encoder was trained on; the others' clusters are marked as from a new detector.")]
+        public string trainedOn = "H1,L1";
+        [Tooltip("Novelty from which a trigger is marked as novel (~1 ordinary, >> 1 unlike anything known).")]
+        public float novelFrom = 2f;
+        [Tooltip("The reference dataset's value a trigger's cluster name goes in (to be coloured and filtered with the map's own).")]
+        public string classField = "cluster_name";
+        [Tooltip("The reference dataset's value holding each glitch's cluster (its number, as text).")]
+        public string clusterField = "cluster";
+        [Tooltip("The reference dataset's value a trigger's confidence goes in.")]
+        public string confidenceField = "cluster_probability";
+        [Tooltip("The viewer the triggers are added to; empty: the one on this object.")]
+        public PicmapViewer viewer;
+        [Tooltip("New glitches placed on the map before the producer is asked to fit it again (its own number, when it gives one, wins). Placing never refits: a refit takes the new ones in.")]
+        public int refitAfter = 1024;
+        [Tooltip("Ask the producer to refit by itself when that many have come.")]
+        public bool askRefit = true;
+        [Tooltip("In Play mode and in a build: Space pauses and runs, ← and → go to the previous and next trigger (Space then no longer turns the map's Attract Mode on and off).")]
+        public bool playerKeys = true;
+
+        /// <summary>Something new to show: the windows repaint.</summary>
+        public static event Action Changed;
+
+        Dictionary<string, string> manifestRaw;
+        LiveManifest manifest = LiveManifest.None;
+
+        /// <summary>What the source says its streams are (its `picmap:manifest`); empty when it says nothing.</summary>
+        public LiveManifest Manifest
+        {
+            get
+            {
+                if (!ReferenceEquals(manifestRaw, link.Manifest)) { manifestRaw = link.Manifest; manifest = LiveManifest.From(manifestRaw); }
+                return manifest;
+            }
+        }
+
+        /// <summary>The band a group's wavelet pictures cover, low and high (1 Hz to fs/2 for a detector's whole
+        /// band): its tiles stream's axis in the manifest, else live:meta's `cwt` (f_lo, f_hi), else 1 to 8192 Hz.</summary>
+        public void Band(string group, out double lo, out double hi)
+        {
+            lo = 1.0; hi = 8192.0;
+            Dictionary<string, object> axis = Manifest.Axis(Manifest.StreamOf("tiles", group));
+            if (axis != null && axis.Num("to") > axis.Num("from", 0) && axis.Num("from", 0) > 0) { lo = axis.Num("from"); hi = axis.Num("to"); return; }
+            if (LiveJson.Parse(Meta("cwt", "")) is Dictionary<string, object> cwt && cwt.Num("f_hi") > cwt.Num("f_lo", 0) && cwt.Num("f_lo", 0) > 0) { lo = cwt.Num("f_lo"); hi = cwt.Num("f_hi"); }
+        }
+
+        /// <summary>Something shown changed (a setting changed from a panel): every panel is drawn again.</summary>
+        public void Touched() { if (Changed != null) Changed(); }
+
+        /// <summary>The wavelet pictures one per beta (R | G | B, stacked) rather than one of them added (RGB).</summary>
+        public bool cwtSplit
+        {
+            get { return splitBetas; }
+            set { if (splitBetas == value) return; splitBetas = value; if (Changed != null) Changed(); }
+        }
+
+        readonly LiveRedis link = new LiveRedis();
+        public readonly LiveStore store = new LiveStore();
+        public readonly LivePictures pictures = new LivePictures();
+        readonly ConcurrentQueue<LiveEntry> readBack = new ConcurrentQueue<LiveEntry>();     // answers to range / refit reads
+        readonly ConcurrentQueue<Action> onMain = new ConcurrentQueue<Action>();               // answers that must touch Unity
+        int addedSinceFit;
+        bool refitAsked;
+        Dictionary<string, string> metaAtRefit;          // live:meta as it was before the last refit: its counts are stale
+        readonly Dictionary<int, string> clusterNames = new Dictionary<int, string>();             // the producer's (cluster_names)
+        readonly Dictionary<int, KeyValuePair<string, double>> renaming = new Dictionary<int, KeyValuePair<string, double>>();   // asked here, not yet confirmed: name, until when
+        int connectionsNamed = -1;
+        bool namesDue, mapCame;           // a `names` event comes just before a refit's `map`: the names wait for the regrouping
+        public const string Unnamed = "(unnamed)";
+        Dictionary<string, string> meta;
+        readonly List<string> classes = new List<string>();
+        readonly List<string> ifos = new List<string>();
+        readonly Dictionary<string, double> lag = new Dictionary<string, double>();
+        readonly Dictionary<string, double> work = new Dictionary<string, double>();          // seconds of work per second of data, smoothed
+        readonly Dictionary<string, long> made = new Dictionary<string, long>();              // the producer's own count of triggers
+        string refitStage = "";                           // the producer's refit under way: its stage now, how far
+        float refitProgress = -1f;
+        readonly Dictionary<string, bool> observing = new Dictionary<string, bool>();
+        readonly Dictionary<string, float> seen = new Dictionary<string, float>();         // stream -> when it last brought something
+        string referenceCollection = "", referenceMap = "";
+        int mapVersion;
+        int connectionsSeen;
+        string hostUsed;
+        int portUsed;
+        float lastTick;
+
+        // the cursor: following the newest data (live), or held where the user put it (browse)
+        public bool Following { get; private set; } = true;
+        public bool Playing { get; private set; }
+        public double Cursor { get; private set; } = double.NaN;
+        public float Speed { get; set; } = 1f;
+        public string Selected { get; private set; }            // the trigger selected, by id
+
+        public LiveRedis.State State { get { return link.Now; } }
+        public string Problem { get { return link.Problem; } }
+        public bool Proprietary { get { return source == Source.Archive ? archiveProprietary : Meta("proprietary") == "1"; } }
+        public bool LabelsAccepted { get { return Meta("labels") == "1"; } }
+        public string Mode { get { return source == Source.Archive ? "archive" : Meta("mode", "?"); } }
+        /// <summary>What reading the archive found (or why it could not).</summary>
+        public string ArchiveNote { get; private set; } = "";
+        bool archiveProprietary;
+        string archiveRead;
+        Source sourceUsed = (Source)(-1);
+        public IReadOnlyList<string> Detectors { get { return ifos; } }
+        public IReadOnlyList<string> Classes { get { return classes; } }
+        public string ReferenceMap { get { return referenceMap; } }
+        public string ReferenceCollection { get { return referenceCollection; } }
+        public int MapVersion { get { return mapVersion; } }
+        public long Received { get { return link.Received; } }
+        public double Lag(string ifo) { double v; return lag.TryGetValue(ifo, out v) ? v : double.NaN; }
+        /// <summary>Seconds the producer works on each second of a detector's data (smoothed): below 1, it keeps up.</summary>
+        public double Work(string ifo) { double v; return work.TryGetValue(ifo, out v) ? v : double.NaN; }
+        /// <summary>Triggers the producer has found in a detector's data since it started (its own count).</summary>
+        public long Made(string ifo) { long v; return made.TryGetValue(ifo, out v) ? v : -1; }
+        /// <summary>The producer's refit under way, as it reports it (`refit` events): its stage ("" when it says
+        /// nothing), and how far (0..1, below 0 unknown).</summary>
+        public string RefitStage { get { return refitStage; } }
+        public float RefitProgress { get { return refitProgress; } }
+        /// <summary>Glitches placed since the map was last fitted (the producer's count when it gives one).</summary>
+        public int AddedSinceFit
+        {
+            get
+            {
+                if (meta == null || meta == metaAtRefit) return addedSinceFit;       // until live:meta is read again after a refit
+                int.TryParse(Meta("added_since_fit"), out int theirs);
+                return Math.Max(theirs, addedSinceFit);
+            }
+        }
+        /// <summary>What the last refit changed here, in a few words.</summary>
+        public string RefitNote { get { return refitWhat.Length == 0 ? "" : "map v" + mapVersion + ": " + refitWhat + (refitLive.Length > 0 ? ", " + refitLive : ""); } }
+        string refitWhat = "", refitLive = "";
+        /// <summary>How many make the map due for a refit (the producer's number when it gives one).</summary>
+        public int RefitAfter { get { return int.TryParse(Meta("refit_after"), out int theirs) && theirs > 0 ? theirs : Math.Max(1, refitAfter); } }
+        public bool RefitAsked { get { return refitAsked; } }
+        public bool Observing(string ifo) { bool v; return !observing.TryGetValue(ifo, out v) || v; }
+        /// <summary>Whether the producer has said the detector's state (`state` events) at all.</summary>
+        public bool StateKnown(string ifo) { return observing.ContainsKey(ifo); }
+        /// <summary>Seconds since a stream last brought something ("strain:H1", "bands:H1", "cwt:H1", "triggers",
+        /// "events"); below 0: never since connecting.</summary>
+        public float Age(string stream) { float t; return seen.TryGetValue(stream, out t) ? Time.realtimeSinceStartup - t : -1f; }
+
+        string Meta(string key, string or = "")
+        {
+            string v;
+            return meta != null && meta.TryGetValue(key, out v) ? v : or;
+        }
+
+        /// <summary>The live component to show: the selected object's, else the first enabled.</summary>
+        public static PicmapLive Current
+        {
+            get
+            {
+#if UNITY_EDITOR
+                GameObject sel = UnityEditor.Selection.activeGameObject;
+                if (sel != null && sel.GetComponent<PicmapLive>() != null) return sel.GetComponent<PicmapLive>();
+#endif
+                foreach (PicmapLive l in open) if (l != null && l.isActiveAndEnabled) return l;
+                return null;
+            }
+        }
+
+        // the enabled ones (a search of the scene would miss one kept out of the saved scene)
+        static readonly List<PicmapLive> open = new List<PicmapLive>();
+
+        public PicmapViewer Viewer
+        {
+            get { if (viewer == null) viewer = GetComponent<PicmapViewer>(); return viewer; }
+        }
+
+        void OnEnable()
+        {
+            if (!open.Contains(this)) open.Add(this);
+            PicmapViewer.LivePicked += Picked;
+            lastTick = Time.realtimeSinceStartup;
+            pictures.fetch = (key, done) => { link.Get(key, done); return true; };
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.EditorApplication.update += Tick;
+#endif
+        }
+
+        void OnDisable()
+        {
+            if (Viewer != null) { Viewer.SpaceTaken = false; Viewer.BackgroundTask = ""; }      // Space turns Attract Mode on and off again
+            if (encoder != null) { encoder.Dispose(); encoder = null; }
+            open.Remove(this);
+            PicmapViewer.LivePicked -= Picked;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= Tick;
+#endif
+            link.Stop();
+            hostUsed = null;
+            if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
+            store.Clear();
+            pictures.Clear();
+        }
+
+        void Update()
+        {
+            if (!Application.isPlaying) return;
+            Tick();
+            if (Viewer != null) Viewer.SpaceTaken = playerKeys;
+            if (playerKeys) Keys();
+        }
+
+        // Play mode and a build: the editor windows' keys, from the keyboard (the Input System when the project has it)
+        void Keys()
+        {
+#if PICMAP_INPUT_SYSTEM
+            UnityEngine.InputSystem.Keyboard k = UnityEngine.InputSystem.Keyboard.current;
+            if (k == null) return;
+            if (k.spaceKey.wasPressedThisFrame) TogglePause();
+            if (k.leftArrowKey.wasPressedThisFrame) StepTrigger(-1);
+            if (k.rightArrowKey.wasPressedThisFrame) StepTrigger(1);
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.Space)) TogglePause();
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) StepTrigger(-1);
+            if (Input.GetKeyDown(KeyCode.RightArrow)) StepTrigger(1);
+#endif
+        }
+
+        void Tick()
+        {
+            if (this == null) return;
+            if (Viewer != null)
+            {
+                // the refit as background work on the map: the producer's stage when it reports one, else waiting
+                Viewer.BackgroundTask = refitStage.Length > 0 ? "Refitting the map  ·  " + refitStage : refitAsked ? "Refit asked: waiting for the producer" : "";
+                Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
+            }
+            float now = Time.realtimeSinceStartup, dt = Mathf.Clamp(now - lastTick, 0f, 0.25f);
+            lastTick = now;
+            if (sourceUsed != source) SwitchSource();
+            if (source == Source.Archive)
+            {
+                // an archive: read once (again when the folder changes); no producer, no strain, nothing trimmed
+                bool changed = archiveRead != archiveFolder;
+                if (changed) LoadArchive();
+                bool came = pictures.Poll();
+                while (onMain.TryDequeue(out Action a)) { a(); came = true; }
+                if (Ease(dt)) came = true;
+                if (Following) Cursor = store.Newest;
+                else if (Step(dt)) came = true;
+                if ((changed || came) && Changed != null) Changed();
+                return;
+            }
+            if (connect && (hostUsed != host || portUsed != port || link.Now == LiveRedis.State.Off))
+            {
+                hostUsed = host; portUsed = port;
+                link.CatchUpSeconds = (int)(keptMinutes * 60f);
+                link.CatchUpPictures = (int)Mathf.Min(keptPictureMinutes * 60f, 32f);
+                link.Start(host, port, Password());
+            }
+            else if (!connect && link.Now != LiveRedis.State.Off) { link.Stop(); hostUsed = null; }
+            bool any = false;
+            if (link.Connections != connectionsSeen) { connectionsSeen = link.Connections; any = true; }
+            if (link.Now == LiveRedis.State.Open && connectionsNamed != link.Connections && meta != null)
+            {
+                connectionsNamed = link.Connections;
+                ReadNames();
+                if (mapVersion > 1) ApplyVersion(mapVersion);         // refitted before this display came: its places and clusters
+            }
+            if (renaming.Count > 0) GiveUpRenames();
+            if (link.Meta != meta && link.Meta != null) { meta = link.Meta; ReadMeta(); any = true; }
+            int budget = 400;                           // entries a frame, so the catch-up on connecting never stalls the editor
+            while (budget-- > 0 && link.TryNext(out LiveEntry e)) { Take(e); any = true; }
+            // names for new cluster numbers would land on the old groups: after a refit they are read once regrouped
+            if (namesDue && !mapCame) ReadNames();
+            namesDue = mapCame = false;
+            while (budget-- > 0 && readBack.TryDequeue(out LiveEntry e)) { Take(e); any = true; }
+            while (onMain.TryDequeue(out Action a)) { a(); any = true; }
+            if (pictures.Poll()) any = true;
+            // the cursor: following, a play-head gliding with the clock a little behind the newest data (which comes
+            // a second at a time), so the plots shift smoothly; moving at the chosen speed while playing
+            if (Ease(dt)) any = true;
+            if (Following) { if (Glide(dt)) any = true; }
+            else if (Step(dt)) any = true;
+            if (any)
+            {
+                foreach (LiveTrigger gone in store.Trim(keptMinutes * 60.0, keptPictureMinutes * 60.0))
+                    if (Viewer != null) Viewer.RemoveLive(gone.id);
+                if (Changed != null) Changed();
+            }
+        }
+
+        // from the producer to an archive or back: everything shown so far let go
+        void SwitchSource()
+        {
+            sourceUsed = source;
+            link.Stop();
+            hostUsed = null;
+            archiveRead = null;
+            meta = null;
+            store.Clear();
+            pictures.Clear();
+            classes.Clear();
+            ifos.Clear();
+            clusterNames.Clear();
+            renaming.Clear();
+            Selected = null;
+            Follow();
+            if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
+            if (source == Source.Archive)
+                pictures.fetch = (path, done) => { Task.Run(() => { byte[] b = null; try { if (File.Exists(path)) b = File.ReadAllBytes(path); } catch (Exception) { } done(b); }); return true; };
+            else pictures.fetch = (key, done) => { link.Get(key, done); return true; };
+        }
+
+        /// <summary>The archive read again (its folder may have new triggers).</summary>
+        public void ReloadArchive() { archiveRead = null; }
+
+        // every trigger of the archive onto the map: `<IFO>/triggers.jsonl` the producer writes, or `*.jsonl` beside
+        // the strain files of a test set; README.json says whether it is proprietary
+        void LoadArchive()
+        {
+            archiveRead = archiveFolder;
+            store.Clear();
+            classes.Clear();
+            ifos.Clear();
+            if (Viewer != null) Viewer.ClearLive();
+            Selected = null;
+            referenceCollection = archiveCollection;
+            referenceMap = archiveMap;
+            mapVersion = 1;
+            archiveProprietary = false;
+            string root = (archiveFolder ?? "").Trim();
+            if (root.StartsWith("~")) root = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + root.Substring(1);
+            if (root.Length == 0 || !Directory.Exists(root)) { ArchiveNote = root.Length == 0 ? "no folder chosen" : "no such folder"; return; }
+            List<string> files = new List<string>();
+            foreach (string d in Directory.GetDirectories(root)) { string f = Path.Combine(d, "triggers.jsonl"); if (File.Exists(f)) files.Add(f); }
+            files.AddRange(Directory.GetFiles(root, "*.jsonl"));
+            int read = 0, bad = 0, placedHere = 0;
+            foreach (string f in files)
+                foreach (string line in File.ReadLines(f))
+                {
+                    if (line.Trim().Length == 0) continue;
+                    Dictionary<string, object> rec = null;
+                    try { rec = LiveJson.Parse(line) as Dictionary<string, object>; } catch (Exception) { }
+                    if (rec == null || rec.Str("id").Length == 0) { bad++; continue; }
+                    Dictionary<string, object> h = ArchiveHeader(rec, root);
+                    if (!h.ContainsKey("xyz") && File.Exists(h.Str("strip_url")))
+                    {
+                        LiveEncoder.Placement? p = PlaceStrip(File.ReadAllBytes(h.Str("strip_url")), out float[] pcs, out string why);
+                        if (p != null)
+                        {
+                            h["xyz"] = new List<object> { (double)p.Value.at.x, (double)p.Value.at.y, (double)p.Value.at.z };
+                            h["cluster"] = (double)p.Value.cluster;
+                            h["novelty"] = (double)p.Value.novelty;
+                            h["placed_here"] = true;
+                            placedHere++;
+                        }
+                    }
+                    LiveTrigger t = store.Take(h, TrainedOn(), novelFrom);
+                    if (t.cluster >= 0) t.cls = t.clusterName = NameOf(t.cluster);
+                    if (!classes.Contains(t.cls)) classes.Add(t.cls);
+                    if (!ifos.Contains(t.ifo)) ifos.Add(t.ifo);
+                    AddToMap(t, false);
+                    read++;
+                }
+            ifos.Sort();
+            if (ifos.Count > 0 && !ifos.Contains(detector)) detector = ifos[0];
+            string readme = Path.Combine(root, "README.json");
+            if (File.Exists(readme))
+            {
+                Dictionary<string, object> r = null;
+                try { r = LiveJson.Parse(File.ReadAllText(readme)) as Dictionary<string, object>; } catch (Exception) { }
+                object p = null;
+                if (r != null && r.TryGetValue("proprietary", out p)) archiveProprietary = p is bool b ? b : p is double d && d != 0;
+            }
+            ArchiveNote = read + " triggers from " + files.Count + (files.Count == 1 ? " file" : " files") + " (" + string.Join(" ", ifos) + ")" + (placedHere > 0 ? ", " + placedHere + " placed here by the encoder" : "") + (bad > 0 ? ", " + bad + " lines unreadable" : "");
+            Follow();
+        }
+
+        // an archive line (the producer's record: arrays as JSON lists) as the store reads a trigger; its pictures
+        // where the producer writes them, `<IFO>/png/<id>_strip.png` and `<id>_view_<v>.png`
+        Dictionary<string, object> ArchiveHeader(Dictionary<string, object> rec, string root)
+        {
+            Dictionary<string, object> h = new Dictionary<string, object>(rec);
+            h["t"] = new List<object> { rec.Num("t0"), rec.Num("t1") };
+            h["f"] = new List<object> { rec.Num("f_lo"), rec.Num("f_hi") };
+            h["p"] = rec.Num("conf", rec.Num("p"));
+            string name = rec.Str("name");
+            int cluster = (int)rec.Num("cluster", -1);
+            h["class"] = name.Length > 0 ? name : cluster >= 0 ? "cluster " + cluster : "no cluster";
+            h["cluster_name"] = h["class"];
+            string png = Path.Combine(root, rec.Str("ifo"), "png");
+            h["strip_url"] = Path.Combine(png, rec.Str("id") + "_strip.png");
+            h["views_url"] = Path.Combine(png, rec.Str("id") + "_view_{view}.png");
+            return h;
+        }
+
+        // -- placing here, with the reference collection's encoder ----------------------------------------------
+
+        LiveEncoder encoder;
+        string encoderFor;
+
+        /// <summary>The reference collection's folder on this machine.</summary>
+        public string ReferenceFolder
+        {
+            get
+            {
+                PicmapViewer v = Viewer;
+                string root = v != null && !string.IsNullOrEmpty(v.dataRoot) ? v.dataRoot : Path.Combine(Application.streamingAssetsPath, "Picmap");
+                return Path.Combine(root, ReferenceCollection.Length > 0 ? ReferenceCollection : archiveCollection);
+            }
+        }
+
+        /// <summary>The encoder of the reference collection, loaded once (null when it has none, or it is not made
+        /// for Unity yet: EncoderProblem says which).</summary>
+        public LiveEncoder Encoder
+        {
+            get
+            {
+                string folder = ReferenceFolder;
+                if (encoder != null && encoderFor == folder) return encoder;
+                if (encoder != null) encoder.Dispose();
+                encoderFor = folder;
+                encoder = new LiveEncoder(folder);
+                return encoder;
+            }
+        }
+
+        /// <summary>Forgets the loaded encoder (after it was made again).</summary>
+        public void ReloadEncoder() { if (encoder != null) encoder.Dispose(); encoder = null; }
+
+        // each reference glitch's cluster id, from the collection (the producer's numbering of this fit)
+        int[] ReferenceClusters()
+        {
+            PicmapViewer v = Viewer;
+            if (v == null || v.Dataset == null) return null;
+            int[] codes = v.CategoryCodes(clusterField, out string[] cats);
+            if (codes == null) return null;
+            int[] ids = new int[codes.Length];
+            for (int i = 0; i < codes.Length; i++) ids[i] = codes[i] >= 0 && codes[i] < cats.Length && int.TryParse(cats[codes[i]], out int id) ? id : -1;
+            return ids;
+        }
+
+        /// <summary>A strip placed here: its components, its 10 nearest reference glitches, its place on the reference
+        /// map as shown now (after a refit too), its cluster and novelty. Null with `problem` when it cannot be.</summary>
+        public LiveEncoder.Placement? PlaceStrip(byte[] png, out float[] pcs, out string problem)
+        {
+            pcs = null;
+            problem = "";
+            LiveEncoder e = Encoder;
+            if (!e.Ready) { problem = e.Problem; return null; }
+            PicmapViewer v = Viewer;
+            Vector3[] positions = v != null ? v.MapPositions(ReferenceMap.Length > 0 ? ReferenceMap : archiveMap) : null;
+            if (positions == null) { problem = "show the reference map first (" + ReferenceCollection + " · " + (ReferenceMap.Length > 0 ? ReferenceMap : archiveMap) + ")"; return null; }
+            Texture2D strip = LiveEncoder.ReadStrip(png);
+            if (strip == null) { problem = "not a picture"; return null; }
+            try
+            {
+                pcs = e.Encode(strip);
+                if (pcs == null) { problem = e.Problem; return null; }
+                return e.Place(pcs, positions, ReferenceClusters());
+            }
+            finally { UnityEngine.Object.DestroyImmediate(strip); }
+        }
+
+        /// <summary>Strip pictures of one's own placed on the map as live points (named after their files), each with
+        /// what its neighbours say. Returns how many were placed, and why the others were not.</summary>
+        public int PlaceStripFiles(IEnumerable<string> files, out string problem)
+        {
+            problem = "";
+            int placed = 0;
+            foreach (string f in files)
+            {
+                byte[] png;
+                try { png = File.ReadAllBytes(f); } catch (Exception ex) { problem = ex.Message; continue; }
+                LiveEncoder.Placement? p = PlaceStrip(png, out float[] pcs, out string why);
+                if (p == null) { problem = why; continue; }
+                string id = "strip:" + Path.GetFileNameWithoutExtension(f);
+                string name = p.Value.cluster >= 0 ? NameOf(p.Value.cluster) : "no cluster";
+                if (Viewer != null)
+                    Viewer.AddLive(id, ReferenceMap.Length > 0 ? ReferenceMap : archiveMap, p.Value.at,
+                        new Dictionary<string, string> { { classField, name }, { "detector", "strip" } },
+                        new Dictionary<string, float> { { "novelty", p.Value.novelty } }, p.Value.novelty >= novelFrom);
+                placed++;
+            }
+            return placed;
+        }
+
+        // the password, read when connecting from a file outside the project; never kept or shown
+        string Password()
+        {
+            if (string.IsNullOrEmpty(passwordFile)) return null;
+            string path = passwordFile.StartsWith("~") ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + passwordFile.Substring(1) : passwordFile;
+            try { return File.Exists(path) ? File.ReadAllText(path).Trim() : null; }
+            catch (Exception) { return null; }
+        }
+
+        void ReadMeta()
+        {
+            ReadList(Meta("ifos"), ifos);
+            Dictionary<string, object> r = LiveJson.Parse(Meta("reference", "{}")) as Dictionary<string, object>;
+            referenceCollection = r.Str("collection");
+            referenceMap = r.Str("map");
+            mapVersion = (int)r.Num("map_version", 1);
+            if (ifos.Count > 0 && !ifos.Contains(detector)) detector = ifos[0];
+            PicmapViewer v = Viewer;
+            if (v != null)
+            {
+                // reference items' full views come from the producer, on request
+                v.fullPictureFetch = RequestView;
+                v.fullViewsFromSource = new[] { "0.5", "1", "2", "4" };
+            }
+        }
+
+        static void ReadList(string json, List<string> into)
+        {
+            into.Clear();
+            List<object> l = LiveJson.Parse(string.IsNullOrEmpty(json) ? "[]" : json) as List<object>;
+            if (l != null) foreach (object o in l) if (o != null) into.Add(o.ToString());
+        }
+
+        void Take(LiveEntry e)
+        {
+            string s = e.stream;
+            if (!e.history) seen[s] = Time.realtimeSinceStartup;
+            if (s.StartsWith("strain:") || s.StartsWith("bands:") || s.StartsWith("cwt:"))
+            {
+                string kind = s.Substring(0, s.IndexOf(':'));
+                Dictionary<string, object> h = new Dictionary<string, object>
+                {
+                    { "type", kind }, { "ifo", s.Substring(kind.Length + 1) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 0.001) },
+                    { "n", e.Num("n") }, { "t1", e.Num("t1", e.Num("t0") + 1) }, { "rows", e.Num("rows") }, { "cols", e.Num("cols") },
+                    { "history", e.history }, { "ms", (double)e.Ms }
+                };
+                store.Take(new LiveMessage { header = h, payload = e.Bytes(kind == "cwt" ? "rgb" : "minmax") });
+            }
+            else if (Manifest.Kind(s) == "reference" || Manifest.Kind(s) == "flags")
+            {
+                // a stream the manifest declares: a reference picture, or flags, of a second of its group
+                string kind = Manifest.Kind(s);
+                Dictionary<string, object> h = new Dictionary<string, object>
+                {
+                    { "type", kind }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0 / 16) }, { "history", e.history }
+                };
+                store.Take(new LiveMessage { header = h, payload = e.Bytes(kind == "reference" ? "png" : "bits") });
+            }
+            else if (s == "triggers")
+            {
+                LiveTrigger t = store.Take(TriggerHeader(e), TrainedOn(), novelFrom);
+                if (t.cluster >= 0) t.cls = t.clusterName = NameOf(t.cluster);      // its cluster's name now, not when it was placed
+                if (!classes.Contains(t.cls)) classes.Add(t.cls);
+                if (e.history) { if (Viewer != null && t.hasXyz) Viewer.MoveLive(t.id, referenceMap, t.xyz); }
+                else AddToMap(t, !e.catchUp);
+            }
+            else if (s == "events")
+            {
+                string kind = e.Str("kind");
+                string ifo = e.Str("ifo");
+                if (e.catchUp && kind != "stats") { }          // events from before: only their stats (how the producer goes) are still news
+                else if (kind == "stats")
+                {
+                    lag[ifo] = e.Num("lag", double.NaN);
+                    double sec = e.Num("seconds", double.NaN);
+                    if (!double.IsNaN(sec)) work[ifo] = work.TryGetValue(ifo, out double was) && !double.IsNaN(was) ? 0.9 * was + 0.1 * sec : sec;
+                    double n = e.Num("triggers", double.NaN);
+                    if (!double.IsNaN(n)) made[ifo] = (long)n;
+                }
+                else if (kind == "refit") { refitStage = e.Str("stage", "fitting"); refitProgress = (float)e.Num("progress", -1); }
+                else if (kind == "state") observing[ifo] = e.Num("observing", 1) > 0;
+                else if (kind == "coinc")
+                {
+                    List<object> ids = LiveJson.Parse(e.Str("ids", "[]")) as List<object>;
+                    if (ids != null)
+                        foreach (object a in ids)
+                        {
+                            LiveTrigger t = store.Trigger(a as string);
+                            if (t == null) continue;
+                            foreach (object b in ids)
+                            {
+                                if (b as string == t.id) continue;
+                                if (!t.coinc.Contains(b as string)) t.coinc.Add(b as string);
+                                if (Viewer != null) Viewer.LinkLive(t.id, b as string);       // joined on the map
+                            }
+                        }
+                }
+                else if (kind == "map") { mapCame = true; Refitted((int)e.Num("map_version", mapVersion + 1)); }
+                else if (kind == "names") namesDue = true;
+            }
+        }
+
+        // a trigger entry as the store reads it: text fields parsed, the binary position unpacked
+        Dictionary<string, object> TriggerHeader(LiveEntry e)
+        {
+            Dictionary<string, object> h = new Dictionary<string, object>();
+            foreach (string k in new[] { "id", "ifo", "run", "strip_url", "views_url", "cam_url", "overlay_url" }) if (e.Has(k)) h[k] = e.Str(k);
+            foreach (string k in new[] { "gps", "S", "novelty", "cluster", "others" }) if (e.Has(k)) h[k] = e.Num(k);
+            h["t"] = new List<object> { e.Num("t0"), e.Num("t1") };
+            h["f"] = new List<object> { e.Num("f_lo"), e.Num("f_hi") };
+            h["p"] = e.Num("conf", e.Num("p"));
+            h["map_version"] = e.Num("map_version", 1);
+            string name = e.Str("name");
+            int cluster = (int)e.Num("cluster", -1);
+            h["class"] = name.Length > 0 ? name : cluster >= 0 ? "cluster " + cluster : "no cluster";
+            h["cluster_name"] = h["class"];
+            foreach (string k in new[] { "neighbors", "coinc", "probs", "ssq" })
+                if (e.Has(k)) { object v = null; try { v = LiveJson.Parse(e.Str(k)); } catch (Exception) { } if (v != null) h[k] = v; }
+            byte[] xyz = e.Bytes("xyz");
+            if (xyz != null && xyz.Length >= 12)
+                h["xyz"] = new List<object> { (double)BitConverter.ToSingle(xyz, 0), (double)BitConverter.ToSingle(xyz, 4), (double)BitConverter.ToSingle(xyz, 8) };
+            else if (e.Has("xyz")) { object v = null; try { v = LiveJson.Parse(e.Str("xyz")); } catch (Exception) { } if (v != null) h["xyz"] = v; }
+            return h;
+        }
+
+        HashSet<string> trained;
+        string trainedRead;
+
+        ICollection<string> TrainedOn()
+        {
+            if (trained == null || trainedRead != trainedOn)
+            {
+                trainedRead = trainedOn;
+                trained = new HashSet<string>();
+                foreach (string s in (trainedOn ?? "").Split(',')) if (s.Trim().Length > 0) trained.Add(s.Trim());
+            }
+            return trained;
+        }
+
+        void AddToMap(LiveTrigger t, bool isNew)
+        {
+            PicmapViewer v = Viewer;
+            if (!t.hasXyz) return;
+            // placed, never refitted: after enough new ones the producer is asked once to fit the map again
+            // (the ones read back on connecting came before: the producer's own count says how many those are)
+            if (isNew) addedSinceFit++;
+            if (askRefit && !refitAsked && AddedSinceFit >= RefitAfter) RequestRefit();
+            if (v == null) return;
+            v.AddLive(t.id, referenceMap, t.xyz,
+                new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
+                new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
+            foreach (string other in t.coinc) v.LinkLive(t.id, other);             // the same glitch in another detector
+        }
+
+        // -- cluster names ---------------------------------------------------------------------------
+
+        /// <summary>A cluster's name now: the one asked here while waiting, else the producer's, else the
+        /// reference collection's; "(unnamed)" when it has none.</summary>
+        public string NameOf(int cluster)
+        {
+            if (renaming.TryGetValue(cluster, out var r)) return Shown(r.Key);
+            if (clusterNames.TryGetValue(cluster, out string n)) return Shown(n);
+            PicmapViewer v = Viewer;
+            if (v != null && v.Dataset != null)
+            {
+                List<int> items = v.ItemsWith(clusterField, cluster.ToString());
+                if (items.Count > 0) return Shown(v.ValueOf(classField, items[0]));
+            }
+            return Unnamed;
+        }
+
+        static string Shown(string name) { return string.IsNullOrEmpty(name) || name == "(none)" ? Unnamed : name; }
+
+        /// <summary>The longest name the producer accepts.</summary>
+        public const int MaxName = 40;
+        /// <summary>Why the last rename was not sent ("" when it was).</summary>
+        public string RenameProblem { get; private set; } = "";
+
+        /// <summary>True while a rename asked here waits for the producer.</summary>
+        public bool Renaming(int cluster) { return renaming.ContainsKey(cluster); }
+
+        /// <summary>A cluster named (or renamed; empty: unnamed): shown at once everywhere, sent to the producer,
+        /// which confirms it (a `names` event) - or the producer's name comes back after a few seconds.</summary>
+        public void Rename(int cluster, string name)
+        {
+            name = (name ?? "").Trim();
+            RenameProblem = "";
+            if (source == Source.Archive) { RenameProblem = "an archive has no producer to rename with"; return; }
+            if (name.Length > MaxName) { RenameProblem = "a name has at most " + MaxName + " characters"; return; }
+            foreach (char ch in name) if (char.IsControl(ch)) { RenameProblem = "a name has no control characters"; return; }
+            if (cluster < 0 || Shown(name) == NameOf(cluster)) return;
+            renaming[cluster] = new KeyValuePair<string, double>(name, NowSeconds() + 8.0);
+            ApplyName(cluster, Shown(name), true);
+            link.XAdd("requests", new Dictionary<string, string> { { "kind", "rename" }, { "cluster", cluster.ToString() }, { "name", name } });
+        }
+
+        static double NowSeconds() { return DateTime.UtcNow.Ticks / 1e7; }
+
+        // the producer's naming read again (on connecting, after a `names` event): every cluster it names shown so
+        void ReadNames()
+        {
+            link.HGetAll("cluster_names", h =>
+            {
+                Dictionary<int, string> got = new Dictionary<int, string>();
+                foreach (var kv in h) if (int.TryParse(kv.Key, out int id)) got[id] = kv.Value != null ? System.Text.Encoding.UTF8.GetString(kv.Value) : "";
+                onMain.Enqueue(() =>
+                {
+                    bool any = false;
+                    foreach (var kv in got)
+                    {
+                        // a rename asked here is confirmed when the producer's name is the one asked
+                        if (renaming.TryGetValue(kv.Key, out var r)) { if (Shown(r.Key) != Shown(kv.Value)) continue; renaming.Remove(kv.Key); }
+                        bool changed = !clusterNames.TryGetValue(kv.Key, out string was) || Shown(was) != Shown(kv.Value);
+                        clusterNames[kv.Key] = kv.Value;
+                        if (changed) { ApplyName(kv.Key, Shown(kv.Value), false); any = true; }
+                    }
+                    if (any && Viewer != null) Viewer.RefreshValues();
+                });
+            });
+        }
+
+        // renames the producer did not confirm in time: its name back
+        void GiveUpRenames()
+        {
+            double now = NowSeconds();
+            List<int> late = null;
+            foreach (var kv in renaming) if (kv.Value.Value < now) (late ??= new List<int>()).Add(kv.Key);
+            if (late == null) return;
+            foreach (int id in late) { renaming.Remove(id); ApplyName(id, NameOf(id), true); }
+        }
+
+        // a cluster's name on its reference glitches (their colouring value) and on its live triggers
+        void ApplyName(int cluster, string name, bool refresh)
+        {
+            PicmapViewer v = Viewer;
+            if (v != null && v.Dataset != null)
+            {
+                List<int> items = v.ItemsWith(clusterField, cluster.ToString());
+                if (items.Count > 0) v.SetCategoryOf(classField, items, name, refresh);
+            }
+            foreach (LiveTrigger t in store.Triggers)
+            {
+                if (t.cluster != cluster) continue;
+                t.cls = name;
+                t.clusterName = name;
+                if (!classes.Contains(name)) classes.Add(name);
+                if (v != null && t.hasXyz) v.AddLive(t.id, referenceMap, t.xyz, new Dictionary<string, string> { { classField, name } });
+            }
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>Every cluster of the reference collection and the live triggers: its name now, how many
+        /// reference glitches and live triggers it holds.</summary>
+        public List<(int id, string name, int reference, int live)> Clusters()
+        {
+            Dictionary<int, int> refCount = new Dictionary<int, int>(), liveCount = new Dictionary<int, int>();
+            PicmapViewer v = Viewer;
+            if (v != null && v.Dataset != null)
+            {
+                int[] n = v.CountsOf(clusterField, out string[] cats);
+                for (int k = 0; k < cats.Length; k++) if (int.TryParse(cats[k], out int id) && n[k] > 0) refCount[id] = n[k];
+            }
+            foreach (LiveTrigger t in store.Triggers) if (t.cluster >= 0) liveCount[t.cluster] = liveCount.TryGetValue(t.cluster, out int k) ? k + 1 : 1;
+            foreach (int id in clusterNames.Keys) if (!refCount.ContainsKey(id)) refCount[id] = 0;
+            foreach (int id in liveCount.Keys) if (!refCount.ContainsKey(id)) refCount[id] = 0;
+            List<(int, string, int, int)> all = new List<(int, string, int, int)>();
+            foreach (var kv in refCount) all.Add((kv.Key, NameOf(kv.Key), kv.Value, liveCount.TryGetValue(kv.Key, out int l) ? l : 0));
+            all.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+            return all;
+        }
+
+        // -- refitting ---------------------------------------------------------------------------
+
+        // each reference glitch in its cluster of the new fit, and every cluster's name on it
+        void Regroup(int[] ids)
+        {
+            PicmapViewer v = Viewer;
+            if (v == null || v.Dataset == null || ids.Length != v.Dataset.n) return;
+            Dictionary<int, List<int>> groups = new Dictionary<int, List<int>>();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (!groups.TryGetValue(ids[i], out List<int> g)) groups[ids[i]] = g = new List<int>();
+                g.Add(i);
+            }
+            foreach (var kv in groups)
+            {
+                v.SetCategoryOf(clusterField, kv.Value, kv.Key < 0 ? "(none)" : kv.Key.ToString(), false);
+                v.SetCategoryOf(classField, kv.Value, kv.Key < 0 ? Unnamed : NameOf(kv.Key), false);
+            }
+            v.RefreshValues();
+            refitWhat += ", " + groups.Count + " clusters";
+            ReadNames();
+        }
+
+        /// <summary>Asks the producer to fit the reference map again, taking in the glitches placed since.</summary>
+        public void RequestRefit()
+        {
+            refitAsked = true;
+            link.XAdd("requests", new Dictionary<string, string> { { "kind", "refit" }, { "map_version", mapVersion.ToString() }, { "added", AddedSinceFit.ToString() } });
+            if (Changed != null) Changed();
+        }
+
+        // the map was fitted again: the reference glitches' new places (map:<v>:reference, float32 x, y, z each),
+        // the live ones' (map:<v>:live, id -> float32 x, y, z); without them, the triggers' entries read again
+        void Refitted(int version)
+        {
+            mapVersion = version;
+            addedSinceFit = 0;
+            refitAsked = false;
+            refitStage = "";
+            refitProgress = -1f;
+            metaAtRefit = meta;
+            link.RefreshMeta();
+            renaming.Clear();                                     // the cluster numbers are new: a rename waiting was for an old one
+            ApplyVersion(version);
+        }
+
+        // a fit's places and clusters, read from map:<v>:reference, :clusters, :live (names come with cluster_names)
+        void ApplyVersion(int version)
+        {
+            string map = referenceMap;
+            refitWhat = "reading the new places";
+            refitLive = "";
+            link.Get("map:" + version + ":reference", b =>
+            {
+                if (b == null || b.Length % 12 != 0) return;
+                Vector3[] p = new Vector3[b.Length / 12];
+                for (int i = 0; i < p.Length; i++) p[i] = new Vector3(BitConverter.ToSingle(b, 12 * i), BitConverter.ToSingle(b, 12 * i + 4), BitConverter.ToSingle(b, 12 * i + 8));
+                onMain.Enqueue(() =>
+                {
+                    bool ok = Viewer != null && Viewer.SetMapPositions(map, p);
+                    refitWhat = ok ? p.Length + " reference glitches moved" : "the new places do not fit " + (Viewer != null && Viewer.Dataset != null ? Viewer.Dataset.folder + " (" + Viewer.Dataset.n + ")" : "the viewer") + ": " + p.Length + " for " + map;
+                });
+            });
+            link.Get("map:" + version + ":clusters", b =>
+            {
+                if (b == null || b.Length % 4 != 0) { ReadNames(); return; }
+                int[] ids = new int[b.Length / 4];
+                Buffer.BlockCopy(b, 0, ids, 0, b.Length);
+                onMain.Enqueue(() => Regroup(ids));
+            });
+            link.HGetAll("map:" + version + ":live", h =>
+            {
+                if (h.Count == 0)
+                {
+                    onMain.Enqueue(() => refitLive = "live re-read from the triggers");
+                    link.XRevRange("triggers", link.CatchUpTriggers, got => { foreach (LiveEntry x in got) { x.history = true; readBack.Enqueue(x); } });
+                    return;
+                }
+                onMain.Enqueue(() =>
+                {
+                    refitLive = h.Count + " live moved";
+                    foreach (var kv in h)
+                    {
+                        if (kv.Value == null || kv.Value.Length < 12) continue;
+                        Vector3 at = new Vector3(BitConverter.ToSingle(kv.Value, 0), BitConverter.ToSingle(kv.Value, 4), BitConverter.ToSingle(kv.Value, 8));
+                        LiveTrigger t = store.Trigger(kv.Key);
+                        if (t != null)
+                        {
+                            t.xyz = at; t.hasXyz = true; t.mapVersion = version;
+                            if (kv.Value.Length >= 16) { t.cluster = BitConverter.ToInt32(kv.Value, 12); t.cls = t.clusterName = t.cluster >= 0 ? NameOf(t.cluster) : "no cluster"; }
+                        }
+                        if (Viewer != null) Viewer.MoveLive(kv.Key, map, at);
+                    }
+                });
+            });
+            if (Changed != null) Changed();
+        }
+
+        // -- the player ---------------------------------------------------------------------------
+
+        /// <summary>How far behind the newest data the play-head runs while following: the data come a second at a
+        /// time, and a play-head that never waits for them shifts the plots without a jump.</summary>
+        public const double Lead = 1.2;
+        double playhead = double.NaN;
+
+        /// <summary>How far behind the newest data the cursor runs while live: `Lead`, and the part of the window
+        /// shown ahead of it.</summary>
+        public double Behind { get { return Lead + (1.0 - cursorAt) * window; } }
+
+        // the play-head one step on: with the clock, eased toward `Lead` behind the newest data; true when it moved
+        bool Glide(float dt)
+        {
+            double newest = store.Newest;
+            if (double.IsNaN(newest)) return false;
+            double target = newest - Behind, was = playhead;
+            if (double.IsNaN(playhead) || Math.Abs(target - playhead) > 5.0) playhead = target;      // starting, or far off: there at once
+            else
+            {
+                playhead += dt;
+                playhead += (target - playhead) * Math.Min(1.0, dt * 0.8);                           // eased back in step
+            }
+            if (playhead > newest) playhead = newest;
+            Cursor = playhead;
+            return playhead != was;
+        }
+
+        double glideTo = double.NaN;          // the cursor on its way to a time pressed: eased there, no jump
+        double shuttle;                       // a press held on the traces: seconds of data a second, back or forth
+        float shuttleFrom = -1f;              // when that press began; the cursor runs once it is held ShuttleDelay
+        const float ShuttleDelay = 0.3f;
+        float placed = 1f;                    // where the cursor stands in the traces' span: 1 the right edge (live), 0.5 the middle
+
+        // the cursor's place in the span eased toward its aim: the right edge live, the middle otherwise
+        bool Ease(float dt)
+        {
+            float aim = Following ? cursorAt : 0.5f;
+            if (Mathf.Abs(placed - aim) < 1e-3f) { placed = aim; return false; }
+            placed += (aim - placed) * (1f - Mathf.Exp(-dt * 5f));          // the same slide at any frame rate
+            return true;
+        }
+
+        // the cursor one step on when not following: run by a press held, gliding to a time pressed, or playing
+        bool Step(float dt)
+        {
+            if (double.IsNaN(Cursor) || double.IsNaN(store.Newest)) return false;
+            if (shuttleFrom >= 0f && Time.realtimeSinceStartup - shuttleFrom >= ShuttleDelay)
+            {
+                glideTo = double.NaN;
+                Cursor = Math.Max(store.Oldest, Math.Min(store.Newest, Cursor + shuttle * dt));
+                AskIfMissing(Cursor - window, Cursor);
+                return true;
+            }
+            if (!double.IsNaN(glideTo))
+            {
+                Cursor += (glideTo - Cursor) * (1.0 - Math.Exp(-dt * 8.0));     // ~0.4 s to get there, at any frame rate
+                if (Math.Abs(glideTo - Cursor) < 1e-3) { Cursor = glideTo; glideTo = double.NaN; }
+                return true;
+            }
+            if (!Playing) return false;
+            Cursor += dt * Speed;
+            if (Cursor >= store.Newest - Behind) Follow();
+            return true;
+        }
+
+        /// <summary>The span of time the plots show, `window` seconds: live, the cursor where `cursorAt` puts it,
+        /// what is coming ahead of it; browsing, the cursor in the middle. Between the two the cursor's place slides.</summary>
+        public void Span(out double start, out double end)
+        {
+            double c = double.IsNaN(Cursor) ? store.Newest : Cursor;
+            end = double.IsNaN(store.Newest) ? c : Math.Min(store.Newest, c + (1f - placed) * window);
+            start = end - window;
+        }
+
+        /// <summary>Paused, the cursor gliding to t: the plots slide there, with no jump.</summary>
+        public void GlideTo(double t)
+        {
+            if (double.IsNaN(store.Newest)) return;
+            Following = false;
+            Playing = false;
+            playhead = double.NaN;
+            shuttleFrom = -1f;
+            glideTo = Math.Max(store.Oldest, Math.Min(store.Newest, t));
+            if (double.IsNaN(Cursor)) Cursor = glideTo;
+            AskIfMissing(glideTo - window, glideTo + window);
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>A press held: paused at once, then, once it is held a moment, the cursor runs at
+        /// `secondsPerSecond` (below 0: back in time) until Release.</summary>
+        public void Hold(double secondsPerSecond)
+        {
+            if (double.IsNaN(store.Newest)) return;
+            Following = false;
+            Playing = false;
+            playhead = double.NaN;
+            glideTo = double.NaN;
+            if (double.IsNaN(Cursor)) Cursor = store.Newest;
+            shuttle = secondsPerSecond;
+            shuttleFrom = Time.realtimeSinceStartup;
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>The press let go: true when the cursor ran (a hold, not a click).</summary>
+        public bool Release()
+        {
+            bool ran = shuttleFrom >= 0f && Time.realtimeSinceStartup - shuttleFrom >= ShuttleDelay;
+            shuttleFrom = -1f;
+            return ran;
+        }
+
+        /// <summary>The cursor put at t: browsing from there (past the newest data: following again).</summary>
+        public void MoveTo(double t)
+        {
+            if (double.IsNaN(store.Newest)) return;
+            if (t >= store.Newest) { Follow(); return; }
+            glideTo = double.NaN;
+            Following = false;
+            Cursor = Math.Max(t, store.Oldest);
+            AskIfMissing(Cursor - window, Cursor);
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>Back to the newest data, following it.</summary>
+        public void Follow()
+        {
+            Following = true;
+            Playing = false;
+            playhead = Cursor;                    // glides on from where it is (there at once when far off)
+            glideTo = double.NaN;
+            shuttleFrom = -1f;
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>True when the cursor stands still: neither following the newest data nor playing.</summary>
+        public bool Paused { get { return !Following && !Playing; } }
+
+        /// <summary>Space: paused when running (live or playing), the cursor where it is; running again when paused -
+        /// live when the cursor is at the newest data, else playing on from it.</summary>
+        public void TogglePause()
+        {
+            if (!Paused)
+            {
+                double c = Cursor;
+                Following = false;
+                Playing = false;
+                Cursor = c;
+            }
+            else if (!double.IsNaN(store.Newest) && !(Cursor < store.Newest - Behind - 0.05)) Follow();
+            else Play(true);
+            if (Changed != null) Changed();
+        }
+
+        public void Play(bool on)
+        {
+            Playing = on;
+            glideTo = double.NaN;
+            if (on && Following) { Following = false; Cursor = Math.Max(store.Oldest, store.Newest - window); }
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>To the next (dir 1) or previous (-1) trigger of the detector shown, selecting it.</summary>
+        public void StepTrigger(int dir)
+        {
+            double from = double.IsNaN(Cursor) ? store.Newest : Cursor;
+            LiveTrigger sel = store.Trigger(Selected);
+            if (sel != null && sel.ifo == detector) from = sel.gps;
+            LiveTrigger t = store.Step(from, dir, detector);
+            if (t == null) return;
+            Select(t.id);
+            HoldAt(t);
+        }
+
+        // the cursor glides to the trigger, which then stands in the middle of the traces - however recent it is
+        void HoldAt(LiveTrigger t) { GlideTo(t.gps); }
+
+        /// <summary>A trigger selected everywhere: here, and held on the map when it is shown there.</summary>
+        public void Select(string id)
+        {
+            Selected = id;
+            if (Viewer != null) Viewer.HoldLive(id);
+            if (Changed != null) Changed();
+        }
+
+        // a live point clicked on the map: that trigger, its detector shown, the cursor brought to it
+        void Picked(PicmapViewer v, string id)
+        {
+            if (v != Viewer) return;
+            LiveTrigger t = store.Trigger(id);
+            Selected = t != null ? id : null;
+            if (t != null) { detector = t.ifo; HoldAt(t); }
+            else if (Changed != null) Changed();
+        }
+
+        // past what is kept here: read back from the streams. Their ids are wall-clock ms, so a GPS time
+        // is found from the newest entry's (exact when the producer runs in real time; +-3 s otherwise)
+        double askedFrom = double.NaN, askedTo = double.NaN;
+
+        void AskIfMissing(double a, double b)
+        {
+            if (store.At(detector, a) != null && store.At(detector, b - 0.5) != null) return;
+            if (a >= askedFrom && b <= askedTo) return;
+            askedFrom = Math.Floor(a); askedTo = Math.Ceiling(b);
+            double lo = askedFrom - 1, hi = askedTo;
+            string ifo = detector;
+            long newestMs = store.NewestMs(ifo);
+            double newest = store.Newest;
+            foreach (string kind in new[] { "strain", "bands", "cwt" })
+            {
+                string stream = kind + ":" + ifo;
+                // the producer's index (score: GPS of the entry's second, member: its stream id) gives each entry
+                // exactly; without one, the range is estimated from the newest entry's wall-clock id (+-3 s)
+                link.ZRangeByScore("index:" + stream, lo, hi, ids =>
+                {
+                    if (ids.Count > 0)
+                    {
+                        foreach (string id in ids) link.XRange(stream, id, id, 1, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); });
+                        return;
+                    }
+                    if (newestMs <= 0 || double.IsNaN(newest)) return;
+                    long from = newestMs - (long)((newest - askedFrom) * 1000) - 3000, to = newestMs - (long)((newest - askedTo) * 1000) + 3000;
+                    link.XRange(stream, from.ToString(), to.ToString(), 200, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); });
+                });
+            }
+        }
+
+        /// <summary>The user's label for a trigger (or a reference item), written to the `labels` stream - and only
+        /// there - when the producer takes labels (live:meta labels = 1).</summary>
+        public void Label(string id, string label)
+        {
+            LiveTrigger t = store.Trigger(id);
+            if (t != null) t.userLabel = label;
+            if (LabelsAccepted) link.XAdd("labels", new Dictionary<string, string> { { "id", id }, { "label", label } });
+            if (Changed != null) Changed();
+        }
+
+        // a reference item's full view: asked of the producer (XADD requests), then its answer looked for a while
+        bool RequestView(string itemId, string view, Action<byte[]> done)
+        {
+            if (link.Now != LiveRedis.State.Open) return false;
+            link.XAdd("requests", new Dictionary<string, string> { { "kind", "view" }, { "item", itemId }, { "view", view } });
+            string key = "item:" + itemId + ":view:" + view;
+            int tries = 0;
+            void Look()
+            {
+                link.Get(key, b =>
+                {
+                    if (b != null) { done(b); return; }
+                    if (++tries >= 20) { done(null); return; }
+                    System.Threading.Tasks.Task.Delay(500).ContinueWith(_ => Look());
+                });
+            }
+            Look();
+            return true;
+        }
+
+        /// <summary>A picture's key, as the producer names it (kept for the panels' calls).</summary>
+        public string KeyOf(string key) { return key; }
+
+        /// <summary>True when the trigger passes the map's filters (confidence, run, detector, cluster...).</summary>
+        public bool Passes(LiveTrigger t)
+        {
+            return Viewer == null || Viewer.LivePasses(t.id);
+        }
+
+        /// <summary>The colour of a cluster name, as the map shows it.</summary>
+        public Color ClassColour(string cls)
+        {
+            PicmapViewer v = Viewer;
+            if (v != null && v.Dataset != null) return v.CategoryColour(classField, cls);
+            int k = classes.IndexOf(cls);
+            return k >= 0 ? (Color)PicmapViewer.Palette(k) : new Color(0.6f, 0.62f, 0.66f);
+        }
+    }
+}

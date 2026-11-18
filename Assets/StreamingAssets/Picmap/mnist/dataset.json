@@ -1,0 +1,182 @@
+{
+ "format": 1,
+ "folder": "mnist",
+ "name": "Handwritten digits (MNIST)",
+ "mode": "standard",
+ "about": "20000 handwritten digits, 28 x 28 pixels each. Every point is one digit, placed by how its 784 pixels compare with the others'. Data: MNIST (LeCun, Cortes, Burges), CC BY-SA 3.0.",
+ "n": 20000,
+ "fields": [
+  {
+   "name": "digit",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/digit.bytes"
+  },
+  {
+   "name": "ink",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.02544017694890499,
+   "max": 0.3975740373134613,
+   "file": "fields/ink.bytes"
+  }
+ ],
+ "choices": [
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "not a digit"
+ ],
+ "n_choices": 10,
+ "maps": [
+  {
+   "name": "umap2",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "",
+   "file": "maps/umap2.bytes",
+   "quality": 0.3159700334072113
+  },
+  {
+   "name": "umap3",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 3,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "",
+   "file": "maps/umap3.bytes",
+   "quality": 0.4509499967098236
+  },
+  {
+   "name": "umap2_n5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5.bytes",
+   "quality": 0.36386996507644653
+  },
+  {
+   "name": "umap2_n50",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50.bytes",
+   "quality": 0.2562600076198578
+  },
+  {
+   "name": "umap2_d0",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0",
+   "group": "settings",
+   "file": "maps/umap2_d0.bytes",
+   "quality": 0.33147498965263367
+  },
+  {
+   "name": "umap2_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_d0.5.bytes",
+   "quality": 0.24190500378608704
+  },
+  {
+   "name": "tsne2",
+   "title": "t-SNE",
+   "method": "tsne",
+   "dims": 2,
+   "settings": "perplexity 30",
+   "group": "",
+   "file": "maps/tsne2.bytes",
+   "quality": 0.5304099917411804
+  },
+  {
+   "name": "tsne3",
+   "title": "t-SNE",
+   "method": "tsne",
+   "dims": 3,
+   "settings": "perplexity 30",
+   "group": "",
+   "file": "maps/tsne3.bytes",
+   "quality": 0.5962799787521362
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "first two components",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.03562500327825546
+  },
+  {
+   "name": "pca3",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 3,
+   "settings": "first three components",
+   "group": "",
+   "file": "maps/pca3.bytes",
+   "quality": 0.09007000178098679
+  }
+ ],
+ "atlases": [
+  {
+   "file": "atlas_0.png",
+   "tile": 28,
+   "columns": 146,
+   "rows": 137,
+   "first": 0,
+   "count": 20000
+  }
+ ],
+ "glyph": true,
+ "default_map": "umap2",
+ "default_color": "digit",
+ "n_pcs": 10,
+ "pc_variance": [
+  0.1147909769336325,
+  0.08614445968521699,
+  0.07574171773997351,
+  0.06597878405478261,
+  0.05861374882637942,
+  0.05221294640089255,
+  0.039563429180116,
+  0.03448954102389009,
+  0.033177666041953435,
+  0.029075874628861145
+ ],
+ "k_neighbors": 10
+}

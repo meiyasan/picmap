@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Picmap.Live
+{
+    /// <summary>A second's worth of one stream, as the store takes it: the entry's text fields parsed into a header
+    /// (type, ifo, t0, dt, n, t1, rows, cols, history, ms) and its binary field as the payload.</summary>
+    public class LiveMessage
+    {
+        public Dictionary<string, object> header;
+        public byte[] payload;
+        public string Type { get { return header.Str("type"); } }
+    }
+
+    /// <summary>One second of one detector, as the server sent it.</summary>
+    public class LiveSecond
+    {
+        public double t0, dt = 0.001;
+        public float[] strain;        // (min, max) per dt step
+        public float[] bands;         // (min, max) of R, G, B per dt step
+        public byte[] cwt;            // rows x cols RGB, row 0 the highest frequency
+        public byte[] reference;      // the reference picture of this second, as sent (a PNG), from a `reference` stream
+        public byte[] flags;          // one byte a sample, each bit a flag, from a `flags` stream (see LiveManifest)
+        public double flagsDt;
+        public int rows, cols;
+        public bool history;          // came from a range request
+    }
+
+    /// <summary>A trigger: a glitch the server found, where, what it may be, where it goes on the map.</summary>
+    public class LiveTrigger
+    {
+        public string id, ifo, cls, clusterName, run, stripUrl, viewsUrl, overlayUrl;
+        public double gps, t0, t1, fLo, fHi, S, p, novelty;
+        public int cluster;
+        public Vector3 xyz;
+        public bool hasXyz;
+        public readonly List<string> neighbors = new List<string>();
+        public readonly List<KeyValuePair<string, double>> probs = new List<KeyValuePair<string, double>>();   // most likely first
+        public readonly List<string> coinc = new List<string>();     // triggers in other detectors within 30 ms
+        public bool untrained;        // a detector the models were not trained on: class and cluster not to be trusted
+        public bool novel;
+        public int mapVersion = 1;    // the fit it was placed in: its xyz and cluster are that fit's
+        public string userLabel;      // what the user said it is (sent to the server)
+    }
+
+    /// <summary>
+    /// What came in, for the range of time kept: each detector's seconds and every trigger. Held in memory
+    /// only - nothing is written anywhere (the data may be proprietary).
+    /// </summary>
+    public class LiveStore
+    {
+        readonly Dictionary<string, SortedList<double, LiveSecond>> seconds = new Dictionary<string, SortedList<double, LiveSecond>>();
+        readonly List<LiveTrigger> triggers = new List<LiveTrigger>();           // by time
+        readonly Dictionary<string, LiveTrigger> byId = new Dictionary<string, LiveTrigger>();
+
+        /// <summary>The newest second's end, and the oldest kept second's start (GPS); NaN when empty.</summary>
+        public double Newest { get; private set; } = double.NaN;
+        bool fromSeconds;             // Newest set by data seconds; without any (an archive), by the triggers
+        readonly Dictionary<string, long> newestMs = new Dictionary<string, long>();
+        /// <summary>The stream id (ms) of the newest second of a detector, 0 when none: a past time is found from it.</summary>
+        public long NewestMs(string ifo) { long v; return ifo != null && newestMs.TryGetValue(ifo, out v) ? v : 0; }
+        public double Oldest
+        {
+            get
+            {
+                double o = double.NaN;
+                foreach (var s in seconds.Values) if (s.Count > 0 && !(s.Keys[0] >= o)) o = s.Keys[0];
+                if (double.IsNaN(o) && triggers.Count > 0) o = Math.Floor(triggers[0].t0) - 1;      // triggers only: their span
+                return o;
+            }
+        }
+
+        public IReadOnlyList<LiveTrigger> Triggers { get { return triggers; } }
+        public IEnumerable<string> Detectors { get { return seconds.Keys; } }
+
+        public void Clear()
+        {
+            seconds.Clear();
+            triggers.Clear();
+            byId.Clear();
+            Newest = double.NaN;
+            fromSeconds = false;
+            newestMs.Clear();
+        }
+
+        LiveSecond Second(string ifo, double t0)
+        {
+            SortedList<double, LiveSecond> l;
+            if (!seconds.TryGetValue(ifo, out l)) seconds[ifo] = l = new SortedList<double, LiveSecond>();
+            LiveSecond s;
+            if (!l.TryGetValue(t0, out s)) l[t0] = s = new LiveSecond { t0 = t0 };
+            return s;
+        }
+
+        static float[] Floats(byte[] b)
+        {
+            float[] f = new float[b.Length / 4];
+            Buffer.BlockCopy(b, 0, f, 0, f.Length * 4);
+            return f;
+        }
+
+        /// <summary>A strain, bands or cwt message taken in.</summary>
+        public void Take(LiveMessage m)
+        {
+            string ifo = m.header.Str("ifo");
+            double t0 = m.header.Num("t0");
+            if (m.payload == null || ifo.Length == 0) return;
+            LiveSecond s = Second(ifo, t0);
+            s.history |= m.header.Bool("history");
+            switch (m.Type)
+            {
+                case "strain": s.strain = Floats(m.payload); s.dt = m.header.Num("dt", 0.001); break;
+                case "bands": s.bands = Floats(m.payload); s.dt = m.header.Num("dt", 0.001); break;
+                case "cwt": s.cwt = m.payload; s.rows = (int)m.header.Num("rows"); s.cols = (int)m.header.Num("cols"); break;
+                case "reference": s.reference = m.payload; return;                      // these never set the newest time
+                case "flags": s.flags = m.payload; s.flagsDt = m.header.Num("dt", 1.0 / 16); return;
+            }
+            double end = m.Type == "cwt" ? m.header.Num("t1", t0 + 1) : t0 + m.header.Num("n") * m.header.Num("dt", 0.001);
+            if (!s.history && (!(end <= Newest) || !fromSeconds)) { Newest = end; fromSeconds = true; long ms = m.header.Num("ms") > 0 ? (long)m.header.Num("ms") : 0; if (ms > 0) newestMs[ifo] = ms; }
+        }
+
+        /// <summary>A trigger taken in (or brought up to date, by its id).</summary>
+        public LiveTrigger Take(Dictionary<string, object> h, ICollection<string> trainedOn, double novelFrom)
+        {
+            string id = h.Str("id");
+            LiveTrigger t;
+            bool known = byId.TryGetValue(id, out t);
+            if (!known) t = new LiveTrigger { id = id };
+            t.ifo = h.Str("ifo");
+            t.gps = h.Num("gps");
+            List<object> span = h.List("t"), band = h.List("f"), xyz = h.List("xyz"), nb = h.List("neighbors");
+            t.t0 = span != null && span.Count == 2 ? (double)span[0] : t.gps;
+            t.t1 = span != null && span.Count == 2 ? (double)span[1] : t.gps;
+            t.fLo = band != null && band.Count == 2 ? (double)band[0] : 0;
+            t.fHi = band != null && band.Count == 2 ? (double)band[1] : 0;
+            t.S = h.Num("S");
+            t.cls = h.Str("class");
+            t.p = h.Num("p");
+            t.cluster = (int)h.Num("cluster", -1);
+            t.clusterName = h.Str("cluster_name");
+            t.novelty = h.Num("novelty");
+            t.mapVersion = (int)h.Num("map_version", t.mapVersion);
+            t.run = h.Str("run");
+            if (xyz != null && xyz.Count == 3) { t.xyz = new Vector3((float)(double)xyz[0], (float)(double)xyz[1], (float)(double)xyz[2]); t.hasXyz = true; }
+            t.neighbors.Clear();
+            if (nb != null) foreach (object o in nb) t.neighbors.Add(o as string);
+            t.probs.Clear();
+            Dictionary<string, object> probs = h.Obj("probs");
+            if (probs != null) foreach (var p in probs) if (p.Value is double d) t.probs.Add(new KeyValuePair<string, double>(p.Key, d));
+            t.probs.Sort((a, b) => b.Value.CompareTo(a.Value));
+            List<object> co = h.List("coinc");
+            if (co != null) foreach (object o in co) if (o is string c && !t.coinc.Contains(c)) t.coinc.Add(c);
+            t.stripUrl = h.Str("strip_url");
+            t.viewsUrl = h.Str("views_url");
+            t.overlayUrl = h.ContainsKey("overlay_url") ? h.Str("overlay_url") : h.Str("cam_url");      // weber says cam_url
+            t.untrained = trainedOn != null && trainedOn.Count > 0 && !trainedOn.Contains(t.ifo);
+            t.novel = t.novelty >= novelFrom;
+            if (!known)
+            {
+                byId[id] = t;
+                int at = triggers.BinarySearch(t, ByTime);
+                triggers.Insert(at < 0 ? ~at : at, t);
+            }
+            if (!fromSeconds && !(Math.Ceiling(t.t1) + 1 <= Newest)) Newest = Math.Ceiling(t.t1) + 1;     // triggers only: their span
+            return t;
+        }
+
+        static readonly Comparer<LiveTrigger> ByTime = Comparer<LiveTrigger>.Create((a, b) => a.gps != b.gps ? a.gps.CompareTo(b.gps) : string.CompareOrdinal(a.id, b.id));
+
+        public LiveTrigger Trigger(string id)
+        {
+            LiveTrigger t;
+            return id != null && byId.TryGetValue(id, out t) ? t : null;
+        }
+
+        /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`.</summary>
+        public List<LiveTrigger> Trim(double keep, double keepPictures)
+        {
+            List<LiveTrigger> gone = new List<LiveTrigger>();
+            if (double.IsNaN(Newest)) return gone;
+            foreach (var l in seconds.Values)
+            {
+                while (l.Count > 0 && l.Keys[0] < Newest - keep) l.RemoveAt(0);
+                for (int k = 0; k < l.Count && l.Keys[k] < Newest - keepPictures; k++) { l.Values[k].cwt = null; l.Values[k].reference = null; }
+            }
+            while (triggers.Count > 0 && triggers[0].gps < Newest - keep)
+            {
+                gone.Add(triggers[0]);
+                byId.Remove(triggers[0].id);
+                triggers.RemoveAt(0);
+            }
+            return gone;
+        }
+
+        /// <summary>The second of `ifo` holding time t, or null.</summary>
+        public LiveSecond At(string ifo, double t)
+        {
+            SortedList<double, LiveSecond> l;
+            if (ifo == null || !seconds.TryGetValue(ifo, out l) || l.Count == 0) return null;
+            int lo = 0, hi = l.Count - 1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2;
+                double a = l.Keys[mid];
+                if (t < a) hi = mid - 1;
+                else if (t >= a + 1.0) lo = mid + 1;
+                else return l.Values[mid];
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// One trace between `from` and `to` in `columns` columns: per column the lowest and highest value
+        /// (`has` false where nothing was received). lane 0: the strain; 1, 2, 3: R, G, B in time.
+        /// </summary>
+        public void Envelope(string ifo, int lane, double from, double to, float[] lo, float[] hi, bool[] has)
+        {
+            int columns = lo.Length;
+            for (int c = 0; c < columns; c++) { lo[c] = float.MaxValue; hi[c] = float.MinValue; has[c] = false; }
+            SortedList<double, LiveSecond> l;
+            if (ifo == null || !seconds.TryGetValue(ifo, out l) || to <= from) return;
+            double per = (to - from) / columns;
+            for (int k = 0; k < l.Count; k++)
+            {
+                LiveSecond s = l.Values[k];
+                if (s.t0 + 1.0 <= from || s.t0 >= to) continue;
+                float[] v = lane == 0 ? s.strain : s.bands;
+                if (v == null) continue;
+                int stride = lane == 0 ? 2 : 6, off = lane == 0 ? 0 : 2 * (lane - 1);
+                int n = v.Length / stride;
+                int first = Math.Max(0, (int)((from - s.t0) / s.dt)), last = Math.Min(n - 1, (int)((to - s.t0) / s.dt));
+                for (int i = first; i <= last; i++)
+                {
+                    int c = (int)((s.t0 + i * s.dt - from) / per);
+                    if (c < 0 || c >= columns) continue;
+                    float a = v[i * stride + off], b = v[i * stride + off + 1];
+                    if (a < lo[c]) lo[c] = a;
+                    if (b > hi[c]) hi[c] = b;
+                    has[c] = true;
+                }
+            }
+        }
+
+        /// <summary>The triggers between a and b (of one detector, or of all with null).</summary>
+        public IEnumerable<LiveTrigger> Between(double a, double b, string ifo = null)
+        {
+            foreach (LiveTrigger t in triggers)
+            {
+                if (t.gps < a) continue;
+                if (t.gps > b) yield break;
+                if (ifo == null || t.ifo == ifo) yield return t;
+            }
+        }
+
+        /// <summary>The first trigger after t (dir 1) or before it (dir -1), of one detector or of all.</summary>
+        public LiveTrigger Step(double t, int dir, string ifo = null)
+        {
+            if (dir > 0) { foreach (LiveTrigger x in triggers) if (x.gps > t + 1e-6 && (ifo == null || x.ifo == ifo)) return x; }
+            else for (int k = triggers.Count - 1; k >= 0; k--) if (triggers[k].gps < t - 1e-6 && (ifo == null || triggers[k].ifo == ifo)) return triggers[k];
+            return null;
+        }
+    }
+}

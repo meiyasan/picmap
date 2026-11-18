@@ -1,0 +1,8 @@
+{
+  "name": "Picmap.Live.Editor",
+  "rootNamespace": "Picmap.Live",
+  "references": ["Picmap.Viewer", "Picmap.Viewer.Editor", "Picmap.Live", "Unity.InferenceEngine", "UnityEngine.UI"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "autoReferenced": true
+}

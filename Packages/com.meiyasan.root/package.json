@@ -1,0 +1,10 @@
+{
+  "name": "com.meiyasan.root",
+  "version": "0.1.0",
+  "displayName": "RootView",
+  "description": "Detector visualisation from CERN ROOT geometry (GDML / TGeo): cutaway views, particle tracks through a magnetic field, and ROOT-style histograms. ROOT runs out of process through the bundled root-bridge tool, built against whichever ROOT is installed.",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.0.2"
+  }
+}

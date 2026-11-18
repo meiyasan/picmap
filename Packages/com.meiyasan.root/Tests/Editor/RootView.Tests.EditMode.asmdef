@@ -1,0 +1,31 @@
+{
+    "name": "RootView.Tests.EditMode",
+    "rootNamespace": "RootView.Tests",
+    "references": [
+        "RootView.Physics",
+        "RootView.Bridge",
+        "RootView.Geometry",
+        "RootView.Rendering",
+        "RootView.Editor",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "RootView.Plots",
+        "RootView.Player"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

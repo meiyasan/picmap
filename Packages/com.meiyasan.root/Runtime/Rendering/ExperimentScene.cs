@@ -1,0 +1,68 @@
+using UnityEngine;
+
+namespace RootView.Rendering
+{
+    /// <summary>
+    /// A scene of one experiment: the geometry it shows, the field its tracks follow and the event file
+    /// it reads, saved with the scene. Opening the scene shows that experiment — its geometry converted
+    /// once and kept, its field, its own list of events — and leaving it for a scene without one gives
+    /// back what the user had there. Nothing of any experiment is in the code: a scene says it.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class ExperimentScene : MonoBehaviour
+    {
+        public enum FieldKind { None, Uniform, Map }
+
+        [Tooltip("The experiment's name: its scene's own list of events is kept under it.")]
+        public string Experiment = "Experiment";
+        [Tooltip("The outreach caption's title in this scene; empty: the user's own.")]
+        public string CaptionTitle = "";
+
+        [Header("Geometry")]
+        [Tooltip("A GDML file or a ROOT file holding a TGeoManager (relative to the project, or absolute).")]
+        public string GeometryFile;
+        [Tooltip("How many levels of the volume tree are drawn, as ROOT's SetVisLevel.")]
+        public int VisLevel = 4;
+        [Tooltip("The file's real length unit, when it has it wrong (mm, cm or m); empty: as ROOT reads it.")]
+        public string GeometryUnit = "";
+
+        [Header("Field")]
+        public FieldKind Field = FieldKind.None;
+        [Tooltip("Tesla along +z (negative: along -z).")]
+        public double Tesla = 1;
+        [Tooltip("Only inside a cylinder about the beam (a solenoid's bore), not everywhere.")]
+        public bool Limited = true;
+        public double RadiusCm = 300, HalfLengthCm = 600;
+        [Tooltip("A field map file, for Field = Map.")]
+        public string MapPath;
+        [Tooltip("The magnets of the detector's description (fields written from DD4hep), drawn and, if switched on, in the field.")]
+        public string MagnetsFile;
+        [Tooltip("The description's magnets bend tracks (else they are only drawn).")]
+        public bool MagnetsInField;
+
+        [Header("Events")]
+        [Tooltip("An event file (podio, or any ntuple a map reads): read when the scene is first opened.")]
+        public string EventFile;
+        public int EventsToRead = 10;
+
+        /// <summary>The experiment of the active scene, or null.</summary>
+        public static ExperimentScene OfActiveScene()
+        {
+            UnityEngine.SceneManagement.Scene scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (!scene.IsValid() || !scene.isLoaded) return null;
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                ExperimentScene found = root.GetComponentInChildren<ExperimentScene>(true);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        /// <summary>A path of the scene's, absolute (a relative one is the project's).</summary>
+        public static string Absolute(string path)
+        {
+            if (string.IsNullOrEmpty(path) || System.IO.Path.IsPathRooted(path)) return path;
+            return System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", path));
+        }
+    }
+}

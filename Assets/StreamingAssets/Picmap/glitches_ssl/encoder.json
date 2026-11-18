@@ -1,0 +1,45 @@
+{
+ "input": {
+  "name": "views",
+  "shape": [
+   "n",
+   12,
+   128,
+   128
+  ],
+  "dtype": "float32",
+  "range": [
+   0,
+   1
+  ],
+  "layout": "view-major: 0.5 s (R, G, B), 1 s, 2 s, 4 s; R/G/B = Morse beta 3/30/300 significance as rendered (tiled.py: S = 3 * (1e5/3)^(v/255)); the strip PNG (128 x 512) cut into four 128 x 128 squares, pixel / 255"
+ },
+ "outputs": {
+  "features": [
+   "n",
+   512
+  ],
+  "pcs": [
+   "n",
+   50
+  ]
+ },
+ "opset": 17,
+ "placement": {
+  "reference": "features_pcs50.bytes (float32 [n, 50], collection order)",
+  "k": 10,
+  "map": "maps/umap3.bytes",
+  "position": "mean of the k neighbours' positions",
+  "cluster": "fields/cluster.bytes: theirs when >= 6 of k agree",
+  "novelty": "distance to the k-th neighbour / d10_median",
+  "d10_median": 10.627153396606445,
+  "median_offset_map_units": 0.008039233274757862,
+  "p90_offset_map_units": 0.0412109732627869
+ },
+ "check": {
+  "onnx_vs_torch_max_rel": 4.0574181525698805e-07,
+  "n": 32
+ },
+ "model": "/maxwell/data/gravwave/gsdb/ssl_v1/model.pt",
+ "made_from": "glitch_ssl.py (SimCLR on fixed time slices)"
+}

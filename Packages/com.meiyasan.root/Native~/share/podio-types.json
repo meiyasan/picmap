@@ -1,0 +1,29 @@
+{
+  "_comment": [
+    "How root-bridge podio reads collections whose element types are not EDM4hep's own.",
+    "EDM4hep (key4hep's common model) is known to the bridge itself; everything an experiment adds",
+    "on top of it is listed here, or in a file of the user's given with --types (RootView: the",
+    "project's UserSettings/RootView-podio-types.json, written from the Events panel). Later files",
+    "win. A type is read with the fields of the EDM4hep kind it is mapped to:",
+    "  particles                 PDG/generatorStatus/charge/mass/time/vertex/endpoint/momentum, parents",
+    "  simTrackerHits            position/eDep/time/cellID, relation particle (or MCParticle)",
+    "  simCalorimeterHits        position/energy/cellID, contributions (time/energy, relation particle)",
+    "  trackerHits               position/edep|eDep|energy/time/cellID        (reconstruction)",
+    "  calorimeterHits           position/energy/time/cellID                   (reconstruction)",
+    "  clusters                  position/energy/time/nhits|hits               (reconstruction)",
+    "  reconstructedParticles    PDG|type/charge/mass/momentum/referencePoint  (reconstruction)",
+    "  helixTracks               trackStates (D0 phi omega Z0 tanLambda referencePoint), chi2/ndf",
+    "  tracks                    position/momentum/charge/chi2/ndf/time: one point, followed through the field",
+    "  trackSegments             points (position/momentum/time/pathlength), relation track",
+    "  associations              any two one-to-one relations and a weight: a link",
+    "  other                     left alone"
+  ],
+  "types": {
+    "edm4eic::TrackerHitData": "trackerHits",
+    "edm4eic::CalorimeterHitData": "calorimeterHits",
+    "edm4eic::ClusterData": "clusters",
+    "edm4eic::ReconstructedParticleData": "reconstructedParticles",
+    "edm4eic::TrackData": "tracks",
+    "edm4eic::TrackSegmentData": "trackSegments"
+  }
+}

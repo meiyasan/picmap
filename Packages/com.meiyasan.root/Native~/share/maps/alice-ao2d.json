@@ -1,0 +1,16 @@
+{
+  "_comment": "ALICE AO2D (Run 3 analysis format, also Run 2 data converted to it): flat tables in a DF_<number> directory. An event is a collision (O2collision_*); its tracks are the rows of O2track naming it (fIndexCollisions). Track parameters are at the point of closest approach, in the local frame of angle fAlpha: x, y, z, sin(phi), tan(lambda), q/pT. Only global tracks (fTrackType 254) carry a momentum; SPD tracklets (255) are left out. No space points are kept.",
+  "name": "ALICE AO2D",
+  "tree": "DF_*/O2collision_001",
+  "units": { "length": "cm", "energy": "GeV" },
+  "vertex": { "x": "fPosX", "y": "fPosY", "z": "fPosZ" },
+  "collections": [
+    { "name": "Tracks", "tree": "DF_*/O2track", "event": "fIndexCollisions", "where": "fTrackType == 254",
+      "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "px": "cos(fAlpha + asin(fSnp)) / abs(fSigned1Pt)",
+      "py": "sin(fAlpha + asin(fSnp)) / abs(fSigned1Pt)",
+      "pz": "fTgl / abs(fSigned1Pt)",
+      "mass": 0.13957, "charge": "(fSigned1Pt > 0) - (fSigned1Pt < 0)", "pdg": "211*((fSigned1Pt > 0) - (fSigned1Pt < 0))",
+      "vx": "fX*cos(fAlpha) - fY*sin(fAlpha)", "vy": "fX*sin(fAlpha) + fY*cos(fAlpha)", "vz": "fZ" }
+  ]
+}

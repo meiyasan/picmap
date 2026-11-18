@@ -1,0 +1,145 @@
+{
+ "format": 1,
+ "folder": "shape_knot",
+ "name": "Knot",
+ "mode": "outreach",
+ "about": "A trefoil knot: one closed rope, knotted. Flat, it should become a simple loop.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "position",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 7.938862108858302e-05,
+   "max": 0.9995327591896057,
+   "file": "fields/position.bytes"
+  },
+  {
+   "name": "part",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "strand"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/part.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "shape",
+   "title": "The shape",
+   "method": "shape",
+   "dims": 3,
+   "settings": "as it is, in 3-D",
+   "group": "",
+   "file": "maps/shape.bytes",
+   "quality": -1.0
+  },
+  {
+   "name": "umap2_n5_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.1.bytes",
+   "quality": 0.7547833919525146
+  },
+  {
+   "name": "umap2_n5_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.5.bytes",
+   "quality": 0.7916999459266663
+  },
+  {
+   "name": "umap2_n15_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.1.bytes",
+   "quality": 0.716200053691864
+  },
+  {
+   "name": "umap2_n15_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.5.bytes",
+   "quality": 0.8202333450317383
+  },
+  {
+   "name": "umap2_n50_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.1.bytes",
+   "quality": 0.6018834114074707
+  },
+  {
+   "name": "umap2_n50_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.5.bytes",
+   "quality": 0.7659333348274231
+  },
+  {
+   "name": "umap2_n200_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.1.bytes",
+   "quality": 0.5604833364486694
+  },
+  {
+   "name": "umap2_n200_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.5.bytes",
+   "quality": 0.7256333827972412
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "its shadow: the two widest directions",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.7637333869934082
+  }
+ ],
+ "atlases": [],
+ "glyph": false,
+ "default_map": "shape",
+ "default_color": "position",
+ "n_pcs": 3,
+ "pc_variance": [
+  0.46571373875701655,
+  0.4422435961176013,
+  0.09204266512538223
+ ],
+ "k_neighbors": 10
+}

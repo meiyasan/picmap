@@ -1,0 +1,9 @@
+{
+  "name": "Picmap.Viewer",
+  "rootNamespace": "Picmap",
+  "references": ["UnityEngine.UI"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

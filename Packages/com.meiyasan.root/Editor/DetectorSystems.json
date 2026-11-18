@@ -1,0 +1,12 @@
+{
+  "about": "The systems a detector's parts are grouped into, and what puts a part in one. This file is the package's: it uses only what a detector description itself says (DD4hep's type flags and sensitive-detector types, and where its magnetic fields are), so it holds for any experiment. A part goes to the first system, in the order below, one of whose conditions it meets; a part that meets none is 'Other'. Your own systems and rules — by a part's name, which is your experiment's business — go in UserSettings/RootView-detector-systems.json, in the same form; they are read first, and may add to a system named here or make new ones.",
+  "conditions": "Each entry of 'when' is one condition; a part needs to meet one of them. Within an entry every key given must hold. Keys: flag (a DD4hep type flag: tracker, calorimeter, beampipe, coil, support, …), sensitive (a sensitive detector's type), type (the description's detector type contains this), name (the part's name contains this, case sensitive), part (the part's name exactly), field ('region': the part stands round a described magnetic field's region; 'map': it holds the strongest part of the field map in use).",
+  "show": ["Trackers", "Calorimeters", "Magnets", "Beamline"],
+  "systems": [
+    { "name": "Beamline", "when": [ { "flag": "beampipe" } ] },
+    { "name": "Calorimeters", "when": [ { "sensitive": "calorimeter" }, { "flag": "calorimeter" } ] },
+    { "name": "Trackers", "when": [ { "sensitive": "tracker" }, { "flag": "tracker" } ] },
+    { "name": "Magnets", "when": [ { "flag": "coil" }, { "field": "region" }, { "field": "map" } ] },
+    { "name": "Supports", "when": [ { "flag": "support" } ] }
+  ]
+}

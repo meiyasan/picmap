@@ -1,0 +1,27 @@
+{
+  "_comment": "CMS NanoAOD: one flat tree, Events; each object kind an array of branches (Muon_pt, Muon_eta, ...). Collision data hold the reconstructed objects; simulated samples also GenPart (the generator's particles). No hits or trajectories are kept: charged objects are drawn as tracks from the primary vertex, followed through the field.",
+  "name": "CMS NanoAOD",
+  "tree": "Events",
+  "detect": ["luminosityBlock", "nMuon", "Muon_pt"],
+  "units": { "length": "cm", "energy": "GeV" },
+  "header": { "run": "run", "event": "event" },
+  "vertex": { "x": "PV_x", "y": "PV_y", "z": "PV_z" },
+  "collections": [
+    { "name": "GenPart", "as": "particles", "stage": "generator",
+      "pt": "GenPart_pt", "eta": "GenPart_eta", "phi": "GenPart_phi", "mass": "GenPart_mass",
+      "pdg": "GenPart_pdgId", "status": "GenPart_status", "final": [1], "parent": "GenPart_genPartIdxMother",
+      "vx": "GenVtx_x", "vy": "GenVtx_y", "vz": "GenVtx_z" },
+    { "name": "Muon", "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "pt": "Muon_pt", "eta": "Muon_eta", "phi": "Muon_phi", "mass": 0.1056584, "charge": "Muon_charge", "pdg": "-13*Muon_charge" },
+    { "name": "Electron", "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "pt": "Electron_pt", "eta": "Electron_eta", "phi": "Electron_phi", "mass": 0.000511, "charge": "Electron_charge", "pdg": "-11*Electron_charge" },
+    { "name": "Photon", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "Photon_pt", "eta": "Photon_eta", "phi": "Photon_phi", "mass": 0, "pdg": 22 },
+    { "name": "Tau", "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "pt": "Tau_pt", "eta": "Tau_eta", "phi": "Tau_phi", "mass": "Tau_mass", "charge": "Tau_charge", "pdg": "-15*Tau_charge" },
+    { "name": "Jet", "as": "reconstructedParticles", "stage": "reconstruction",
+      "pt": "Jet_pt", "eta": "Jet_eta", "phi": "Jet_phi", "mass": "Jet_mass", "pdg": 0 },
+    { "name": "IsoTrack", "as": ["reconstructedParticles", "tracks"], "stage": "reconstruction",
+      "pt": "IsoTrack_pt", "eta": "IsoTrack_eta", "phi": "IsoTrack_phi", "mass": 0.13957, "charge": "IsoTrack_charge", "pdg": "211*IsoTrack_charge" }
+  ]
+}

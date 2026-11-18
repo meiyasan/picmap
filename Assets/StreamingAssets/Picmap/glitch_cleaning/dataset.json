@@ -1,0 +1,296 @@
+{
+ "format": 1,
+ "folder": "glitch_cleaning",
+ "name": "Glitch cleaning: before and after",
+ "mode": "standard",
+ "about": "505 real glitches of 22 Gravity Spy classes (O1-O3, GWOSC), each with a compact-binary chirp (SNR 15) injected across it, in three versions: the original data, starformer's fast (blind) cleaning and its joint cleaning (with the chirp's template). Picture: Morse wavelet RGB (beta 3, 30, 300) above the Q-transform, 10-2000 Hz, 4 s. The reference map places every point among the 24185 glitches of the glitches_ssl map: cleaned versions should leave the glitch families.",
+ "n": 1515,
+ "fields": [
+  {
+   "name": "version",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "original",
+    "fast",
+    "joint"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/version.bytes"
+  },
+  {
+   "name": "class",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "1080Lines",
+    "1400Ripples",
+    "Air_Compressor",
+    "Blip",
+    "Blip_Low_Frequency",
+    "Chirp",
+    "Extremely_Loud",
+    "Fast_Scattering",
+    "Helix",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Lines",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode",
+    "Wandering_Line",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/class.bytes"
+  },
+  {
+   "name": "chirp",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "BNS",
+    "BBH"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/chirp.bytes"
+  },
+  {
+   "name": "detector",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "H1",
+    "L1"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/detector.bytes"
+  },
+  {
+   "name": "loudness",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "quiet (S < 300)",
+    "loud (S >= 300)"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/loudness.bytes"
+  },
+  {
+   "name": "reference_cluster",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "(none: no majority)",
+    "1080_Line",
+    "1400_Ripple",
+    "70_Hz_Line",
+    "Blip",
+    "Crown",
+    "Extremely_Loud",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Whistle",
+    "cluster 110",
+    "cluster 111",
+    "cluster 118",
+    "cluster 27",
+    "cluster 34",
+    "cluster 6",
+    "cluster 68",
+    "cluster 71"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/reference_cluster.bytes"
+  },
+  {
+   "name": "chirp_kept",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.006000000052154064,
+   "max": 3.000699996948242,
+   "file": "fields/chirp_kept.bytes"
+  },
+  {
+   "name": "significance_left",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 6.96999979019165,
+   "max": 32282244.0,
+   "file": "fields/significance_left.bytes"
+  },
+  {
+   "name": "energy_over_control",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 0.002099999925121665,
+   "max": 77282.734375,
+   "file": "fields/energy_over_control.bytes"
+  },
+  {
+   "name": "narrow_remnants",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": -0.09183000028133392,
+   "max": 0.47788000106811523,
+   "file": "fields/narrow_remnants.bytes"
+  },
+  {
+   "name": "novelty",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.5523682236671448,
+   "max": 16.075653076171875,
+   "file": "fields/novelty.bytes"
+  },
+  {
+   "name": "glitch_loudness",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 12.399999618530273,
+   "max": 32282244.0,
+   "file": "fields/glitch_loudness.bytes"
+  },
+  {
+   "name": "merger_offset_s",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": -0.04709887504577637,
+   "max": 1.4701435565948486,
+   "file": "fields/merger_offset_s.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "reference",
+   "title": "Glitch map",
+   "method": "umap",
+   "dims": 3,
+   "settings": "placed on the glitches_ssl UMAP (10 nearest reference glitches)",
+   "group": "",
+   "file": "maps/reference.bytes",
+   "quality": 0.35485145449638367
+  },
+  {
+   "name": "umap2",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "these points, 15 neighbours",
+   "group": "",
+   "file": "maps/umap2.bytes",
+   "quality": 0.6045544743537903
+  },
+  {
+   "name": "umap3",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 3,
+   "settings": "these points, 15 neighbours",
+   "group": "",
+   "file": "maps/umap3.bytes",
+   "quality": 0.6566996574401855
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "first two components",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.11788779497146606
+  },
+  {
+   "name": "pca3",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 3,
+   "settings": "first three components",
+   "group": "",
+   "file": "maps/pca3.bytes",
+   "quality": 0.18165017664432526
+  }
+ ],
+ "atlases": [
+  {
+   "file": "atlas_0.png",
+   "tile": 192,
+   "columns": 21,
+   "rows": 21,
+   "first": 0,
+   "count": 441
+  },
+  {
+   "file": "atlas_1.png",
+   "tile": 192,
+   "columns": 21,
+   "rows": 21,
+   "first": 441,
+   "count": 441
+  },
+  {
+   "file": "atlas_2.png",
+   "tile": 192,
+   "columns": 21,
+   "rows": 21,
+   "first": 882,
+   "count": 441
+  },
+  {
+   "file": "atlas_3.png",
+   "tile": 192,
+   "columns": 21,
+   "rows": 10,
+   "first": 1323,
+   "count": 192
+  }
+ ],
+ "glyph": false,
+ "default_map": "reference",
+ "default_color": "version",
+ "n_pcs": 10,
+ "pc_variance": [
+  0.3132647190439066,
+  0.12235740241944405,
+  0.06643785988445909,
+  0.045613014873540074,
+  0.04520112201731803,
+  0.03717101367709198,
+  0.033698288317584986,
+  0.03016544632962378,
+  0.0296563404471768,
+  0.026697323256248826
+ ],
+ "k_neighbors": 10
+}

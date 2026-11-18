@@ -1,0 +1,16 @@
+{
+    "name": "RootView.Plots",
+    "rootNamespace": "RootView.Plots",
+    "references": [
+        "RootView.Physics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

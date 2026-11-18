@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Picmap
+{
+    /// <summary>
+    /// Items added while the viewer runs - a live source's detections, say - on top of the dataset's own.
+    /// The dataset and its fitted maps are left as they are: an added item is placed by whoever sends it, in the
+    /// frame of one of the dataset's maps, and shows when that map is shown. It is coloured like the others,
+    /// filtered like them and counted in the legend with them; a new one stands out and fades into an ordinary
+    /// point, so the map is seen filling up.
+    /// </summary>
+    public partial class PicmapViewer
+    {
+        /// <summary>One item added while running.</summary>
+        public class LiveItem
+        {
+            public string id;
+            public string map;                    // the dataset map whose frame `at` is in
+            public Vector3 at;
+            public readonly Dictionary<string, string> classes = new Dictionary<string, string>();    // category values, by field name
+            public readonly Dictionary<string, float> numbers = new Dictionary<string, float>();      // number values, by field name
+            public bool novel;                    // stays marked, however old
+            public float born;
+        }
+
+        [Tooltip("Seconds an item added while running stands out before it looks like the others.")]
+        public float liveFade = 20f;
+
+        readonly List<LiveItem> liveItems = new List<LiveItem>();
+        readonly Dictionary<string, int> liveIndex = new Dictionary<string, int>();
+        readonly PicmapCloud liveCloud = new PicmapCloud();
+        Vector3[] livePos = new Vector3[0];
+        Color32[] liveColour = new Color32[0];
+        float[] liveScale = new float[0];
+        bool[] liveKept = new bool[0];
+        int liveBuilt;
+
+        /// <summary>The items added while running, oldest first.</summary>
+        public IReadOnlyList<LiveItem> Live { get { return liveItems; } }
+
+        /// <summary>How many items added while running pass the filters.</summary>
+        public int LiveKeptCount { get; private set; }
+
+        /// <summary>Adds an item (or moves one of the same id): its place in the frame of the dataset's map `map`, its
+        /// values by field name (a class's name for a category, a number for a number). Returns it, to add more values.</summary>
+        public LiveItem AddLive(string id, string map, Vector3 at, IDictionary<string, string> classes = null,
+                                IDictionary<string, float> numbers = null, bool novel = false)
+        {
+            LiveItem item;
+            int k;
+            if (id != null && liveIndex.TryGetValue(id, out k)) item = liveItems[k];
+            else
+            {
+                item = new LiveItem { id = id, born = Time.realtimeSinceStartup };
+                if (id != null) liveIndex[id] = liveItems.Count;
+                liveItems.Add(item);
+            }
+            item.map = map;
+            item.at = at;
+            item.novel = novel;
+            if (classes != null) foreach (KeyValuePair<string, string> p in classes) item.classes[p.Key] = p.Value;
+            if (numbers != null) foreach (KeyValuePair<string, float> p in numbers) item.numbers[p.Key] = p.Value;
+            LiveChanged();
+            return item;
+        }
+
+        /// <summary>A new place for an item added earlier (the source's map was fitted again).</summary>
+        public void MoveLive(string id, string map, Vector3 at)
+        {
+            int k;
+            if (id == null || !liveIndex.TryGetValue(id, out k)) return;
+            liveItems[k].map = map;
+            liveItems[k].at = at;
+            dirty = true;
+        }
+
+        /// <summary>An item added while running was clicked on a map (its id; null: let go).</summary>
+        public static event Action<PicmapViewer, string> LivePicked;
+
+        /// <summary>The item added while running that is held (by id): drawn large and white, framed. Null: none.</summary>
+        public string LiveHeld { get; private set; }
+        string liveHover;
+
+        /// <summary>One item added while running held (null: none), as selected elsewhere; not told back.</summary>
+        public void HoldLive(string id)
+        {
+            if (LiveHeld == id) return;
+            LiveHeld = id;
+            dirty = true;
+            if (Changed != null) Changed();
+        }
+
+        // what a click on a map does with an item added while running: held, and whoever listens told
+        void PickedLive(string id)
+        {
+            LiveHeld = id;
+            if (id != null && focus >= 0) { focus = -1; Recolor(); }       // one thing held on the map at a time
+            dirty = true;
+            if (LivePicked != null) LivePicked(this, id);
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>The item added while running nearest the point `at` of a view, within `within` pixels, shown
+        /// on this map and passing the filters; `place` gives where a point of the turned map is in that view.</summary>
+        string PickLive(Func<Vector3, Vector2> place, Vector2 at, float within, out float d2)
+        {
+            d2 = within * within;
+            string best = null;
+            Quaternion r = Rot();
+            for (int i = 0; i < liveItems.Count; i++)
+            {
+                LiveItem item = liveItems[i];
+                if (!LiveOnMap(item) || (i < liveKept.Length && !liveKept[i])) continue;
+                float d = (place(r * item.at) - at).sqrMagnitude;
+                if (d < d2) { d2 = d; best = item.id; }
+            }
+            return best;
+        }
+
+        // the item held framed, and a small tag on the one under the mouse (in the map's own views)
+        void LiveOverlay(Func<Vector3, Vector2> place, Vector2 mouse, bool mouseOverMap)
+        {
+            if (liveItems.Count == 0) return;
+            Quaternion r = Rot();
+            int k;
+            if (LiveHeld != null && liveIndex.TryGetValue(LiveHeld, out k) && LiveOnMap(liveItems[k])) Marker(place(r * liveItems[k].at));
+            liveHover = mouseOverMap && hover < 0 ? PickLive(place, mouse, 9f, out float _) : null;
+            if (liveHover == null || !liveIndex.TryGetValue(liveHover, out k)) return;
+            LiveItem item = liveItems[k];
+            string what = item.id;
+            string by = colorBy >= 0 ? ds.fields[colorBy].name : null;
+            if (by != null && item.classes.TryGetValue(by, out string c)) what += "   " + c.Replace('_', ' ');
+            foreach (KeyValuePair<string, float> p in item.numbers) { what += "   " + p.Key + " " + p.Value.ToString("0.00"); break; }
+            Vector2 size = tipTitle.CalcSize(new GUIContent(what));
+            Rect bg = new Rect(mouse.x + 14f, mouse.y + 12f, size.x + 12f, 20f);
+            GUI.color = new Color(0f, 0f, 0f, 0.8f);
+            GUI.DrawTexture(bg, white);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(bg.x + 6f, bg.y + 1f, size.x + 4f, 18f), what, tipTitle);
+            HandCursor(mouse);
+        }
+
+        /// <summary>True when the item added under `id` passes the filters (or is not known).</summary>
+        public bool LivePasses(string id)
+        {
+            int k;
+            if (id == null || !liveIndex.TryGetValue(id, out k)) return true;
+            return k >= liveKept.Length || liveKept[k];
+        }
+
+        /// <summary>One item added while running taken away (it is out of the time kept).</summary>
+        public void RemoveLive(string id)
+        {
+            int k;
+            if (id == null || !liveIndex.TryGetValue(id, out k)) return;
+            liveItems.RemoveAt(k);
+            liveIndex.Clear();
+            for (int i = 0; i < liveItems.Count; i++) if (liveItems[i].id != null) liveIndex[liveItems[i].id] = i;
+            LiveChanged();
+        }
+
+        /// <summary>Every item added while running taken away.</summary>
+        public void ClearLive()
+        {
+            liveItems.Clear();
+            liveIndex.Clear();
+            LiveChanged();
+        }
+
+        /// <summary>The values or the filters changed: the legend counts again.</summary>
+        // the legend's counts are made again once per frame, not once per item: a burst of items (hundreds read back
+        // on connecting) would recount the whole dataset each time
+        bool liveRecount;
+
+        void LiveChanged()
+        {
+            liveRecount = true;
+            dirty = true;
+            if (Changed != null) Changed();
+        }
+
+        void RecountLive()
+        {
+            if (!liveRecount) return;
+            liveRecount = false;
+            if (ds != null && cur != null) Recolor();
+        }
+
+        // which added items pass the filters, and the legend's counts with them (called by Recolor)
+        void CountLive(string[] names)
+        {
+            int n = liveItems.Count;
+            if (liveKept.Length < n) liveKept = new bool[Mathf.NextPowerOfTwo(n)];
+            int passing = 0;
+            string by = colorBy >= 0 && ds.fields[colorBy].type == "category" ? ds.fields[colorBy].name : null;
+            for (int i = 0; i < n; i++)
+            {
+                liveKept[i] = LivePasses(liveItems[i]);
+                if (!liveKept[i]) continue;
+                passing++;
+                string c;
+                if (by != null && liveItems[i].classes.TryGetValue(by, out c))
+                {
+                    int k = Array.IndexOf(names, c);
+                    counts[k >= 0 ? k : names.Length]++;
+                }
+            }
+            LiveKeptCount = passing;
+        }
+
+        // the dataset's filters, on an added item's values: a number missing fails, a class missing passes
+        bool LivePasses(LiveItem item)
+        {
+            foreach (PicFilter f in filters)
+            {
+                int k = f != null ? FieldIndex(f.field) : -1;
+                if (k < 0) continue;
+                if (ds.fields[k].type == "number")
+                {
+                    float v;
+                    if (!item.numbers.TryGetValue(f.field, out v) || !(v >= f.min && v <= f.max)) return false;
+                }
+                else
+                {
+                    string c;
+                    if (f.off != null && item.classes.TryGetValue(f.field, out c) && Array.IndexOf(f.off, c) >= 0) return false;
+                }
+            }
+            return true;
+        }
+
+        // an item is shown on its own map, laid out alone (not on the walls of the RGB cube, not in a show)
+        bool LiveOnMap(LiveItem item)
+        {
+            return item.map == mapName && !PlanesLinked && !Presenting && !NoPlaneOn;
+        }
+
+        /// <summary>True while a new item still stands out: the map is drawn again each frame till then.</summary>
+        bool LiveFading()
+        {
+            float now = Time.realtimeSinceStartup;
+            for (int i = liveItems.Count - 1; i >= 0; i--)
+            {
+                if (now - liveItems[i].born < liveFade) { if (LiveOnMap(liveItems[i])) return true; }
+                else break;          // oldest first: the rest are older still
+            }
+            return false;
+        }
+
+        void DrawLive(Quaternion rot, Vector3 right, Vector3 up, float half, Vector3 eye, float perUnit)
+        {
+            int n = liveItems.Count;
+            if (n == 0 && liveBuilt == 0) return;
+            if (n > liveBuilt || liveCloud.Root == null)
+            {
+                liveBuilt = Mathf.Max(64, Mathf.NextPowerOfTwo(n));
+                liveCloud.Build(DrawRoot, liveBuilt, null, null);
+                livePos = new Vector3[liveBuilt];
+                liveColour = new Color32[liveBuilt];
+                liveScale = new float[liveBuilt];
+            }
+            if (liveKept.Length < n) CountLive(ColorNames());
+            string[] names = ColorNames();
+            PicField by = colorBy >= 0 ? ds.fields[colorBy] : null;
+            float now = Time.realtimeSinceStartup;
+            Color32 grey = new Color32(120, 125, 135, 255), white = new Color32(255, 255, 255, 255), novelTint = new Color32(255, 80, 200, 255);
+            for (int i = 0; i < liveBuilt; i++)
+            {
+                if (i >= n) { liveScale[i] = 0f; continue; }
+                LiveItem item = liveItems[i];
+                livePos[i] = item.at;
+                if (!liveKept[i] || !LiveOnMap(item)) { liveScale[i] = 0f; continue; }
+                Color32 c = grey;
+                bool hide = false;
+                if (by != null && by.type == "category")
+                {
+                    string v;
+                    int k = item.classes.TryGetValue(by.name, out v) ? Array.IndexOf(names, v) : -1;
+                    if (k >= 0) { c = ClassColour(k); hide = k < hidden.Length && hidden[k]; }
+                    else hide = names.Length < hidden.Length && hidden[names.Length];
+                }
+                else if (by != null && by.type == "number")
+                {
+                    float v;
+                    if (item.numbers.TryGetValue(by.name, out v))
+                    {
+                        bool log = by.log && by.min > 0f;
+                        float lo = log ? Mathf.Log(by.min) : by.min, hi = log ? Mathf.Log(by.max) : by.max;
+                        c = Gradient(hi > lo ? ((log ? Mathf.Log(Mathf.Max(v, 1e-30f)) : v) - lo) / (hi - lo) : 0.5f);
+                    }
+                }
+                // new: larger and white, fading into its own colour and size; a novel one stays marked
+                float t = Mathf.Clamp01((now - item.born) / Mathf.Max(0.1f, liveFade));
+                float s = Mathf.Lerp(3f, 1.25f, t);
+                Color32 col = Color32.Lerp(white, c, t);
+                if (item.novel) { s = Mathf.Max(s, 2f); col = Color32.Lerp(col, novelTint, 0.6f); }
+                if (item.id != null && (item.id == LiveHeld || item.id == liveHover)) { s = 3.6f; col = white; }      // held, or under the mouse
+                liveColour[i] = col;
+                liveScale[i] = hide ? 0f : s;
+            }
+            liveCloud.Style(glow, !ds.glyph);
+            liveCloud.Opacity = opacity;
+            liveCloud.Draw(livePos, rot, right, up, half, liveColour, liveScale, eye, perUnit);
+            DrawLiveLinks(rot);
+        }
+
+        /// <summary>The colour a class of a category value has on the map (its own colour, else the palette's);
+        /// grey when the dataset has no such value or class.</summary>
+        public Color32 CategoryColour(string field, string category)
+        {
+            int f = FieldIndex(field);
+            if (f < 0 || ds.fields[f].categories == null) return new Color32(150, 155, 165, 255);
+            int k = Array.IndexOf(ds.fields[f].categories, category);
+            if (k < 0) return new Color32(150, 155, 165, 255);
+            Color32[] own = ds.fields[f].colours;
+            return own != null && k < own.Length ? own[k] : Palette(k);
+        }
+
+        void ForgetLive()
+        {
+            liveItems.Clear();
+            liveIndex.Clear();
+            liveCloud.Clear();
+            liveBuilt = 0;
+            LiveKeptCount = 0;
+            liveLinks.Clear();
+            liveLinkSet.Clear();
+            PicmapCloud.Kill(liveLinkObject); PicmapCloud.Kill(liveLinkMesh); PicmapCloud.Kill(liveLinkMaterial);
+            liveLinkObject = null; liveLinkMesh = null; liveLinkMaterial = null;
+        }
+
+        // -- links between added items (a live source's coincidences: one glitch seen by two detectors) ----------
+        readonly List<KeyValuePair<string, string>> liveLinks = new List<KeyValuePair<string, string>>();
+        readonly HashSet<string> liveLinkSet = new HashSet<string>();
+        GameObject liveLinkObject;
+        Mesh liveLinkMesh;
+        Material liveLinkMaterial;
+        readonly List<Vector3> linkAt = new List<Vector3>();
+        readonly List<Color32> linkColour = new List<Color32>();
+
+        /// <summary>Two added items joined by a line, drawn while both are shown and pass the filters.</summary>
+        public void LinkLive(string a, string b)
+        {
+            if (a == null || b == null || a == b) return;
+            string key = string.CompareOrdinal(a, b) < 0 ? a + "\n" + b : b + "\n" + a;
+            if (!liveLinkSet.Add(key)) return;
+            liveLinks.Add(new KeyValuePair<string, string>(a, b));
+            dirty = true;
+        }
+
+        /// <summary>How many links between added items there are.</summary>
+        public int LiveLinkCount { get { return liveLinks.Count; } }
+        /// <summary>How many of them were drawn the last time (both ends shown and passing the filters).</summary>
+        public int LiveLinksDrawn { get; private set; }
+
+        void DrawLiveLinks(Quaternion rot)
+        {
+            linkAt.Clear(); linkColour.Clear();
+            foreach (var l in liveLinks)
+            {
+                if (!liveIndex.TryGetValue(l.Key, out int a) || !liveIndex.TryGetValue(l.Value, out int b)) continue;      // one end let go
+                if (a >= liveScale.Length || b >= liveScale.Length || liveScale[a] <= 0f || liveScale[b] <= 0f) continue;   // not shown here
+                bool held = liveItems[a].id == LiveHeld || liveItems[b].id == LiveHeld;
+                Color32 c = PicmapCloud.Shown(held ? new Color32(255, 255, 255, 255) : new Color32(235, 238, 245, 150));
+                linkAt.Add(rot * liveItems[a].at); linkAt.Add(rot * liveItems[b].at);
+                linkColour.Add(c); linkColour.Add(c);
+            }
+            LiveLinksDrawn = linkAt.Count / 2;
+            if (linkAt.Count == 0 && liveLinkMesh == null) return;
+            if (liveLinkObject == null)
+            {
+                liveLinkObject = new GameObject("Picmap live links") { hideFlags = HideFlags.HideAndDontSave };
+                liveLinkObject.transform.SetParent(DrawRoot, false);
+                liveLinkObject.layer = DrawRoot.gameObject.layer;
+                liveLinkMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                liveLinkMesh.MarkDynamic();
+                Shader sh = Resources.Load<Shader>("PicmapPoints");
+                liveLinkMaterial = new Material(sh != null ? sh : Shader.Find("Sprites/Default")) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3100 };
+                liveLinkObject.AddComponent<MeshFilter>().sharedMesh = liveLinkMesh;
+                MeshRenderer r = liveLinkObject.AddComponent<MeshRenderer>();
+                r.sharedMaterial = liveLinkMaterial;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                PicmapCloud.NoOutline(r);
+            }
+            int[] index = new int[linkAt.Count];
+            for (int i = 0; i < index.Length; i++) index[i] = i;
+            liveLinkMesh.Clear();
+            liveLinkMesh.SetVertices(linkAt);
+            liveLinkMesh.SetColors(linkColour);
+            liveLinkMesh.SetIndices(index, MeshTopology.Lines, 0);
+            liveLinkMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1000f);
+        }
+    }
+}

@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+
+namespace Picmap.Live
+{
+    /// <summary>
+    /// The Picmap window's Streams tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
+    /// stream, a Redis (a producer, DevShare's forward, any Redis), an archive - its state, each stream's last
+    /// arrival, the map and its refit; and under them the time series, with the player. The built-in test stream is
+    /// started and stopped here, and comes back after a script reload when it was running.
+    /// </summary>
+    [InitializeOnLoad]
+    public static class PicmapLiveStreams
+    {
+        const string RunKey = "Picmap.Live.TestServer.Running", OptKey = "Picmap.Live.TestServer.Options", SourceKey = "Picmap.Live.Streams.Source";
+        static readonly string[] Sources = { "Built-in test stream", "Redis", "Archive" };
+        static LiveTestOptions options;
+        static string problem = "";
+        static readonly LiveTracesView traces = new LiveTracesView();
+        static readonly PicmapDraw draw = new PicmapDraw(), table = new PicmapDraw();
+        static Vector2 scroll;
+        static PicmapMainWindow shown;
+        static double lastRepaint;
+
+        static PicmapLiveStreams()
+        {
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;             // an import worker runs start-up code too
+            PicmapMainWindow.AddTab("Streams", 20, Tab);
+            AssemblyReloadEvents.beforeAssemblyReload += LiveTestServer.StopCurrent;   // its port free again for after the reload
+            EditorApplication.quitting += LiveTestServer.StopCurrent;
+            PicmapLive.Changed += Repaint;
+            EditorApplication.update += () => { if (LiveTestServer.Current != null) Repaint(); };   // the server's counts move on their own
+            if (EditorPrefs.GetBool(RunKey, false)) EditorApplication.delayCall += StartServer;
+        }
+
+        // the tab shown again at most four times a second for the live data
+        static void Repaint()
+        {
+            if (shown == null || shown.Chosen != "Streams") return;
+            double now = EditorApplication.timeSinceStartup;
+            if (now - lastRepaint < 0.25) return;
+            lastRepaint = now;
+            shown.Repaint();
+        }
+
+        public static void Open() { PicmapMainWindow.Open("Streams"); }
+
+        /// <summary>The built-in test stream's settings, kept on this machine.</summary>
+        public static LiveTestOptions Options
+        {
+            get
+            {
+                if (options == null)
+                {
+                    options = new LiveTestOptions();
+                    string json = EditorPrefs.GetString(OptKey, "");
+                    if (json.Length > 0) JsonUtility.FromJsonOverwrite(json, options);
+                }
+                return options;
+            }
+        }
+
+        static void SaveOptions() { EditorPrefs.SetString(OptKey, JsonUtility.ToJson(Options)); }
+
+        /// <summary>Why the built-in test stream did not start, when it did not; empty otherwise.</summary>
+        public static string Problem { get { return problem; } }
+
+        public static void StartServer()
+        {
+            try
+            {
+                LiveTestServer.Start(JsonUtility.FromJson<LiveTestOptions>(JsonUtility.ToJson(Options)));
+                problem = "";
+                EditorPrefs.SetBool(RunKey, true);
+            }
+            catch (Exception e) { problem = e.Message; EditorPrefs.SetBool(RunKey, false); }
+        }
+
+        public static void StopServer()
+        {
+            LiveTestServer.StopCurrent();
+            EditorPrefs.SetBool(RunKey, false);
+        }
+
+        static Editor liveEditor;
+
+        static void Tab(PicmapMainWindow w)
+        {
+            shown = w;
+            PicmapLive live = PicmapLive.Current;
+            if (live == null)
+            {
+                GUILayout.Label("No Picmap Live in the open scene.", EditorStyles.boldLabel);
+                if (GUILayout.Button("Add it to the Picmap Viewer", GUILayout.Width(200f))) PicmapLiveMenu.Add();
+                return;
+            }
+            LivePlayerBar.Keys(live);
+            float plot = Mathf.Max(220f, w.position.height * 0.45f);
+            scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.Height(Mathf.Max(120f, w.position.height - plot - 70f)));
+            Source(live);
+            Server();
+            Streams(live);
+            Map(live);
+            // Picmap Live's own settings (player, placing, encoder): its Inspector, here
+            Editor.CreateCachedEditor(live, typeof(PicmapLiveEditor), ref liveEditor);
+            PicmapMainWindow.Host(liveEditor);
+            EditorGUILayout.EndScrollView();
+
+            // the time series, from wherever they come, with the player
+            GUILayout.Space(4f);
+            EditorGUILayout.BeginHorizontal();
+            LivePlayerBar.Draw(live, false);
+            GUILayout.FlexibleSpace();
+            GUILayout.Label(LivePlayerBar.State(live), EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+            if (Event.current.type == EventType.MouseMove) w.Repaint();
+            Rect r = GUILayoutUtility.GetRect(100f, plot, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            LiveDrawGui.Show(traces, live, draw, r, w);
+        }
+
+        static int SourceOf(PicmapLive live)
+        {
+            if (live.source == PicmapLive.Source.Archive) return 2;
+            int kept = EditorPrefs.GetInt(SourceKey, -1);
+            if (kept == 0 || kept == 1) return kept;
+            return (live.host == "127.0.0.1" || live.host == "localhost") && live.port == Options.port ? 0 : 1;
+        }
+
+        static void Source(PicmapLive live)
+        {
+            int src = SourceOf(live);
+            string where = src == 2 ? "archive " + live.archiveFolder : live.host + ":" + live.port;
+            string state = live.source == PicmapLive.Source.Archive ? "read" : live.State == LiveRedis.State.Open ? "open" : live.State == LiveRedis.State.Off ? "off" : "connecting";
+            if (!PicmapStyle.Section("live.source", "Source", Sources[src] + "  ·  " + where + "  ·  " + state,
+                    "Where the data come from: the built-in test stream (made up, in this editor), a Redis (a producer, DevShare's forward, any Redis), or an archive folder.")) return;
+            int now = GUILayout.Toolbar(src, Sources);
+            if (now != src)
+            {
+                EditorPrefs.SetInt(SourceKey, now);
+                Undo.RecordObject(live, "Picmap Live source");
+                if (now == 2) live.source = PicmapLive.Source.Archive;
+                else
+                {
+                    live.source = PicmapLive.Source.Producer;
+                    if (now == 0) { live.host = "127.0.0.1"; live.port = Options.port; if (LiveTestServer.Current == null) StartServer(); }
+                }
+                src = now;
+            }
+            if (src == 1)
+            {
+                EditorGUI.BeginChangeCheck();
+                string host = EditorGUILayout.TextField(new GUIContent("Host", "127.0.0.1 for DevShare's forward or a local Redis; a name a DevShare session gives (.test)."), live.host);
+                int port = EditorGUILayout.IntField("Port", live.port);
+                string pass = EditorGUILayout.TextField(new GUIContent("Password File", "A file holding the password, outside the project; empty: none sent."), live.passwordFile);
+                if (EditorGUI.EndChangeCheck()) { Undo.RecordObject(live, "Picmap Live source"); live.host = host; live.port = port; live.passwordFile = pass; }
+            }
+            else if (src == 2)
+            {
+                EditorGUILayout.BeginHorizontal();
+                EditorGUI.BeginChangeCheck();
+                string folder = EditorGUILayout.TextField("Folder", live.archiveFolder);
+                if (GUILayout.Button("Browse", EditorStyles.miniButton, GUILayout.Width(60f)))
+                {
+                    string picked = EditorUtility.OpenFolderPanel("An archive the producer wrote", live.archiveFolder, "");
+                    if (!string.IsNullOrEmpty(picked)) folder = picked;
+                }
+                if (EditorGUI.EndChangeCheck() || folder != live.archiveFolder) { Undo.RecordObject(live, "Picmap Live archive"); live.archiveFolder = folder; }
+                EditorGUILayout.EndHorizontal();
+                EditorGUI.BeginChangeCheck();
+                string reference = EditorGUILayout.TextField(new GUIContent("Reference", "The collection its triggers belong to."), live.archiveCollection);
+                string itsMap = EditorGUILayout.TextField(new GUIContent("Its Map", "The map of that collection the triggers were placed on."), live.archiveMap);
+                if (EditorGUI.EndChangeCheck()) { Undo.RecordObject(live, "Picmap Live archive"); live.archiveCollection = reference; live.archiveMap = itsMap; }
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(" ", live.ArchiveNote, EditorStyles.miniLabel);
+                if (GUILayout.Button("Read again", EditorStyles.miniButton, GUILayout.Width(72f))) live.ReloadArchive();
+                EditorGUILayout.EndHorizontal();
+            }
+            if (live.Proprietary) EditorGUILayout.HelpBox("LVK proprietary data: nothing received is written anywhere.", MessageType.Warning);
+            if (src != 2)
+            {
+                EditorGUILayout.BeginHorizontal();
+                bool on = GUILayout.Toggle(live.connect, "Connect", EditorStyles.miniButton, GUILayout.Width(70f));
+                if (on != live.connect) { Undo.RecordObject(live, "Connect"); live.connect = on; }
+                GUILayout.Label(live.State == LiveRedis.State.Open ? live.Mode + "  ·  " + string.Join(" ", live.Detectors) + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received"
+                              : live.State == LiveRedis.State.Off ? "off" : "connecting to " + live.host + ":" + live.port + (live.Problem.Length > 0 ? " (" + live.Problem + ")" : ""), EditorStyles.miniLabel);
+                EditorGUILayout.EndHorizontal();
+            }
+            PicmapStyle.End();
+        }
+
+        static void Server()
+        {
+            LiveTestServer s = LiveTestServer.Current;
+            LiveTestOptions o = Options;
+            string holds = s == null ? "stopped" : "port " + o.port + "  ·  " + s.Clients + " client" + (s.Clients == 1 ? "" : "s") + "  ·  " + s.Seconds + " s  ·  " + s.Triggers + " triggers";
+            if (!PicmapStyle.Section("live.testserver", "Built-in Test Stream", holds,
+                    "A small Redis and a producer of made-up detector data in this editor (the mock's, without Python): connect to it with Source Built-in, or any Redis client.")) return;
+            EditorGUILayout.BeginHorizontal();
+            if (s == null) { if (GUILayout.Button("Start", GUILayout.Width(80f))) StartServer(); }
+            else if (GUILayout.Button("Stop", GUILayout.Width(80f))) StopServer();
+            if (s != null)
+                GUILayout.Label(s.Collection + "  ·  " + (s.Strips > 0 ? s.Strips + " real glitch strips" : "drawn stand-ins") + "  ·  map v" + s.MapVersion + (s.Refitting ? ", refitting" : "") + "  ·  " + s.Commands + " commands", EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+            if (problem.Length > 0) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+
+            EditorGUI.BeginChangeCheck();
+            o.port = EditorGUILayout.IntField("Port", o.port);
+            o.ifos = EditorGUILayout.TextField(new GUIContent("Detectors", "Comma separated: H1,L1,V1,K1."), o.ifos);
+            o.rate = EditorGUILayout.Slider(new GUIContent("Rate", "Triggers a minute, per detector."), o.rate, 0.5f, 120f);
+            EditorGUILayout.BeginHorizontal();
+            o.strips = EditorGUILayout.TextField(new GUIContent("Strips", "A folder of real glitch strips (index.json and PNGs); empty: <project>/MockData/strips_128. Without them, drawn stand-ins."), o.strips);
+            if (GUILayout.Button("Browse", EditorStyles.miniButton, GUILayout.Width(60f)))
+            {
+                string picked = EditorUtility.OpenFolderPanel("A folder of glitch strips", o.strips, "");
+                if (!string.IsNullOrEmpty(picked)) o.strips = picked;
+            }
+            EditorGUILayout.EndHorizontal();
+            o.proprietary = EditorGUILayout.Toggle(new GUIContent("Proprietary", "Say the data are proprietary: the display shows its banner."), o.proprietary);
+            o.refitAfter = EditorGUILayout.IntField(new GUIContent("Refit After", "New triggers after which a refit is due."), o.refitAfter);
+            o.autoRefit = EditorGUILayout.Toggle(new GUIContent("Refit By Itself", "Refit when that many have come, without being asked."), o.autoRefit);
+            o.refitSeconds = EditorGUILayout.Slider(new GUIContent("Refit Takes", "Seconds a refit takes; its progress is sent as it goes."), o.refitSeconds, 1f, 120f);
+            if (EditorGUI.EndChangeCheck()) SaveOptions();
+            if (s != null) GUILayout.Label("Changes apply at the next Start.", EditorStyles.miniLabel);
+            if (s != null)
+            {
+                List<string> lines = s.Log;
+                for (int i = Mathf.Max(0, lines.Count - 6); i < lines.Count; i++) GUILayout.Label(lines[i], EditorStyles.miniLabel);
+            }
+            PicmapStyle.End();
+        }
+
+        static void Streams(PicmapLive live)
+        {
+            int n = live.Detectors.Count, late = 0;
+            foreach (string ifo in live.Detectors)
+                foreach (string k in new[] { "strain:", "cwt:" }) { float a = live.Age(k + ifo); if (a < 0f || a >= 10f) late++; }
+            string holds = n == 0 ? "none yet" : string.Join(" ", live.Detectors) + "  ·  " + (late == 0 ? "all arriving" : late + " late or missing");
+            if (!PicmapStyle.Section("live.streams", "Streams", holds, "Each detector's streams: when each last came, the detector's state, how far behind and how fast the producer works.")) return;
+            if (n == 0) GUILayout.Label("Nothing has come yet.", EditorStyles.miniLabel);
+            else
+            {
+                Rect r = GUILayoutUtility.GetRect(100f, LiveStreamTable.Height(n) + 8f, GUILayout.ExpandWidth(true));
+                if (Event.current.type == EventType.Repaint)
+                {
+                    LiveDrawGui.Prepare(table);
+                    table.Clear();
+                    table.Rect(r, new Color(0.07f, 0.08f, 0.1f, 1f));
+                    LiveStreamTable.Draw(live, table, r.x + 8f, r.y + 4f, r.width - 16f);
+                    LiveDrawGui.Paint(table);
+                }
+            }
+            PicmapStyle.End();
+        }
+
+        static void Map(PicmapLive live)
+        {
+            string stage = live.RefitStage;
+            string holds = "v" + live.MapVersion + "  ·  " + live.AddedSinceFit + " / " + live.RefitAfter + " new" + (stage.Length > 0 || live.RefitAsked ? "  ·  refit under way" : "");
+            if (!PicmapStyle.Section("live.map", "Map", holds, "The reference map: new triggers placed since its fit, towards the next refit; a refit under way, as the producer reports it.")) return;
+            Rect bar = GUILayoutUtility.GetRect(100f, 18f, GUILayout.ExpandWidth(true));
+            EditorGUI.ProgressBar(bar, Mathf.Clamp01((float)live.AddedSinceFit / Mathf.Max(1, live.RefitAfter)), live.AddedSinceFit + " / " + live.RefitAfter + " new before the next refit");
+            if (stage.Length > 0 || live.RefitAsked)
+            {
+                Rect r2 = GUILayoutUtility.GetRect(100f, 18f, GUILayout.ExpandWidth(true));
+                float p = live.RefitProgress;
+                EditorGUI.ProgressBar(r2, p >= 0f ? p : 0f, stage.Length > 0 ? "Refitting  ·  " + stage + (p >= 0f ? "  ·  " + Mathf.RoundToInt(100f * p) + " %" : "") : "Refit asked: waiting for the producer");
+            }
+            if (live.RefitNote.Length > 0) EditorGUILayout.LabelField(live.RefitNote, EditorStyles.miniLabel);
+            EditorGUI.BeginChangeCheck();
+            int after = EditorGUILayout.IntField(new GUIContent("Refit After", "New glitches placed before the producer is asked to fit the map again; the producer's own number wins when it gives one (now " + live.RefitAfter + ")."), live.refitAfter);
+            bool ask = EditorGUILayout.Toggle(new GUIContent("Ask By Itself", "Ask the producer for a refit once that many are placed."), live.askRefit);
+            if (EditorGUI.EndChangeCheck()) { Undo.RecordObject(live, "Picmap Live refit"); live.refitAfter = Mathf.Max(1, after); live.askRefit = ask; }
+            using (new EditorGUI.DisabledScope(live.RefitAsked || live.source == PicmapLive.Source.Archive || live.State != LiveRedis.State.Open))
+                if (GUILayout.Button("Refit now", GUILayout.Width(100f))) live.RequestRefit();
+            PicmapStyle.End();
+        }
+    }
+}
+
+namespace Picmap.Live
+{
+    using UnityEditor.Toolbars;
+    using UnityEngine.UIElements;
+
+    /// <summary>The Picmap toolbar's Streams button: the Picmap window on its Streams tab.</summary>
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    class PicmapStreamsButton : EditorToolbarButton
+    {
+        public const string Id = "Picmap/30 Streams";
+
+        public PicmapStreamsButton()
+        {
+            icon = PicmapIcons.Get("streams", px =>
+            {
+                float y0 = 16f;
+                float lx = 3f, ly = y0;
+                for (float x = 3f; x <= 29f; x += 1f)
+                {
+                    float y = y0 + 9f * Mathf.Sin((x - 3f) / 26f * Mathf.PI * 2f) * Mathf.Exp(-Mathf.Pow((x - 16f) / 8f, 2f));
+                    PicmapIcons.Line(px, lx, ly, x, y, 2.2f);
+                    lx = x; ly = y;
+                }
+            });
+            tooltip = "Picmap Live: streams - where the data come from, each stream's state, the map, and the time series";
+            clicked += () => PicmapMainWindow.Open("Streams");
+        }
+    }
+
+    /// <summary>The Picmap toolbar's test stream switch: the built-in test stream started or stopped; lit while it runs.</summary>
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    class PicmapTestStreamToggle : EditorToolbarToggle
+    {
+        public const string Id = "Picmap/40 Test Stream";
+
+        public PicmapTestStreamToggle()
+        {
+            icon = PicmapIcons.Get("teststream", px =>
+            {
+                // a mast sending: a dot on a pole, two arcs on each side
+                PicmapIcons.Dot(px, 16f, 17f, 3f);
+                PicmapIcons.Line(px, 16f, 3f, 16f, 15f, 2.2f);
+                for (int k = 1; k <= 2; k++)
+                {
+                    float r = 2.5f + 4.5f * k;
+                    for (float a = -0.75f; a <= 0.75f; a += 0.04f)
+                    {
+                        PicmapIcons.Dot(px, 16f + r * Mathf.Cos(a), 17f + r * Mathf.Sin(a), 1.1f);
+                        PicmapIcons.Dot(px, 16f - r * Mathf.Cos(a), 17f + r * Mathf.Sin(a), 1.1f);
+                    }
+                }
+            });
+            Refresh();
+            this.RegisterValueChangedCallback(e =>
+            {
+                if (e.newValue) PicmapLiveStreams.StartServer(); else PicmapLiveStreams.StopServer();
+                Refresh();
+            });
+            EditorApplication.update += Refresh;
+            RegisterCallback<DetachFromPanelEvent>(_ => EditorApplication.update -= Refresh);
+        }
+
+        void Refresh()
+        {
+            // Only what changed: set at every editor update, even to the same value, the button was drawn
+            // again and with it the whole Scene view, at every tick (as ROOT's band did, 2026-11-04).
+            LiveTestServer s = LiveTestServer.Current;
+            if (value != (s != null)) SetValueWithoutNotify(s != null);
+            string tip = s != null
+                ? "Built-in test stream: running on port " + s.Options.port + ", " + s.Clients + " client(s), " + s.Seconds + " s, " + s.Triggers + " triggers. Click to stop."
+                : "Built-in test stream: stopped. Click to start it (Picmap Live connects to it with Source Built-in).";
+            if (tooltip != tip) tooltip = tip;
+        }
+    }
+}

@@ -1,0 +1,380 @@
+{
+ "format": 1,
+ "folder": "glitches",
+ "name": "LIGO glitches (Gravity Spy 2.0 classes)",
+ "mode": "standard",
+ "about": "24546 glitches outlined by the detector in LIGO strain (O1-O3). Each picture is one glitch: red, green and blue are the Morse wavelet planes beta = 3, 30 and 300. The suggested class is the classifier's; the catalogue's is one label per window.",
+ "n": 24546,
+ "fields": [
+  {
+   "name": "suggested",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "1080_Line",
+    "1400_Ripple",
+    "Air_Compressor",
+    "Blip",
+    "Chirp",
+    "Crown",
+    "Extremely_Loud",
+    "Helix",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Wandering_Line",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/suggested.bytes"
+  },
+  {
+   "name": "catalogue",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "1080_Line",
+    "1400_Ripple",
+    "Air_Compressor",
+    "Blip",
+    "Chirp",
+    "Crown",
+    "Extremely_Loud",
+    "Helix",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Wandering_Line",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/catalogue.bytes"
+  },
+  {
+   "name": "auto",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "(none)",
+    "1080_Line",
+    "1400_Ripple",
+    "Air_Compressor",
+    "Blip",
+    "Chirp",
+    "Crown",
+    "Extremely_Loud",
+    "Helix",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Wandering_Line",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/auto.bytes"
+  },
+  {
+   "name": "agree",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "differ",
+    "same"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/agree.bytes"
+  },
+  {
+   "name": "hint",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "(none)",
+    "70_Hz_Line",
+    "High_Frequency_Burst",
+    "Pizzicato"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/hint.bytes"
+  },
+  {
+   "name": "detector",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "H1",
+    "L1"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/detector.bytes"
+  },
+  {
+   "name": "run",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "O1",
+    "O2",
+    "O3a",
+    "O3b"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/run.bytes"
+  },
+  {
+   "name": "in_window",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "alone",
+    "several"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/in_window.bytes"
+  },
+  {
+   "name": "p",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.13079999387264252,
+   "max": 0.9976000189781189,
+   "file": "fields/p.bytes"
+  },
+  {
+   "name": "S",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 15.399999618530273,
+   "max": 100000.0,
+   "file": "fields/S.bytes"
+  },
+  {
+   "name": "f_low",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 2.200000047683716,
+   "max": 4623.60009765625,
+   "file": "fields/f_low.bytes"
+  },
+  {
+   "name": "f_high",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 6.199999809265137,
+   "max": 8192.0,
+   "file": "fields/f_high.bytes"
+  },
+  {
+   "name": "duration",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 0.005900000222027302,
+   "max": 2.0,
+   "file": "fields/duration.bytes"
+  }
+ ],
+ "choices": [
+  "1080_Line",
+  "1400_Ripple",
+  "70_Hz_Line",
+  "Air_Compressor",
+  "Blip",
+  "Chirp",
+  "Crown",
+  "Extremely_Loud",
+  "Helix",
+  "High_Frequency_Burst",
+  "Koi_Fish",
+  "Light_Modulation",
+  "Low_Frequency_Blip",
+  "Low_Frequency_Burst",
+  "Low_Frequency_Line",
+  "Paired_Doves",
+  "Pizzicato",
+  "Power_Line",
+  "Repeating_Blips",
+  "Scattered_Light",
+  "Scratchy",
+  "Tomte",
+  "Violin_Mode_Harmonic",
+  "Wandering_Line",
+  "Whistle",
+  "Uncategorized",
+  "No_Glitch",
+  "Duplicate"
+ ],
+ "n_choices": 26,
+ "maps": [
+  {
+   "name": "umap2",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "classifier features, 15 neighbours",
+   "group": "",
+   "file": "maps/umap2.bytes",
+   "quality": 0.3353947401046753
+  },
+  {
+   "name": "umap3",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 3,
+   "settings": "classifier features, 15 neighbours",
+   "group": "",
+   "file": "maps/umap3.bytes",
+   "quality": 0.40137702226638794
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "classifier features, first two components",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.0687810629606247
+  },
+  {
+   "name": "pca3",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 3,
+   "settings": "classifier features, first three components",
+   "group": "",
+   "file": "maps/pca3.bytes",
+   "quality": 0.14124909043312073
+  },
+  {
+   "name": "free_umap2",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "label-free features, 2-D",
+   "group": "settings",
+   "file": "maps/free_umap2.bytes",
+   "quality": 0.06603927165269852
+  },
+  {
+   "name": "free_umap3",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 3,
+   "settings": "label-free features, 3-D",
+   "group": "settings",
+   "file": "maps/free_umap3.bytes",
+   "quality": 0.08057117462158203
+  },
+  {
+   "name": "umap2_n50",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "classifier features, 50 neighbours",
+   "group": "settings",
+   "file": "maps/umap2_n50.bytes",
+   "quality": 0.2551291584968567
+  },
+  {
+   "name": "umap2_n5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "classifier features, 5 neighbours",
+   "group": "settings",
+   "file": "maps/umap2_n5.bytes",
+   "quality": 0.3968223035335541
+  }
+ ],
+ "atlases": [
+  {
+   "file": "atlas_0.png",
+   "tile": 48,
+   "columns": 85,
+   "rows": 85,
+   "first": 0,
+   "count": 7225
+  },
+  {
+   "file": "atlas_1.png",
+   "tile": 48,
+   "columns": 85,
+   "rows": 85,
+   "first": 7225,
+   "count": 7225
+  },
+  {
+   "file": "atlas_2.png",
+   "tile": 48,
+   "columns": 85,
+   "rows": 85,
+   "first": 14450,
+   "count": 7225
+  },
+  {
+   "file": "atlas_3.png",
+   "tile": 48,
+   "columns": 85,
+   "rows": 34,
+   "first": 21675,
+   "count": 2871
+  }
+ ],
+ "glyph": false,
+ "default_map": "umap2",
+ "default_color": "suggested",
+ "n_pcs": 10,
+ "pc_variance": [
+  0.08243761511044492,
+  0.07367033357035863,
+  0.07116442433156651,
+  0.06618622237981743,
+  0.06502637122234871,
+  0.06097963346028813,
+  0.05731475369492442,
+  0.05638696257676902,
+  0.05356742516389544,
+  0.05137234549765772
+ ],
+ "k_neighbors": 10
+}

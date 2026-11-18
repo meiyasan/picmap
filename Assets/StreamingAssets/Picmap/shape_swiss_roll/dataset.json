@@ -1,0 +1,145 @@
+{
+ "format": 1,
+ "folder": "shape_swiss_roll",
+ "name": "Swiss roll",
+ "mode": "outreach",
+ "about": "A rolled-up sheet. Unrolling it is exactly what a map should do.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "position",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.0,
+   "max": 1.0,
+   "file": "fields/position.bytes"
+  },
+  {
+   "name": "part",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "sheet"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/part.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "shape",
+   "title": "The shape",
+   "method": "shape",
+   "dims": 3,
+   "settings": "as it is, in 3-D",
+   "group": "",
+   "file": "maps/shape.bytes",
+   "quality": -1.0
+  },
+  {
+   "name": "umap2_n5_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.1.bytes",
+   "quality": 0.8510167002677917
+  },
+  {
+   "name": "umap2_n5_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.5.bytes",
+   "quality": 0.876599907875061
+  },
+  {
+   "name": "umap2_n15_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.1.bytes",
+   "quality": 0.927133321762085
+  },
+  {
+   "name": "umap2_n15_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.5.bytes",
+   "quality": 0.9764666557312012
+  },
+  {
+   "name": "umap2_n50_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.1.bytes",
+   "quality": 0.934249997138977
+  },
+  {
+   "name": "umap2_n50_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.5.bytes",
+   "quality": 0.9590499401092529
+  },
+  {
+   "name": "umap2_n200_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.1.bytes",
+   "quality": 0.9360499382019043
+  },
+  {
+   "name": "umap2_n200_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.5.bytes",
+   "quality": 0.9507666230201721
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "its shadow: the two widest directions",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.3920833468437195
+  }
+ ],
+ "atlases": [],
+ "glyph": false,
+ "default_map": "shape",
+ "default_color": "position",
+ "n_pcs": 3,
+ "pc_variance": [
+  0.3921787585438226,
+  0.3245142079087615,
+  0.28330703354741593
+ ],
+ "k_neighbors": 10
+}

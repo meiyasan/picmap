@@ -1,0 +1,18 @@
+{
+    "name": "RootView.Rendering",
+    "rootNamespace": "RootView.Rendering",
+    "references": [
+        "RootView.Physics",
+        "RootView.Geometry",
+        "RootView.Plots"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

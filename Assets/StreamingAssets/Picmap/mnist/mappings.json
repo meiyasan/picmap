@@ -1,0 +1,35 @@
+{
+    "n": 20000,
+    "order": [],
+    "titleKeys": [],
+    "titles": [],
+    "hidden": [],
+    "groupFrom": [],
+    "groupTo": [],
+    "maps": [
+        {
+            "name": "planes_umap2_sakai",
+            "title": "UMAP",
+            "method": "umap",
+            "dims": 2,
+            "settings": "the whole pictures, from the pictures, no labels; UMAP, 10 neighbours, min. distance 0.1",
+            "group": "planes",
+            "options": "n10 d0.1",
+            "set": "Sakai",
+            "file": "maps/planes_umap2_sakai.bytes",
+            "quality": -1.0
+        },
+        {
+            "name": "planes_umap3_sakai",
+            "title": "UMAP",
+            "method": "umap",
+            "dims": 3,
+            "settings": "the whole pictures, from the pictures, no labels; UMAP, 10 neighbours, min. distance 0.1",
+            "group": "planes",
+            "options": "n10 d0.1",
+            "set": "Sakai",
+            "file": "maps/planes_umap3_sakai.bytes",
+            "quality": -1.0
+        }
+    ]
+}

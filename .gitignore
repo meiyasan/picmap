@@ -1,0 +1,33 @@
+# LVK proprietary test data (O4c): never committed
+TestData/
+
+# Automatic labels: not shipped (Marco, 2026-10-31)
+/labels_auto/
+
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+*.csproj
+*.sln
+*.slnx
+.DS_Store
+/TestResults*.xml
+
+# This machine only
+/Packages/io.glitchr.toolkit
+*.profraw
+mono_crash.*.json
+
+# Link to the shared MCP plugin on this Mac (Glitch Art MCP, in Glitch Art Studio/Packages/io.glitchr.mcp)
+/Packages/io.glitchr.mcp
+
+# Glitch Art packages linked on this Mac only
+/Packages/io.glitchr.*
+
+# DevShare's plan, kept on this Mac
+/DEVSHARE_PLAN.md

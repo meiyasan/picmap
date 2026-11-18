@@ -1,0 +1,21 @@
+{
+  "name": "Picmap.Live",
+  "rootNamespace": "Picmap.Live",
+  "references": [
+    "Picmap.Viewer",
+    "Unity.InferenceEngine",
+    "UnityEngine.UI",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "versionDefines": [
+    {
+      "name": "com.unity.inputsystem",
+      "expression": "1.0.0",
+      "define": "PICMAP_INPUT_SYSTEM"
+    }
+  ]
+}

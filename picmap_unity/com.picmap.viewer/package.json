@@ -1,0 +1,13 @@
+{
+  "name": "com.picmap.viewer",
+  "version": "0.1.0",
+  "displayName": "Picmap Viewer",
+  "description": "Explore, select and label any collection of pictures on PCA / t-SNE / UMAP maps, in 2-D or 3-D, with an outreach mode that morphs a 3-D shape into its map. Reads plain data folders; needs no server.",
+  "unity": "2021.3",
+  "dependencies": {
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0"
+  }
+}

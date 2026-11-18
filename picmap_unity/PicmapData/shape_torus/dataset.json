@@ -1,0 +1,146 @@
+{
+ "format": 1,
+ "folder": "shape_torus",
+ "name": "Torus",
+ "mode": "outreach",
+ "about": "A ring doughnut. It has a hole, so it cannot be laid flat without a cut.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "position",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.00019000160682480782,
+   "max": 0.9999169707298279,
+   "file": "fields/position.bytes"
+  },
+  {
+   "name": "part",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "inner side",
+    "outer side"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/part.bytes"
+  }
+ ],
+ "choices": [],
+ "n_choices": 0,
+ "maps": [
+  {
+   "name": "shape",
+   "title": "The shape",
+   "method": "shape",
+   "dims": 3,
+   "settings": "as it is, in 3-D",
+   "group": "",
+   "file": "maps/shape.bytes",
+   "quality": -1.0
+  },
+  {
+   "name": "umap2_n5_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.1.bytes",
+   "quality": 0.8463333249092102
+  },
+  {
+   "name": "umap2_n5_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "5 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n5_d0.5.bytes",
+   "quality": 0.8614000678062439
+  },
+  {
+   "name": "umap2_n15_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.1.bytes",
+   "quality": 0.8985000252723694
+  },
+  {
+   "name": "umap2_n15_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "15 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n15_d0.5.bytes",
+   "quality": 0.8851832747459412
+  },
+  {
+   "name": "umap2_n50_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.1.bytes",
+   "quality": 0.8656166791915894
+  },
+  {
+   "name": "umap2_n50_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "50 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n50_d0.5.bytes",
+   "quality": 0.8671833276748657
+  },
+  {
+   "name": "umap2_n200_d0.1",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.1",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.1.bytes",
+   "quality": 0.8440499901771545
+  },
+  {
+   "name": "umap2_n200_d0.5",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "200 neighbours, min. distance 0.5",
+   "group": "settings",
+   "file": "maps/umap2_n200_d0.5.bytes",
+   "quality": 0.845266580581665
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "its shadow: the two widest directions",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.8236166834831238
+  }
+ ],
+ "atlases": [],
+ "glyph": false,
+ "default_map": "shape",
+ "default_color": "position",
+ "n_pcs": 3,
+ "pc_variance": [
+  0.4778522161762817,
+  0.4675375540434979,
+  0.054610229780220336
+ ],
+ "k_neighbors": 10
+}

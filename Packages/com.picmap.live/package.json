@@ -1,0 +1,12 @@
+{
+  "name": "com.picmap.live",
+  "version": "0.1.0",
+  "displayName": "Picmap Live",
+  "description": "Gravitational-wave detector data as it arrives: strain, wavelet pictures and glitches, placed one by one on a Picmap reference map. Reads a producer's results from Redis; does no signal processing. Traces, wavelet and map panels for editor windows and for a Canvas.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.meiyasan.picmap": "0.1.0",
+    "com.unity.ai.inference": "2.6.1",
+    "com.unity.ugui": "1.0.0"
+  }
+}
