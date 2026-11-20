@@ -25,6 +25,7 @@ namespace Picmap.Live
                     new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleCenter },
                     new GUIStyle(EditorStyles.boldLabel) { fontSize = 14 },
                     new GUIStyle(EditorStyles.boldLabel) { fontSize = 22 },
+                    new GUIStyle(EditorStyles.boldLabel) { fontSize = 34 },
                 };
                 own = new Color[styles.Length];
                 for (int i = 0; i < styles.Length; i++) own[i] = styles[i].normal.textColor;

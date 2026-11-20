@@ -17,7 +17,7 @@ namespace Picmap.Live
         static readonly Color Ground = new Color(0.07f, 0.08f, 0.1f, 1f);
         static readonly Color Ink = new Color(0.86f, 0.88f, 0.92f);
         static readonly Color Dim = new Color(0.58f, 0.62f, 0.68f);
-        const int Kept = 40;
+        const int Kept = 400;          // (a second a lane: several instruments over a long span are many)
 
         [Tooltip("Every detector of the source, one under the other on the same time axis; off: the detector shown alone.")]
         public bool everyDetector;
@@ -58,11 +58,47 @@ namespace Picmap.Live
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
             all = area;
+            d.Rect(area, Ground);
             var groups = new List<string>();
             if (everyDetector) foreach (string g in live.Detectors) if (hide == null || !hide.Contains(g)) groups.Add(g);
             if (groups.Count == 0) groups.Add(live.detector);
-            float h = area.height / groups.Count;
-            for (int k = 0; k < groups.Count; k++) BuildOne(live, d, new Rect(area.x, area.y + k * h, area.width, h), groups[k]);
+            // one plot for all: the lanes one on the other with nothing between, one time axis under the last
+            Rect plot = new Rect(area.x + LiveTracesView.Left, area.y + 4f, area.width - LiveTracesView.Left - 8f, area.height - 4f - LiveTracesView.Under);
+            d.Rect(plot, Color.black);
+            double newest = live.store.Newest, at = double.IsNaN(live.Cursor) ? newest : live.Cursor;
+            if (double.IsNaN(at)) { d.Text(new Rect(plot.x + 8f, plot.y + 8f, plot.width - 16f, 16f), "waiting for data", PicmapFont.Small, Dim); return; }
+            live.Span(out double from, out double to);
+            if (!(to > from)) { from = at - 0.5; to = at + 0.5; }
+            float h = plot.height / groups.Count;
+            for (int k = 0; k < groups.Count; k++)
+            {
+                string group = groups[k];
+                Rect lane = new Rect(plot.x, plot.y + k * h, plot.width, h - (k < groups.Count - 1 ? 1f : 0f));
+                string stream = live.Manifest.StreamOf("reference", group);
+                int shown = 0;
+                double t = from;
+                // every second the span overlaps, its picture cut to the part inside
+                for (int guard = 0; stream != null && t < to && guard < 80; guard++)
+                {
+                    LiveSecond sec = live.store.At(group, t);
+                    if (sec == null || sec.t0 > t + 1e-6 || sec.t0 + 1.0 <= t) { t = Math.Floor(t) + 1.0; continue; }
+                    double t1 = sec.t0 + 1.0, a = Math.Max(from, sec.t0), b = Math.Min(to, t1);
+                    t = t1 + 1e-6;
+                    Texture2D tex = sec.reference != null ? Picture(group, sec) : null;
+                    if (tex == null || b <= a) continue;
+                    float x0 = lane.x + (float)((a - from) / (to - from)) * lane.width, x1 = lane.x + (float)((b - from) / (to - from)) * lane.width;
+                    d.Picture(new Rect(x0, lane.y, x1 - x0, lane.height), tex, new Rect((float)(a - sec.t0), 0f, (float)(b - a), 1f), false);
+                    shown++;
+                }
+                if (stream != null) Axis(d, lane, live.Manifest.Axis(stream));
+                // whose lane it is, in its corner; what it has not, in a word
+                float w = d.Size(group, PicmapFont.Title).x;
+                d.Rect(new Rect(lane.x + 4f, lane.y + 3f, w + 10f, 19f), new Color(0f, 0f, 0f, 0.6f));
+                d.Text(new Rect(lane.x + 9f, lane.y + 4f, w + 4f, 18f), group, PicmapFont.Title, group == live.detector ? Color.white : Ink);
+                if (shown == 0) d.Text(new Rect(lane.x + w + 24f, lane.y + 6f, lane.width - w - 30f, 16f), stream == null ? "the source has no reference picture for it" : "none at this time", PicmapFont.Small, Dim);
+            }
+            LiveAxes.Time(d, plot, from, to, at);
+            LiveAxes.CursorLine(d, plot, from, to, at, live.Following, newest);
         }
 
         // the wheel: paused, the span of time drawn in (or out) about the time under the pointer
@@ -75,51 +111,6 @@ namespace Picmap.Live
             float at = Mathf.Clamp01((p.x - plot.x) / plot.width);
             live.ZoomSpan(start + at * (end - start), at, Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f));
             return true;
-        }
-
-        void BuildOne(PicmapLive live, PicmapDraw d, Rect area, string group)
-        {
-            d.Rect(area, Ground);
-            string stream = live.Manifest.StreamOf("reference", group);
-            Rect plot = new Rect(area.x + LiveTracesView.Left, area.y + 24f, area.width - LiveTracesView.Left - 8f, area.height - 24f - LiveTracesView.Under);
-            string label = stream != null ? live.Manifest.Label(stream, "reference") : "reference";
-            if (stream == null)
-            {
-                d.Text(new Rect(area.x + 10f, area.y + 4f, area.width - 20f, 18f), label + "  ·  " + group, PicmapFont.Bold, Ink);
-                d.Text(new Rect(area.x + 10f, area.y + 26f, area.width - 20f, 16f), "The source declares no reference for " + group + ".", PicmapFont.Small, Dim);
-                return;
-            }
-            double newest = live.store.Newest, at = double.IsNaN(live.Cursor) ? newest : live.Cursor;
-            if (double.IsNaN(at))
-            {
-                d.Text(new Rect(area.x + 10f, area.y + 4f, area.width - 20f, 18f), label + "  ·  " + group, PicmapFont.Bold, Ink);
-                d.Text(new Rect(area.x + 10f, area.y + 26f, area.width - 20f, 16f), "none near the cursor yet", PicmapFont.Small, Dim);
-                return;
-            }
-            live.Span(out double from, out double to);
-            if (!(to > from)) { from = at - 0.5; to = at + 0.5; }
-            d.Rect(plot, Color.black);
-            // every second the window overlaps, its picture cut to the part inside
-            int shown = 0;
-            double t = from;
-            for (int guard = 0; t < to && guard < 80; guard++)
-            {
-                LiveSecond sec = live.store.At(group, t);
-                if (sec == null || sec.t0 > t + 1e-6 || sec.t0 + 1.0 <= t) { t = Math.Floor(t) + 1.0; continue; }
-                double t1 = sec.t0 + 1.0, a = Math.Max(from, sec.t0), b = Math.Min(to, t1);
-                t = t1 + 1e-6;
-                Texture2D tex = sec.reference != null ? Picture(group, sec) : null;
-                if (tex == null || b <= a) continue;
-                float x0 = plot.x + (float)((a - from) / (to - from)) * plot.width, x1 = plot.x + (float)((b - from) / (to - from)) * plot.width;
-                d.Picture(new Rect(x0, plot.y, x1 - x0, plot.height), tex, new Rect((float)(a - sec.t0), 0f, (float)(b - a), 1f), false);
-                shown++;
-            }
-            string when = "GPS " + at.ToString("0.00") + (live.Following ? "" : "  ·  " + (at - newest).ToString("0.0") + " s");
-            d.Text(new Rect(area.x + 10f, area.y + 4f, area.width - 20f, 18f), label + "  ·  " + group + "  ·  " + when, PicmapFont.Bold, Ink);
-            if (shown == 0) d.Text(new Rect(plot.x + 8f, plot.y + 8f, plot.width - 16f, 16f), "none near the cursor yet", PicmapFont.Small, Dim);
-            Axis(d, plot, live.Manifest.Axis(stream));
-            LiveAxes.Time(d, plot, from, to, at);
-            LiveAxes.CursorLine(d, plot, from, to, at, live.Following, newest);
         }
 
         // the manifest's axis: octaves when it is a log scale (1 Hz to fs/2 for a detector's whole band), else its ends

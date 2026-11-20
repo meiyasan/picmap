@@ -62,13 +62,13 @@
 .frame-note { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; color: var(--muted); font-size: 13px; }
 .card { position: absolute; padding: 12px 14px 12px 14px; border-radius: 14px; border-width: 1px; border-color: var(--edge); background-color: var(--panel); }
 .pane-tabs { position: absolute; flex-direction: row; }
-.card-head { flex-direction: row; align-items: center; margin-bottom: 8px; }
-.card-swatch { width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; }
-.card-class { font-size: 16px; -unity-font-style: bold; white-space: normal; flex-shrink: 1; }
+.card-head { flex-direction: row; align-items: center; margin-bottom: 4px; min-height: 28px; flex-shrink: 0; }
+.card-swatch { width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; flex-shrink: 0; }
+.card-class { font-size: 16px; -unity-font-style: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; margin: 0; padding: 0; }
 .card-row { flex-direction: row; min-height: 22px; align-items: center; }
 .card-name { width: 78px; color: var(--muted); }
 .card-value { flex-grow: 1; flex-shrink: 1; white-space: normal; }
-.card-note { color: #ffb38a; white-space: normal; margin-top: 8px; }
+.card-note { color: #ffb38a; white-space: normal; margin-top: 2px; font-size: 11px; }
 
 /* the detectors' and the channels' switches */
 .btn.channel { padding: 0 8px 0 8px; border-radius: 7px 7px 2px 2px; opacity: 0.55; }

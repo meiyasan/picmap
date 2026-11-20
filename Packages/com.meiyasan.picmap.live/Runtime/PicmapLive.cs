@@ -329,6 +329,8 @@ namespace Picmap.Live
             if (Stretch(dt)) any = true;
             if (Following) { if (Glide(dt)) any = true; }
             if (ReleaseWaiting()) any = true;
+            // the cursor left outside what is kept (the source started again, or the time it stood at was let go): live again
+            if (!Following && !double.IsNaN(Cursor) && !double.IsNaN(store.Newest) && (Cursor > store.Newest + 2.0 || Cursor < store.Oldest - 2.0)) { Follow(); any = true; }
             else if (Step(dt)) any = true;
             if (any)
             {

@@ -43,7 +43,7 @@ namespace Picmap
         static FontStyle StyleOf(PicmapFont f) { return f == PicmapFont.Small || f == PicmapFont.SmallRight || f == PicmapFont.SmallCentre || f == PicmapFont.SmallTopRight ? FontStyle.Normal : FontStyle.Bold; }
 
         /// <summary>A font's size, in panel units.</summary>
-        public static int SizeOf(PicmapFont f) { return f == PicmapFont.Title ? 14 : f == PicmapFont.Big ? 22 : SmallSize; }
+        public static int SizeOf(PicmapFont f) { return f == PicmapFont.Title ? 14 : f == PicmapFont.Big ? 22 : f == PicmapFont.Huge ? 34 : SmallSize; }
 
         /// <summary>Text measured in this font, in the panel's units.</summary>
         public static void Prepare(PicmapDraw d) { d.Measure = Measure; }

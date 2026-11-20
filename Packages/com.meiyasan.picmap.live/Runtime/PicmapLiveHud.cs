@@ -29,7 +29,7 @@ namespace Picmap.Live
         [Tooltip("The share of the screen's width the right side takes (the detection, the detections, the map); the time series or the glitch picture the rest.")]
         [Range(0.15f, 0.7f)] public float rightShare = 0.5f;
         [Tooltip("The share of the right side's height the map takes, at the bottom.")]
-        [Range(0.15f, 1f)] public float mapShare = 0.6f;
+        [Range(0.15f, 1f)] public float mapShare = 0.5f;
         [Tooltip("The map alone, over everything under the top line.")]
         public bool mapOnly;
         [Tooltip("The left side shows every detector's running time series (0), the source's Q-transform of the detector shown (1), or every detector's wavelet picture in place of its series (2).")]
@@ -62,7 +62,7 @@ namespace Picmap.Live
         GameObject docObject;
         UIE.UIDocument doc;
         UIE.PanelSettings panelSettings;
-        UIE.VisualElement screen, mainFrame, listFrame, mapFrame, timeFrame, card, cardRows, status;
+        UIE.VisualElement screen, mainFrame, listFrame, mapFrame, timeFrame, card, cardRows;
         // Forge Toolkit's HUD kit (decoupled): rows of switches, and the handles between the blocks
         HudSwitches paneTabs, ifoTabs, mapTools;
         HudHandle handleUpright, handleLevel;
@@ -79,7 +79,6 @@ namespace Picmap.Live
         UIE.VisualElement cardSwatch;
         string cardFor = "-";
         bool cardShown;                    // a detection is in view: its card is there (none: no block at all)
-        UIE.Label statusName, statusLink;
         HudBar bar;
         bool held;                         // a press passed to the panel, until it is let go
         float nextStatus;
@@ -175,6 +174,7 @@ namespace Picmap.Live
             tracesPanel.background = referencePanel.background = listPart.background = Ground;
             tracesPanel.view.hide = referencePanel.view.hide = listPart.view.hide = hiddenIfos;
             listPart.view.compact = true;                    // the essentials alone
+            listPart.view.GroupsChanged = Redrawn;
             listPart.view.FilterChanged = () => { FilterMap(); if (timelinePart != null) timelinePart.Redraw(); };         // the classes chosen there are the ones the map shows
             tracesPanel.view.hideChannels = hiddenChannels;
             tracesPanel.view.noSwitch = true;                // superimposed always: the channels' switches choose what is in it
@@ -317,12 +317,6 @@ namespace Picmap.Live
             screen.Add(card);
             cardFor = "-";
 
-            status = new UIE.VisualElement();
-            status.AddToClassList("pill");
-            statusName = new UIE.Label(); statusName.AddToClassList("status-name");
-            statusLink = new UIE.Label(); statusLink.AddToClassList("status-link");
-            status.Add(statusName); status.Add(statusLink);
-            screen.Add(status);
 
             bar = new HudBar(
                 () => { if (PicmapLive.Current != null) PicmapLive.Current.StepTrigger(-1); Again(); },
@@ -443,12 +437,14 @@ namespace Picmap.Live
         // -- where everything is: the time series over the top, under it the CWT with its classification at the left
         // and the map at the right; the bar at the top right -----------------------------------------------
         Rect timelineRect;
-        Rect mainRect, tabsRect, cardRect, listRect, mapRect, barRect, statusRect;
+        Rect mainRect, tabsRect, cardRect, listRect, mapRect, barRect;
         bool mainIn = true, listIn = true, cardIn = true;      // the blocks there is room for (a block squeezed out is not drawn)
 
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
-        const float CardH = 132f, TimelineH = 78f;
+        const float CardH = 112f;
+        // the strip grows with the instruments shown: a lane each, never thinner than its name
+        float TimelineH { get { PicmapLive l = PicmapLive.Current; int n = l != null ? Mathf.Max(1, l.Detectors.Count - hiddenIfos.Count) : 2; return 34f + 16f * Mathf.Max(2, n); } }
 
         // The left: the tabs, then the time series (or the glitch picture) down the whole height. The right, from
         // the top: the status and the bar in the corner, the detection shown, the detections, the map.
@@ -458,7 +454,6 @@ namespace Picmap.Live
             float rx = W - Margin - rightW;
             float barW = BarWidth;
             barRect = new Rect(W - Margin - barW, Margin, barW, BarH);
-            statusRect = new Rect(rx, Margin, Mathf.Max(60f, barRect.x - Gap - rx), BarH);
             float top = Margin + BarH + Gap;
             tabsRect = new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 310f, 34f);
             // the left side: the lanes, and under them the time kept in one strip
@@ -542,10 +537,6 @@ namespace Picmap.Live
             ifoTabs.style.left = tabsRect.x + 330f; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
             Put(card, cardRect, cardIn);
             bar.style.left = barRect.x; bar.style.top = barRect.y;
-            // one line: the status as high as the bar, the tabs and switches centred on it
-            // the status stands against the bar, at its left: the two read as one group in the corner
-            status.style.left = UIE.StyleKeyword.Auto; status.style.right = W - barRect.x + Gap;
-            status.style.top = statusRect.y; status.style.height = BarH; status.style.maxWidth = Mathf.Max(60f, barRect.x - Gap - Margin - (mapOnly ? 470f : 0f));
         }
 
         void LateUpdate()
@@ -623,17 +614,6 @@ namespace Picmap.Live
             if (now < nextStatus) return;
             nextStatus = now + 0.25f;
             PicmapLive live = PicmapLive.Current;
-            // in a few words: what is running, and where the time is
-            string link = "no live source";
-            if (live != null)
-            {
-                double newest = live.store != null ? live.store.Newest : double.NaN;
-                link = live.State.ToString().ToLowerInvariant()
-                     + (double.IsNaN(newest) ? "" : "  GPS " + newest.ToString("0", Inv))
-                     + (live.Following ? "  live" : live.Paused ? "  paused" : "  playing");
-            }
-            statusName.text = live != null ? (live.Detectors.Count > 0 ? string.Join(" ", live.Detectors) : live.detector) : "Picmap";
-            statusLink.text = link;
             string waiting = live == null ? "no live source" : double.IsNaN(live.store != null ? live.store.Newest : double.NaN) ? "waiting for data" : "";
             mainNote.text = waiting;
             FillCard(live);
@@ -666,13 +646,14 @@ namespace Picmap.Live
             cardShown = t != null;
             if (t == null) return;
             string cls = string.IsNullOrEmpty(t.userLabel) ? t.cls : t.userLabel;
-            cardClass.text = string.IsNullOrEmpty(cls) ? "unclassified" : cls.Replace('_', ' ');
+            // (like nothing known: said as that, not as the source's "no cluster")
+            cardClass.text = t.novel ? "Unlike any known class" : string.IsNullOrEmpty(cls) ? "unclassified" : cls.Replace('_', ' ');
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
             CardRow("confidence", t.p.ToString("0.00", Inv));
             CardRow("detector", t.ifo);
             CardRow("band", t.fLo.ToString("0", Inv) + " - " + t.fHi.ToString("0", Inv) + " Hz");
-            cardNote.text = t.untrained ? "a detector the models were not trained on: class not to be trusted" : t.novel ? "far from every known class" : "";
+            cardNote.text = t.untrained ? "from a detector the models were not trained on" : "";
         }
 
         void CardRow(string name, string value)

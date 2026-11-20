@@ -6,7 +6,7 @@ namespace Picmap
 {
     /// <summary>The kinds of text a panel writes: small, or small and bold, each with its alignment in its box; a
     /// title; a big number.</summary>
-    public enum PicmapFont { Small, SmallRight, SmallCentre, SmallTopRight, Bold, BoldCentre, Title, Big }
+    public enum PicmapFont { Small, SmallRight, SmallCentre, SmallTopRight, Bold, BoldCentre, Title, Big, Huge }
 
     /// <summary>What a panel draws, in order, in the panel's own pixels (y down): coloured rectangles,
     /// pictures, text, batches of lines and choices of a few buttons. A panel describes itself once; an editor

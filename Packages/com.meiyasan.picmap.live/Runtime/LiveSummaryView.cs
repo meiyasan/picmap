@@ -26,7 +26,10 @@ namespace Picmap.Live
         // large numbers pressed (a kind of thing, "common", "novel"; null: all). Pressed again: off.
         [NonSerialized] HashSet<string> onlyClasses;
         [NonSerialized] string onlyKind;
-        [NonSerialized] List<KeyValuePair<Rect, string>> classRows, tileRects;
+        [NonSerialized] List<KeyValuePair<Rect, string>> classRows, tileRects, groupRows;
+        const float GroupRow = 20f;
+        /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
+        [NonSerialized] public Action GroupsChanged;
 
         static string ClassOf(LiveTrigger t) { return string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls; }
 
@@ -153,22 +156,7 @@ namespace Picmap.Live
             d.Text(new Rect(x, y, w, 18f), "Detections", PicmapFont.Title, Ink);
             string where = double.IsNaN(live.Cursor) ? "waiting for data" : live.Following ? "live" : (live.Playing ? "playing " : "paused ") + (live.Cursor - s.Newest).ToString("0") + " s behind";
             d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, live.Following ? Good : Dim);
-            // each detector's state, after the title: a mark and a word (observing, not observing, no data)
-            float sx = x + d.Size("Detections", PicmapFont.Title).x + 18f;
-            foreach (string ifo in live.Detectors)
-            {
-                float age = live.Age("strain:" + ifo);
-                bool data = age >= 0f && age < 5f, observing = live.Observing(ifo);
-                string word = !data ? "no data" : !live.StateKnown(ifo) ? "data" : observing ? "observing" : "not observing";
-                Color c = !data ? Off : observing ? Good : Bad;
-                string text = ifo + " " + word;
-                float tw = d.Size(text, PicmapFont.Small).x;
-                if (sx + tw + 14f > x + w - d.Size(where, PicmapFont.Small).x - 12f) break;
-                d.Rect(new Rect(sx, y + 6f, 8f, 8f), c);
-                d.Text(new Rect(sx + 12f, y + 2f, tw + 4f, 16f), text, PicmapFont.Small, hide != null && hide.Contains(ifo) ? Off : Ink);
-                sx += tw + 26f;
-            }
-            y += 22f;
+            y += 24f;
             // the numbers that matter, large: one per kind of thing found, then what several detectors share and
             // what is like nothing known
             var tiles = new List<(string big, string what, Color c, string key)>();
@@ -177,8 +165,8 @@ namespace Picmap.Live
             foreach (string kind in kinds) tiles.Add((perKind[kind].ToString(), kind + (perKind[kind] == 1 ? "" : "s"), Wave, kind));
             tiles.Add((common.ToString(), "common to several " + live.Manifest.GroupNouns, Ink, "\ncommon"));
             tiles.Add((novel.ToString(), "unlike any known class", novel > 0 ? Bad : Ink, "\nnovel"));
-            float tile = w / tiles.Count, th = area.height >= 260f ? 42f : 32f;
-            PicmapFont big = area.height >= 260f ? PicmapFont.Big : PicmapFont.Title;
+            float tile = w / tiles.Count, th = area.height >= 300f ? 56f : area.height >= 220f ? 42f : 32f;
+            PicmapFont big = area.height >= 300f ? PicmapFont.Huge : area.height >= 220f ? PicmapFont.Big : PicmapFont.Title;
             if (tileRects == null) tileRects = new List<KeyValuePair<Rect, string>>();
             tileRects.Clear();
             for (int k = 0; k < tiles.Count; k++)
@@ -192,6 +180,32 @@ namespace Picmap.Live
                 tileRects.Add(new KeyValuePair<Rect, string>(back, tiles[k].key));
             }
             y += th + 8f;
+            // each group (a detector, any instrument the source names) on a line of its own: its state, what it
+            // found, how far behind its data are. A press on the line shows it or leaves it out, everywhere.
+            if (groupRows == null) groupRows = new List<KeyValuePair<Rect, string>>();
+            groupRows.Clear();
+            var perGroup = new Dictionary<string, int>();
+            foreach (LiveTrigger t in s.Triggers) perGroup[t.ifo] = perGroup.TryGetValue(t.ifo, out int had) ? had + 1 : 1;
+            foreach (string ifo in live.Detectors)
+            {
+                float age = live.Age("strain:" + ifo);
+                bool data = age >= 0f && age < 5f, observing = live.Observing(ifo), off = hide != null && hide.Contains(ifo);
+                string word = off ? "left out" : !data ? "no data" : !live.StateKnown(ifo) ? "receiving" : observing ? "observing" : "not observing";
+                Color c = off || !data ? Off : observing ? Good : Bad;
+                Rect line = new Rect(x - 4f, y, w + 8f, GroupRow);
+                bool over = pointer.HasValue && line.Contains(pointer.Value);
+                if (over) d.Rect(line, new Color(1f, 1f, 1f, 0.06f));
+                d.Rect(new Rect(x, y + 5f, 10f, 10f), c);
+                d.Text(new Rect(x + 18f, y, 60f, GroupRow), ifo, PicmapFont.Title, off ? Off : Ink);
+                d.Text(new Rect(x + 78f, y + 2f, 130f, GroupRow), word, PicmapFont.Small, off ? Off : c);
+                perGroup.TryGetValue(ifo, out int n);
+                d.Text(new Rect(x + 210f, y + 2f, 130f, GroupRow), n + " found", PicmapFont.Small, off ? Off : Dim);
+                double lag = live.Lag(ifo);
+                if (!off && !double.IsNaN(lag)) d.Text(new Rect(x + w - 150f, y + 2f, 150f, GroupRow), lag.ToString("0.0") + " s behind", PicmapFont.SmallTopRight, Dim);
+                groupRows.Add(new KeyValuePair<Rect, string>(line, ifo));
+                y += GroupRow;
+            }
+            y += 8f;
             // the list, and beside it the classes when there is room for both
             bool both = w >= 420f;
             float listW = both ? w * 0.6f - 8f : w;
@@ -314,6 +328,14 @@ namespace Picmap.Live
             if (kind != LivePointer.Down || button != 0 || rows == null) return false;
             if (compact)
             {
+                if (groupRows != null && hide != null) foreach (var g in groupRows)
+                    if (g.Key.Contains(p))
+                    {
+                        // shown or left out (the last one shown stays)
+                        if (!hide.Remove(g.Value) && hide.Count < live.Detectors.Count - 1) hide.Add(g.Value);
+                        if (GroupsChanged != null) GroupsChanged();
+                        return true;
+                    }
                 if (tileRects != null) foreach (var t in tileRects) if (t.Key.Contains(p)) { onlyKind = onlyKind == t.Value ? null : t.Value; scroll = 0f; if (FilterChanged != null) FilterChanged(); return true; }
                 if (classRows != null) foreach (var c in classRows)
                     if (c.Key.Contains(p))
@@ -349,7 +371,7 @@ namespace Picmap.Live
 
         static void Tile(PicmapDraw d, Rect r, PicmapFont font, string big, string what, Color c)
         {
-            float bh = font == PicmapFont.Big ? 26f : 18f;
+            float bh = font == PicmapFont.Huge ? 40f : font == PicmapFont.Big ? 26f : 18f;
             d.Text(new Rect(r.x, r.y, r.width - 6f, bh), big, font, c);
             d.Text(new Rect(r.x, r.y + bh + 1f, r.width - 6f, Row), what, PicmapFont.Small, Dim);
         }
