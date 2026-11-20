@@ -52,6 +52,14 @@ namespace Picmap.Live
             d.Rect(plot, Color.black);
             if (mode == 0) LiveView(live, d, pointer);
             else SelectedViews(live, d);
+            // whose picture this is: the detector's name, at the top left over everything
+            string who = live.detector ?? "";
+            if (who.Length > 0)
+            {
+                float w = d.Size(who, PicmapFont.Title).x;
+                d.Rect(new Rect(plot.x + 6f, plot.y + 5f, w + 12f, 20f), new Color(0f, 0f, 0f, 0.6f));
+                d.Text(new Rect(plot.x + 12f, plot.y + 6f, w + 4f, 18f), who, PicmapFont.Title, Color.white);
+            }
         }
 
         List<KeyValuePair<Rect, string>> Boxes() { return boxesDrawn ?? (boxesDrawn = new List<KeyValuePair<Rect, string>>()); }
@@ -192,12 +200,31 @@ namespace Picmap.Live
             LiveCwtPicture.Switch(d, plot, live.cwtSplit);
         }
 
+        // the wheel: paused, the span of time drawn in (or out) about the time under the pointer
+        public override bool Scroll(PicmapLive live, Vector2 p, float rows)
+        {
+            if (!built || !plot.Contains(p)) return false;
+            live.Span(out double start, out double end);
+            if (double.IsNaN(end)) return false;
+            float at = Mathf.Clamp01((p.x - plot.x) / plot.width);
+            live.ZoomSpan(start + at * (end - start), at, Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f));
+            return true;
+        }
+
         public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
         {
             if (!built || kind != LivePointer.Down || button != 0) return false;
             if (LiveCwtPicture.SwitchPressed(live, plot, p)) return true;
             if (mode != 0 || !boxes) return false;
-            foreach (var b in Boxes()) if (b.Key.Contains(p)) { live.Select(b.Value); return true; }
+            foreach (var b in Boxes())
+                if (b.Key.Contains(p))
+                {
+                    // a box pressed: that detection selected everywhere, and the time brought to it (paused)
+                    LiveTrigger t = live.store.Trigger(b.Value);
+                    live.Select(b.Value);
+                    if (t != null) live.GlideTo(t.gps);
+                    return true;
+                }
             return false;
         }
     }

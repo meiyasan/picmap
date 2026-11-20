@@ -52,7 +52,12 @@ namespace Picmap.Live
         readonly PicmapDraw draw = new PicmapDraw();
         double lastRepaint;
 
-        public override void OnCreated() { PicmapLive.Changed += Repaint; }
+        public override void OnCreated()
+        {
+            // an icon in the view's overlay bar, not the name's initials
+            collapsedIcon = PicmapIcons.Live;
+            PicmapLive.Changed += Repaint;
+        }
         public override void OnWillBeDestroyed() { PicmapLive.Changed -= Repaint; }
 
         // live, Changed comes every frame: the Scene view is drawn again at most ten times a second for it

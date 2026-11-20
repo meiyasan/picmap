@@ -13,7 +13,7 @@ namespace Picmap.Live
     [Serializable]
     public class LiveTracesView : LiveView
     {
-        public static readonly string[] Series = { "strain", "R β=3", "G β=30", "B β=300" };
+        public static readonly string[] Series = { "strain", "channel 1", "channel 2", "channel 3" };      // (a source names its own in its manifest)
         public static readonly Color[] SeriesColour = { new Color(0.92f, 0.93f, 0.96f), new Color(1f, 0.38f, 0.34f), new Color(0.35f, 0.92f, 0.45f), new Color(0.42f, 0.6f, 1f) };
         static readonly float[] Scale = { 10f, 6f, 6f, 6f };       // each one's half-height alone: fixed, never fitted to the panel
         const float Overlaid = 10f;                                // all of them together: one scale, the strain's
@@ -25,10 +25,29 @@ namespace Picmap.Live
         public bool showCwt = true;
         [Tooltip("One lane per series rather than all in one.")]
         public bool separate;
+        [Tooltip("Every detector of the source, one under the other on the same time axis, with what they found in common marked across them; off: the detector shown alone.")]
+        public bool everyDetector;
+        /// <summary>Channels left out, by their place (0 the first), of the series and of the pictures alike (shared
+        /// with the screen's own switches); none: all shown.</summary>
+        [NonSerialized] public List<int> hideChannels;
+
+        bool ChannelOn(int k) { return hideChannels == null || !hideChannels.Contains(k); }
+
+        // the planes of a detector's picture switched on, and those drawn when they are shown apart
+        bool[] PlanesOn(int n) { var on = new bool[n]; for (int k = 0; k < n; k++) on[k] = ChannelOn(k); return on; }
+        List<int> PlanesApart(int n) { var ks = new List<int>(); for (int k = 0; k < n; k++) if (ChannelOn(k)) ks.Add(k); if (ks.Count == 0) ks.Add(0); return ks; }
+
+        /// <summary>Detectors left out of the lanes (shared with the screen's own switches); none: all shown.</summary>
+        [NonSerialized] public List<string> hide;
+        [Tooltip("The pictures always superimposed, with no switch on them (the channels are chosen elsewhere).")]
+        public bool noSwitch;
+        [Tooltip("Each detector's lane shows its wavelet picture in place of its series.")]
+        public bool pictures;
 
         [NonSerialized] float[] lo = new float[0], hi = new float[0];
         [NonSerialized] bool[] has = new bool[0];
         [NonSerialized] LiveCwtPicture[] cwt;              // one, or one per beta
+        [NonSerialized] Dictionary<string, LiveCwtPicture[]> cwtOf;       // each detector's, for its own lane
         static readonly bool[] AllOn = { true, true, true };
         static readonly float[] Unit = { 1f, 1f, 1f };
         [NonSerialized] Rect plot, picture;
@@ -36,14 +55,42 @@ namespace Picmap.Live
         [NonSerialized] double dragFrom = double.NaN;
         [NonSerialized] float dragX;
         [NonSerialized] bool dragged;
+        [NonSerialized] double pressedTime;                // the time under the pointer when it was pressed
+        [NonSerialized] string pressedIfo, pressedHit;     // the detector's lane pressed, and the detection there (none: null)
 
         // a lane: the series it draws (drawn in this order: the strain last, on top), its scale; or the picture
-        struct Lane { public Rect rect; public int[] series; public float scale; public bool picture; }
+        struct Lane { public Rect rect; public string ifo; public int[] series; public float scale; public bool picture; }
+        [NonSerialized] List<Lane> laid = new List<Lane>();
+
+        // A detector's series: the strain (0), then as many channels as its source sends - three, six, any number.
+        // Their names are the source's own (its manifest), their colours red, green, blue for three and round the
+        // wheel for more.
+        static int Channels(PicmapLive live, string ifo) { return live.store.Channels(ifo); }
+
+        static string Name(PicmapLive live, string ifo, int k)
+        {
+            if (k == 0) return "strain";
+            int n = Channels(live, ifo);
+            List<string> names = live.Manifest.Channels("bands:" + ifo);
+            if (names.Count == n && names[k - 1].Length > 0) return names[k - 1];
+            return n == 3 ? Series[k] : "channel " + k;
+        }
+
+        static Color Colour(int k, int n)
+        {
+            if (k == 0) return SeriesColour[0];
+            if (n == 3) return SeriesColour[k];
+            return Color.HSVToRGB((k - 1f) / n, 0.62f, 1f);
+        }
+
+        bool Shown(int k) { return (shown == null || k >= shown.Length || shown[k]) && (k == 0 || ChannelOn(k - 1)); }
 
         public override void Dispose()
         {
             if (cwt != null) foreach (LiveCwtPicture c in cwt) c.Dispose();
             cwt = null;
+            if (cwtOf != null) foreach (var each in cwtOf.Values) foreach (LiveCwtPicture c in each) c.Dispose();
+            cwtOf = null;
         }
 
         /// <summary>The plot inside the panel: room on the left for the values, under it for the times.</summary>
@@ -53,6 +100,7 @@ namespace Picmap.Live
         {
             if (cwt == null) cwt = new[] { new LiveCwtPicture(), new LiveCwtPicture(), new LiveCwtPicture() };
             if (dragFrom == 0) dragFrom = double.NaN;
+            if (laid == null) laid = new List<Lane>();
             plot = PlotOf(area);
             built = true;
             hasPicture = false;
@@ -65,41 +113,60 @@ namespace Picmap.Live
             Rect pl = plot;
             Func<double, float> X = t => pl.x + (float)((t - start) / span) * pl.width;
 
-            // the lanes, top to bottom: the series (overlaid in one, or one each), then the picture, taller
-            bool split = live.cwtSplit;
+            // the lanes, top to bottom: each detector's series (overlaid in one, or one each), then the picture, taller
+            bool split = live.cwtSplit && !noSwitch;
             live.Band(live.detector, out double fLo, out double fHi);          // the pictures' band: 1 Hz to fs/2
-            List<Lane> lanes = Lanes(plot, split);
+            List<Lane> lanes = Lanes(live, plot, split);
+            laid = lanes;
             if (lanes.Count == 0) return;
+            bool several = false;
+            foreach (Lane l in lanes) if (l.ifo != lanes[0].ifo) several = true;
             int columns = Mathf.Max(8, (int)plot.width);
             if (lo == null || lo.Length != columns) { lo = new float[columns]; hi = new float[columns]; has = new bool[columns]; }
-            var marks = new List<(LiveTrigger t, float x)>();
-            foreach (LiveTrigger t in live.store.Between(start, end, live.detector)) marks.Add((t, X(t.gps)));
 
             // the picture first (a texture), then the series and marks as lines over everything
             foreach (Lane l in lanes)
             {
                 if (!l.picture) continue;
-                Rect[] planes = LiveCwtPicture.Planes(l.rect, split ? 3 : 1);
+                if (cwtOf == null) cwtOf = new Dictionary<string, LiveCwtPicture[]>();
+                int count = live.store.Planes(l.ifo);
+                List<int> apart = PlanesApart(count);
+                if (!cwtOf.TryGetValue(l.ifo, out LiveCwtPicture[] own) || own.Length < count)
+                {
+                    if (own != null) foreach (LiveCwtPicture c in own) c.Dispose();
+                    cwtOf[l.ifo] = own = new LiveCwtPicture[Mathf.Max(1, count)];
+                    for (int k = 0; k < own.Length; k++) own[k] = new LiveCwtPicture();
+                }
+                Rect[] planes = LiveCwtPicture.Planes(l.rect, split ? apart.Count : 1);
+                bool[] on = PlanesOn(count);
                 for (int k = 0; k < planes.Length; k++)
                 {
-                    Texture2D pic = cwt[k].Build(live, live.detector, start, end, AllOn, Unit, out Rect uv, split ? k : -1);
+                    Texture2D pic = own[k].Build(live, l.ifo, start, end, on, null, out Rect uv, split ? apart[k] : -1);
                     d.Picture(planes[k], pic, uv, false);
                 }
             }
             Shade(live, d, start, end, X);
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
             d.BeginLines(plot);
+            // what several detectors found at the same time: a pale band through all of them, under the series
+            if (several)
+                foreach (LiveTrigger t in live.store.Between(start, end))
+                {
+                    if (t.coinc.Count == 0) continue;
+                    float x = X(t.gps) - plot.x;
+                    for (int w = -2; w <= 2; w++) d.Line(x + w, 0, x + w, plot.height, new Color(1f, 0.95f, 0.7f, 0.10f));
+                }
             foreach (Lane l in lanes)
             {
-                if (l.picture) continue;
+                int n = Channels(live, l.ifo);
                 float y0 = l.rect.y - plot.y, mid = y0 + l.rect.height / 2f, half = l.rect.height / 2f - 2f;
                 d.Line(0, y0, plot.width, y0, new Color(1, 1, 1, 0.14f));
-                d.Line(0, mid, plot.width, mid, new Color(1, 1, 1, 0.08f));
-                foreach (int k in l.series)
+                if (!l.picture) d.Line(0, mid, plot.width, mid, new Color(1, 1, 1, 0.08f));
+                if (!l.picture) foreach (int k in l.series)
                 {
-                    live.store.Envelope(live.detector, k, start, end, lo, hi, has);
-                    Color c = SeriesColour[k];
-                    if (!separate) c.a = k == 0 ? 0.45f : 0.6f;          // overlaid: the strain under, the betas over it, all seen through
+                    live.store.Envelope(l.ifo, k, start, end, lo, hi, has);
+                    Color c = Colour(k, n);
+                    if (l.series.Length > 1) c.a = k == 0 ? 0.45f : 0.6f;          // overlaid: the strain under, the channels over it, all seen through
                     for (int x = 0; x < columns; x++)
                     {
                         if (!has[x]) continue;
@@ -107,53 +174,76 @@ namespace Picmap.Live
                         d.Line(x + 0.5f, a, x + 0.5f, b + 1f, c);
                     }
                 }
-            }
-            foreach (var m in marks)
-            {
-                Color c = live.ClassColour(m.t.cls);
-                c.a = m.t.id == live.Selected ? 1f : 0.55f;
-                d.Line(m.x - plot.x, 0, m.x - plot.x, plot.height, c);
+                // this detector's own marks, in its lane
+                foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
+                {
+                    Color c = live.ClassColour(t.cls);
+                    c.a = t.id == live.Selected ? 1f : 0.55f;
+                    float x = X(t.gps) - plot.x;
+                    d.Line(x, y0, x, y0 + l.rect.height, c);
+                }
             }
             d.EndLines();
             // each lane's axis and what it shows
+            string before = null;
             foreach (Lane l in lanes)
             {
+                int n = Channels(live, l.ifo);
+                float lx = l.rect.x + 4;
                 if (l.picture)
                 {
-                    if (!split)
-                    {
-                        LiveAxes.Frequency(d, l.rect, fLo, fHi);
-                        d.Text(new Rect(l.rect.x + 4, l.rect.y + 2, 220, 16), "CWT  R β=3 · G β=30 · B β=300", PicmapFont.Small, new Color(0.8f, 0.8f, 0.85f));
-                    }
+                    live.Band(l.ifo, out double bLo, out double bHi);
+                    LiveSecond here = live.store.At(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+                    if (here == null || here.cwt == null)
+                        d.Text(new Rect(l.rect.x + 60, l.rect.y + l.rect.height * 0.5f - 9, l.rect.width - 120, 18), "loading the picture...", PicmapFont.Small, new Color(0.75f, 0.77f, 0.8f));
+                    if (!split) LiveAxes.Frequency(d, l.rect, bLo, bHi);
                     else
                     {
-                        Rect[] planes = LiveCwtPicture.Planes(l.rect, 3);
-                        for (int k = 0; k < 3; k++) { LiveAxes.Frequency(d, planes[k], fLo, fHi); LiveCwtPicture.PlaneName(d, planes[k], k); }
+                        int count = live.store.Planes(l.ifo);
+                        List<int> apart = PlanesApart(count);
+                        Rect[] planes = LiveCwtPicture.Planes(l.rect, apart.Count);
+                        for (int k = 0; k < planes.Length; k++)
+                        {
+                            LiveAxes.Frequency(d, planes[k], bLo, bHi);
+                            // (the detector's name is at the first plane's corner: the plane's name stands after it)
+                            Rect named = k == 0 ? new Rect(planes[k].x + 34f, planes[k].y, planes[k].width - 34f, planes[k].height) : planes[k];
+                            LiveCwtPicture.PlaneName(d, named, LiveCwtPicture.PlaneNameOf(live, l.ifo, apart[k]), LiveCwtPicture.Hue(apart[k], count));
+                        }
                     }
-                    continue;
                 }
-                LiveAxes.Values(d, l.rect, l.scale, "σ");
-                float lx = l.rect.x + 4;
-                for (int j = l.series.Length - 1; j >= 0; j--)
+                else LiveAxes.Values(d, l.rect, l.scale, "σ");
+                if (several || l.picture)
+                {
+                    // the detector's name, once, at its first lane: bright for the one whose picture is shown
+                    if (l.ifo != before)
+                    {
+                        float w = d.Size(l.ifo, PicmapFont.Title).x;
+                        d.Text(new Rect(lx, l.rect.y + 1, w + 4, 18), l.ifo, PicmapFont.Title, l.ifo == live.detector ? Color.white : new Color(0.62f, 0.66f, 0.72f));
+                        lx += w + 14;
+                    }
+                    before = l.ifo;
+                }
+                if (!l.picture) for (int j = l.series.Length - 1; j >= 0; j--)
                 {
                     int k = l.series[j];
-                    string name = k == 0 ? "strain (whitened)" : Series[k] + (separate ? "  (above the noise)" : "");
+                    string name = Name(live, l.ifo, k);
                     float w = d.Size(name, PicmapFont.Small).x;
-                    d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), name, PicmapFont.Small, SeriesColour[k]);
+                    d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), name, PicmapFont.Small, Colour(k, n));
                     lx += w + 12;
                 }
-                if (!separate && l.series.Length > 1) d.Text(new Rect(lx, l.rect.y + 2, 260, 16), "R, G, B: what each beta sees above the noise", PicmapFont.Small, new Color(0.6f, 0.62f, 0.66f));
-            }
-            // each mark's name and confidence along the top, a row lower when the one before is in the way
-            float[] rowEnd = { float.MinValue, float.MinValue, float.MinValue };
-            foreach (var m in marks)
-            {
-                string text = m.t.cls.Replace('_', ' ') + " " + Mathf.RoundToInt((float)m.t.p * 100f) + "%" + (m.t.untrained ? " (new detector)" : "") + (m.t.novel ? " novel" : "");
-                float w = d.Size(text, PicmapFont.Small).x;
-                int r = 0;
-                while (r < rowEnd.Length - 1 && rowEnd[r] > m.x) r++;
-                rowEnd[r] = m.x + w + 6f;
-                d.Text(new Rect(m.x + 3, plot.y + 17 + 14 * r, w + 4, 16), text, PicmapFont.Small, live.ClassColour(m.t.cls));
+                // each mark's name and confidence along the lane's top, a row lower when the one before is in the way
+                float[] rowEnd = { float.MinValue, float.MinValue, float.MinValue };
+                foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
+                {
+                    float mx = X(t.gps);
+                    string text = t.cls.Replace('_', ' ') + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (t.coinc.Count > 0 ? "  common" : "") + (t.untrained ? " (new detector)" : "") + (t.novel ? " novel" : "");
+                    float w = d.Size(text, PicmapFont.Small).x;
+                    int r = 0;
+                    while (r < rowEnd.Length - 1 && rowEnd[r] > mx) r++;
+                    rowEnd[r] = mx + w + 6f;
+                    if (17 + 14 * r + 16 > l.rect.height) continue;             // no room in a thin lane
+                    d.Text(new Rect(mx + 3, l.rect.y + 17 + 14 * r, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
+                }
             }
             LiveAxes.CursorLine(d, plot, start, end, live.Cursor, live.Following, live.store.Newest);
             // under the pointer: the time, and the values there
@@ -168,26 +258,27 @@ namespace Picmap.Live
                     if (!l.picture)
                     {
                         int col = Mathf.Clamp((int)(mouse.x - plot.x), 0, columns - 1);
+                        if (several) text += "\n" + l.ifo;
                         for (int j = l.series.Length - 1; j >= 0; j--)
                         {
                             int k = l.series[j];
-                            live.store.Envelope(live.detector, k, start, end, lo, hi, has);
-                            text += "\n" + Series[k] + (has[col] ? ":  " + lo[col].ToString("0.00") + " to " + hi[col].ToString("0.00") + " σ" : ":  no data");
+                            live.store.Envelope(l.ifo, k, start, end, lo, hi, has);
+                            text += "\n" + Name(live, l.ifo, k) + (has[col] ? ":  " + lo[col].ToString("0.00") + " to " + hi[col].ToString("0.00") + " σ" : ":  no data");
                         }
                     }
                     else
                     {
                         Rect at = l.rect;
-                        foreach (Rect r in LiveCwtPicture.Planes(l.rect, split ? 3 : 1)) if (mouse.y >= r.y && mouse.y < r.yMax + 3f) at = r;
+                        foreach (Rect r in LiveCwtPicture.Planes(l.rect, live.cwtSplit && !noSwitch ? PlanesApart(live.store.Planes(l.ifo)).Count : 1)) if (mouse.y >= r.y && mouse.y < r.yMax + 3f) at = r;
                         double f = LiveAxes.FrequencyAt(at, mouse.y, fLo, fHi);
-                        text += "\n" + f.ToString(f >= 100 ? "0" : "0.0") + " Hz" + LiveAxes.SignificanceAt(live, at, t, mouse.y);
+                        text += "\n" + f.ToString(f >= 100 ? "0" : "0.0") + " Hz" + LiveAxes.SignificanceAt(live, l.ifo, at, t, mouse.y);
                     }
                 }
                 LiveAxes.Readout(d, plot, mouse, text);
             }
             // the RGB / R | G | B switch on the picture, over everything
             foreach (Lane l in lanes)
-                if (l.picture) { picture = l.rect; hasPicture = true; LiveCwtPicture.Switch(d, l.rect, split); }
+                if (l.picture) { picture = l.rect; hasPicture = true; if (!noSwitch) LiveCwtPicture.Switch(d, l.rect, split); }
         }
 
         // where the source's flags (its state vector) say the data are bad: shaded over the whole plot, a red strip
@@ -228,14 +319,29 @@ namespace Picmap.Live
             if (!double.IsNaN(from)) Close(end);
         }
 
-        // the lanes, laid out in the plot top to bottom: the picture gets more room, more again as three planes
-        List<Lane> Lanes(Rect plot, bool split)
+        // the lanes, laid out in the plot top to bottom: each detector's series, then the picture, which gets more
+        // room, more again as three planes
+        List<Lane> Lanes(PicmapLive live, Rect plot, bool split)
         {
             var lanes = new List<Lane>();
-            if (shown == null || shown.Length != Series.Length) shown = new[] { true, true, true, true };
-            if (!separate) { var on = new List<int>(); foreach (int k in new[] { 0, 3, 2, 1 }) if (shown[k]) on.Add(k); if (on.Count > 0) lanes.Add(new Lane { series = on.ToArray(), scale = Overlaid }); }
-            else for (int k = 0; k < Series.Length; k++) if (shown[k]) lanes.Add(new Lane { series = new[] { k }, scale = Scale[k] });
-            if (showCwt) lanes.Add(new Lane { picture = true });
+            var ifos = new List<string>();
+            if (everyDetector) foreach (string i in live.Detectors) if (hide == null || !hide.Contains(i)) ifos.Add(i);
+            if (ifos.Count == 0) ifos.Add(live.detector);
+            foreach (string ifo in ifos)
+            {
+                int n = Channels(live, ifo);
+                if (pictures) { lanes.Add(new Lane { ifo = ifo, picture = true, series = new int[0] }); continue; }
+                if (!separate)
+                {
+                    // the strain first (under), then the channels from the last to the first
+                    var on = new List<int>();
+                    if (Shown(0)) on.Add(0);
+                    for (int k = n; k >= 1; k--) if (Shown(k)) on.Add(k);
+                    if (on.Count > 0) lanes.Add(new Lane { ifo = ifo, series = on.ToArray(), scale = Overlaid });
+                }
+                else for (int k = 0; k <= n; k++) if (Shown(k)) lanes.Add(new Lane { ifo = ifo, series = new[] { k }, scale = k == 0 ? 10f : 6f });
+            }
+            if (showCwt && !pictures) lanes.Add(new Lane { picture = true, ifo = live.detector, series = new int[0] });
             float pictureWeight = split ? 3.3f : 2.2f;
             float weights = 0f;
             foreach (Lane l in lanes) weights += l.picture ? pictureWeight : separate ? 1f : 2f;
@@ -251,6 +357,24 @@ namespace Picmap.Live
             return lanes;
         }
 
+        // the detector whose lane is at p (none: null)
+        string DetectorAt(Vector2 p)
+        {
+            if (laid != null) foreach (Lane l in laid) if (l.rect.Contains(p)) return l.ifo;
+            return null;
+        }
+
+        // the wheel: paused, the span of time drawn in (or out) about the time under the pointer
+        public override bool Scroll(PicmapLive live, Vector2 p, float rows)
+        {
+            if (!built || !plot.Contains(p)) return false;
+            live.Span(out double start, out double end);
+            if (double.IsNaN(end)) return false;
+            float at = Mathf.Clamp01((p.x - plot.x) / plot.width);
+            live.ZoomSpan(start + at * (end - start), at, Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f));
+            return true;
+        }
+
         public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
         {
             if (!built) return false;
@@ -258,7 +382,9 @@ namespace Picmap.Live
             live.Span(out double start, out double end);
             if (double.IsNaN(end)) return false;
             double span = end - start;
-            if (kind == LivePointer.Down && button == 0 && hasPicture && LiveCwtPicture.SwitchPressed(live, picture, p)) return true;
+            // the switch is on every picture lane: a press on any of them
+            if (kind == LivePointer.Down && button == 0 && laid != null && !noSwitch)
+                foreach (Lane l in laid) if (l.picture && LiveCwtPicture.SwitchPressed(live, l.rect, p)) return true;
             // press: paused at once; held there, the cursor runs back or forth - the further from the cursor, the
             // faster; let go without moving: the cursor glides to the time pressed (a mark: its trigger), which comes
             // to the middle; dragged: the traces follow the hand
@@ -267,6 +393,20 @@ namespace Picmap.Live
                 dragFrom = double.IsNaN(live.Cursor) ? end : live.Cursor;
                 dragX = p.x;
                 dragged = false;
+                // what is under the pointer is read now, as it is drawn: once paused the span slides (the cursor
+                // goes to the middle), and read at the release the time would be another
+                pressedTime = start + (p.x - plot.x) / plot.width * span;
+                pressedIfo = DetectorAt(p) ?? live.detector;
+                pressedHit = null;
+                double nearest = double.MaxValue;
+                foreach (LiveTrigger t in live.store.Between(start - 1, end + 1, pressedIfo))
+                {
+                    // on its mark (5 pixels either side), or anywhere over its length
+                    double slack = 5.0 / plot.width * span;
+                    if (pressedTime < Math.Min(t.t0, t.gps - slack) || pressedTime > Math.Max(t.t1, t.gps + slack)) continue;
+                    double off0 = Math.Abs(t.gps - pressedTime);
+                    if (off0 < nearest) { nearest = off0; pressedHit = t.id; }
+                }
                 float cx = plot.x + (float)((dragFrom - start) / span) * plot.width;
                 float off = (p.x - cx) / plot.width;                       // -1 .. 1: where the press is from the cursor
                 live.Hold(Math.Sign(off) * Math.Max(0.5, Math.Abs(off) * 3.0 * span));
@@ -289,11 +429,11 @@ namespace Picmap.Live
                 bool ran = live.Release();
                 if (!dragged && !ran)
                 {
-                    LiveTrigger hit = null;
-                    foreach (LiveTrigger t in live.store.Between(start, end, live.detector))
-                        if (Mathf.Abs(plot.x + (float)((t.gps - start) / span) * plot.width - p.x) < 5f) hit = t;
+                    // in the lane pressed: its detector is the one shown from now on (its picture, its classification)
+                    live.detector = pressedIfo ?? live.detector;
+                    LiveTrigger hit = pressedHit != null ? live.store.Trigger(pressedHit) : null;
                     if (hit != null) { live.Select(hit.id); live.GlideTo(hit.gps); }
-                    else live.GlideTo(start + (p.x - plot.x) / plot.width * span);
+                    else live.GlideTo(pressedTime);
                 }
                 dragFrom = double.NaN;
                 return true;

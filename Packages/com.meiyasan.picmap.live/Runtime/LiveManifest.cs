@@ -53,6 +53,15 @@ namespace Picmap.Live
         public string Units(string stream, string or = "") { string u = Of(stream).Str("units"); return u.Length > 0 ? u : or; }
         public Dictionary<string, object> Axis(string stream) { return Of(stream).Obj("axis"); }
 
+        /// <summary>A stream's channel names, as declared (none: empty).</summary>
+        public List<string> Channels(string stream)
+        {
+            var names = new List<string>();
+            List<object> l = Of(stream).List("channels");
+            if (l != null) foreach (object o in l) names.Add(o as string ?? "");
+            return names;
+        }
+
         /// <summary>The first stream of a kind in a group, or null.</summary>
         public string StreamOf(string kind, string group)
         {

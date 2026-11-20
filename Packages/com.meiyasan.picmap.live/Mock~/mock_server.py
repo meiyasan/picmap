@@ -92,7 +92,16 @@ def row_of(f, rows=ROWS):
     return (rows - 1) * math.log(F_HI / f) / math.log(F_HI / F_LO)
 
 
-SHAPES = {"blip": 0, "line": 1, "arch": 2}      # the colour plane each one lives in: R, G, B
+SHAPES = {"blip": 0, "line": 1, "arch": 2, "chirp": 1}      # the colour plane each one lives in: R, G, B
+
+
+def chirp_f(g, t):
+    """The frequency of an injected inspiral at time t: rising as (time to merger)^(-3/8), from f[0] at its start
+    to f[1] at its end (the merger)."""
+    t0, t1 = g["t"]
+    u = min(1.0, max(0.0, (t - t0) / (t1 - t0)))
+    k = 1.0 - (g["f"][0] / g["f"][1]) ** (8.0 / 3.0)
+    return g["f"][0] * max(1e-6, 1.0 - u * k) ** (-3.0 / 8.0)
 
 
 def shape_of(name):
@@ -127,6 +136,16 @@ def draw_glitch(pix, w, h, g, t_from, t_to, strength=1.0):
         for x in range(x_of(g["t"][0]), x_of(g["t"][1]) + 1):
             for dy in (-1, 0, 1):
                 put(x, y0 + dy, 210 - 70 * abs(dy))
+    elif g["shape"] == "chirp":
+        # an inspiral: one rising track, in all three planes (white), brighter toward the merger
+        t0, t1 = g["t"]
+        steps = max(16, 4 * (x_of(t1) - x_of(t0)))
+        for s in range(steps + 1):
+            u = s / steps
+            x, y = x_of(t0 + u * (t1 - t0)), y_of(chirp_f(g, t0 + u * (t1 - t0)))
+            for dy in (-1, 0, 1):
+                for p in range(3):
+                    put(x, y + dy, (120 + 120 * u) - 40 * abs(dy), p)
     else:
         t0, t1 = g["t"]
         steps = max(8, x_of(t1) - x_of(t0))
@@ -136,6 +155,32 @@ def draw_glitch(pix, w, h, g, t_from, t_to, strength=1.0):
             x, y = x_of(t0 + u * (t1 - t0)), y_of(f)
             for dy in (-2, -1, 0, 1, 2):
                 put(x, y + dy, 200 - 40 * abs(dy))
+
+
+def spread(values, per, n):
+    """`per` values a sample (3 planes, or 3 channels' (min, max) pairs taken as 3 groups) spread over n: each new
+    one between the two old ones nearest its place, so the first and the last stay what they were."""
+    if n == 3:
+        return values
+    group = per // 3
+    out = type(values)() if isinstance(values, bytearray) else []
+    places = [(2.0 * j / max(1, n - 1)) for j in range(n)]
+    for i in range(0, len(values), per):
+        for u in places:
+            k = min(1, int(u))
+            f = u - k
+            for q in range(group):
+                a, b = values[i + k * group + q], values[i + (k + 1) * group + q]
+                v = a + (b - a) * f
+                out.append(int(v) if isinstance(values, bytearray) else v)
+    return out
+
+
+def channel_names(n):
+    if n == 3:
+        return ["R β=3", "G β=30", "B β=300"], ["β=3", "β=30", "β=300"]
+    qs = ["Q %g" % round(10 ** (2.5 * j / max(1, n - 1)), 2) for j in range(n)]
+    return qs, qs
 
 
 def noise_tile(w, h, seed):
@@ -203,11 +248,17 @@ class Reference:
                 if cid >= 0 and cid not in self.cluster_names:
                     nm = self.classes[self.code[i]] if self.code[i] >= 0 else ""
                     self.cluster_names[cid] = "" if nm in ("(unnamed)", "(none)") else nm
+        if self.cluster is None:
+            # no clusters in the collection: its classes stand for them, each under its own name
+            self.cluster_names = {i: ("" if nm in ("(unnamed)", "(none)") else nm) for i, nm in enumerate(self.classes)}
         self.num = {}
-        for name in ("duration", "f_low", "f_high", "S"):
-            if name in fields and fields[name]["type"] == "number":
-                raw = open(os.path.join(folder, fields[name]["file"]), "rb").read()
-                self.num[name] = struct.unpack("<%df" % (len(raw) // 4), raw)
+        # (the band's ends under either of the names collections give them)
+        for name, names in (("duration", ("duration",)), ("f_low", ("f_low", "f_lo")), ("f_high", ("f_high", "f_hi")), ("S", ("S",))):
+            for known in names:
+                if known in fields and fields[known]["type"] == "number":
+                    raw = open(os.path.join(folder, fields[known]["file"]), "rb").read()
+                    self.num[name] = struct.unpack("<%df" % (len(raw) // 4), raw)
+                    break
         pcs_file = os.path.join(folder, "features_pcs50.bytes")
         self.pcs = open(pcs_file, "rb").read() if os.path.exists(pcs_file) else None
         ids_file = os.path.join(folder, "ids.json")
@@ -505,8 +556,20 @@ class Mock(MiniRedis):
         self.strips, self.strip_rows = {}, collections.defaultdict(list)
         index = os.path.join(args.strips, "index.json")
         if os.path.exists(index):
+            # the strips are numbered by the rows of the collection they were cut from: when the triggers are placed
+            # on another collection of the same glitches, each strip is found again by its glitch's name
+            other = None
+            if args.strips_ids and os.path.exists(args.strips_ids):
+                names = json.load(open(args.strips_ids))
+                if names != ref.ids:
+                    plain = lambda n: n.replace("/", "_").replace(".png#", "_g")
+                    other = [ref.index.get(n, ref.index.get(plain(n), -1)) for n in names]
             for row, path in json.load(open(index))["strips"].items():
                 i = int(row)
+                if other is not None:
+                    i = other[i] if i < len(other) else -1
+                    if i < 0:
+                        continue
                 self.strips[i] = os.path.join(args.strips, path)
                 if ref.code[i] >= 0:
                     self.strip_rows[ref.code[i]].append(i)
@@ -527,8 +590,8 @@ class Mock(MiniRedis):
                "triggers": json.dumps(dict(kind="events", label="triggers"))}
         for ifo in self.ifos:
             man["strain:" + ifo] = json.dumps(dict(kind="series", group=ifo, label="strain (whitened)", units="σ", layout="minmax"))
-            man["bands:" + ifo] = json.dumps(dict(kind="series", group=ifo, label="what each beta sees above the noise", units="σ", channels=["R β=3", "G β=30", "B β=300"], layout="minmax"))
-            man["cwt:" + ifo] = json.dumps(dict(kind="tiles", group=ifo, label="CWT", channels=["β=3", "β=30", "β=300"], axis=log_axis))
+            man["bands:" + ifo] = json.dumps(dict(kind="series", group=ifo, label="what each beta sees above the noise", units="σ", channels=channel_names(args.channels)[0], layout="minmax"))
+            man["cwt:" + ifo] = json.dumps(dict(kind="tiles", group=ifo, label="CWT", channels=channel_names(args.channels)[1], axis=log_axis))
             man["qscan:" + ifo] = json.dumps(dict(kind="reference", group=ifo, label="Q-transform (made up)", format="png", axis=log_axis))
             man["state:" + ifo] = json.dumps(dict(kind="flags", group=ifo, label="state vector", bits=[dict(name="observing", good=True), dict(name="hardware injection", good=False)]))
         self.hashes["picmap:manifest"] = man
@@ -637,8 +700,13 @@ class Mock(MiniRedis):
             names[str(new)] = "" if old == new_id else old_names.get(str(old), "")
         if self.ref.cluster:
             self.ref.cluster = [renumber[c] if c >= 0 else -1 for c in self.ref.cluster]
-        for tid in list(self.live_cluster):
-            self.live_cluster[tid] = renumber.get(self.live_cluster[tid], -1)
+        if not self.ref.cluster:
+            # a collection with no clusters (its classes stand for them): nothing is numbered anew, the names stay
+            names = dict(old_names)
+            cluster_map = {k: k for k in old_names}
+        else:
+            for tid in list(self.live_cluster):
+                self.live_cluster[tid] = renumber.get(self.live_cluster[tid], -1)
         self.map_version += 1
         v = self.map_version
         self.set("map:%d:reference" % v, b"".join(struct.pack("<3f", *p) for p in self.ref.xyz), ex=86400)
@@ -656,7 +724,7 @@ class Mock(MiniRedis):
         meta["names_version"] = self.names_version
         await self.xadd("events", dict(kind="names", names_version=self.names_version, changed=json.dumps(sorted(int(k) for k in names))), 10_000)
         await self.xadd("events", dict(kind="map", map_version=v), 10_000)
-        print("map refitted: version", v, "(%d reference, %d live, new cluster %d)" % (len(self.ref.xyz), len(self.live_xyz), new_id), flush=True)
+        print("map refitted: version", v, "(%d reference, %d live, new cluster %s)" % (len(self.ref.xyz), len(self.live_xyz), new_id), flush=True)
         self.refitting = False
 
     def real_glitch(self, i, peak):
@@ -709,12 +777,22 @@ class Mock(MiniRedis):
         return pix
 
     # a trigger: a cluster, a reference glitch of it to stand next to, a shape drawn from its name
-    def make_trigger(self, ifo, t0, twin=None):
+    def make_trigger(self, ifo, t0, twin=None, wave=False):
         rnd = random
-        if twin is not None:
+        if wave and twin is None:
+            # an injected gravitational wave: a binary's inspiral, ending (the merger) late in this second
+            dur = rnd.uniform(0.35, 0.8)
+            peak = t0 + rnd.uniform(dur + 0.05, 0.97)
+            g = {"shape": "chirp", "gps": peak, "dur": dur, "t": [peak - dur, peak], "f": [rnd.uniform(25, 40), rnd.uniform(250, 500)],
+                 "S": round(rnd.uniform(12, 60), 1), "amp0": rnd.uniform(0.8, 1.6), "wave": True}
+            c, near, novel = 0, None, False
+        elif twin is not None:
             g = dict(twin["glitch"])
-            g["gps"] += rnd.uniform(-0.01, 0.01)
-            g["t"] = [g["gps"] - g["dur"] / 2, g["gps"] + g["dur"] / 2]
+            shift = rnd.uniform(-0.01, 0.01)               # within the light's travel time between two sites
+            g["gps"] += shift
+            g["t"] = [g["t"][0] + shift, g["t"][1] + shift] if g.get("wave") else [g["gps"] - g["dur"] / 2, g["gps"] + g["dur"] / 2]
+            if g.get("wave"):
+                g["amp0"] *= rnd.uniform(0.6, 1.1)         # each detector sees it at its own strength
             c, near, novel = twin["c"], twin["near"], twin["novel"]
         elif self.strip_rows:
             # a real glitch: one of the fetched reference glitches, its peak late in this second so its 1 s view
@@ -745,22 +823,30 @@ class Mock(MiniRedis):
             g = {"shape": shape, "gps": peak, "dur": dur, "t": [peak - dur / 2, peak + dur / 2], "f": f, "S": S}
             near = None if novel else rnd.choice(self.ref.of_class[c])
         name = self.ref.classes[c]
-        if novel:
+        wave = bool(g.get("wave"))
+        if twin is not None and (novel or wave):
+            # the same thing seen by another detector: placed beside the first, not somewhere else on the map
+            xyz = [twin["xyz"][k] + rnd.gauss(0, 0.015) for k in range(3)]
+        elif novel or wave:
             xyz = [rnd.uniform(self.ref.lo[k], self.ref.hi[k]) for k in range(3)]
         else:
             xyz = [self.ref.xyz[near][k] + rnd.gauss(0, 0.015) for k in range(3)]
         conf = rnd.uniform(0.3, 0.55) if novel else rnd.uniform(0.6, 1.0)
+        if wave:
+            conf = rnd.uniform(0.85, 0.99)
         tid = "%s-%.4f" % (ifo, g["gps"])
-        cluster = -1 if novel else (self.ref.cluster[near] if self.ref.cluster else c)
+        cluster = -1 if novel or wave else (self.ref.cluster[near] if self.ref.cluster else c)
         if novel:
             self.novel_ids.add(tid)
         entry = dict(id=tid, ifo=ifo, gps=round(g["gps"], 4), t0=round(g["t"][0], 4), t1=round(g["t"][1], 4),
                      f_lo=round(g["f"][0], 2), f_hi=round(g["f"][1], 2), S=g["S"], conf=round(conf, 3), others=0,
-                     cluster=cluster, name="" if novel else self.hashes["cluster_names"].get(str(cluster), name),
+                     cluster=cluster, name="Gravitational wave (injected)" if wave else "" if novel else self.hashes["cluster_names"].get(str(cluster), name),
                      novelty=round(rnd.uniform(2.5, 6.0) if novel else rnd.uniform(0.4, 1.4), 3),
                      xyz=struct.pack("<3f", *xyz), pcs=self.ref.pcs_of(near if near is not None else g.get("row", 0)), map_version=self.map_version,
                      neighbors=json.dumps(self.ref.nearest(xyz, 10)), coinc=json.dumps([]),
                      strip_url="glitch:%s:strip" % tid, views_url="glitch:%s:view:{view}" % tid)
+        if wave:
+            entry["kind"] = "gravitational wave"       # what it is, when it is not the usual thing (a glitch)
         return entry, dict(glitch=g, c=c, near=near, novel=novel, xyz=xyz)
 
     def second(self, ifo, t0, glitches):
@@ -788,6 +874,15 @@ class Mock(MiniRedis):
                     e = 9 * math.exp(-((t - g["gps"]) / max(g["dur"] / 2, 0.003)) ** 2)
                     lo, hi = lo - e, hi + e
                     rb[0], rb[1] = rb[0] - e, rb[1] + e
+                elif g["shape"] == "chirp":
+                    if g["t"][0] <= t <= g["t"][1]:
+                        # the amplitude grows as the frequency to the 2/3, the wave itself at that frequency
+                        f = chirp_f(g, t)
+                        e = g["amp0"] * (f / g["f"][0]) ** (2.0 / 3.0)
+                        w = e * math.sin(2 * math.pi * f * (t - g["t"][0]))
+                        lo, hi = lo + min(0.0, w) - 0.2 * e, hi + max(0.0, w) + 0.2 * e
+                        for p in range(3):
+                            rb[2 * p], rb[2 * p + 1] = rb[2 * p] - 0.6 * e, rb[2 * p + 1] + 0.6 * e
                 elif g["t"][0] <= t <= g["t"][1]:
                     u = (t - g["t"][0]) / (g["t"][1] - g["t"][0])
                     e = 2.5 * math.sin(math.pi * u)
@@ -809,18 +904,26 @@ class Mock(MiniRedis):
 
     async def run(self):
         tick = 0
+        self.next_wave = self.gps0 + 10
         last_map = time.time()
         while True:
             t0 = round(self.gps0 + tick, 3)
             twin = None
             for ifo in self.ifos:
                 glitches, entries = [], []
-                if twin is not None and random.random() < 0.5:
+                if twin is not None and (twin["glitch"].get("wave") or random.random() < 0.5):
                     entry, info = self.make_trigger(ifo, t0, twin)        # the same glitch seen by a second detector
                     entry["coinc"] = json.dumps([twin["id"]])
                     glitches.append(info["glitch"])
                     entries.append((entry, info))
-                    twin = None
+                    # (a wave goes on to every detector after this one; a glitch is seen by two at most)
+                    twin = dict(info, id=entry["id"]) if info["glitch"].get("wave") else None
+                elif self.args.wave_every > 0 and ifo == self.ifos[0] and t0 >= self.next_wave:
+                    self.next_wave = t0 + random.uniform(0.6, 1.4) * self.args.wave_every
+                    entry, info = self.make_trigger(ifo, t0, wave=True)
+                    glitches.append(info["glitch"])
+                    entries.append((entry, info))
+                    twin = dict(info, id=entry["id"])
                 elif random.random() < self.args.rate / 60.0:
                     entry, info = self.make_trigger(ifo, t0)
                     glitches.append(info["glitch"])
@@ -832,8 +935,14 @@ class Mock(MiniRedis):
                 kinds = [("strain", dict(t0=t0, dt=0.001, n=1000, minmax=strain))]
                 if not self.args.plain:
                     kinds.append(("bands", dict(t0=t0, dt=0.001, n=1000, minmax=bands)))
-                kinds.append(("cwt", dict(t0=t0, t1=t0 + 1, rows=ROWS, cols=COLS, rgb=tile)))
                 kinds.append(("qscan", dict(t0=t0, t1=t0 + 1, png=qscan(tile))))
+                n = self.args.channels
+                if n != 3:
+                    # as many channels as asked: the three made here spread over them
+                    tile = bytes(spread(bytearray(tile), 3, n))
+                    wide = spread(list(struct.unpack("<%df" % (len(bands) // 4), bands)), 6, n)
+                    kinds[-2] = ("bands", dict(t0=t0, dt=0.001, n=1000, minmax=struct.pack("<%df" % len(wide), *wide))) if not self.args.plain else kinds[-2]
+                kinds.append(("cwt", dict(t0=t0, t1=t0 + 1, rows=ROWS, cols=COLS, rgb=tile)))
                 kinds.append(("state", dict(t0=t0, dt=1 / 16, n=16, bits=self.flags(ifo, t0))))
                 for kind, fields in kinds:
                     sid = await self.xadd(kind + ":" + ifo, fields, STREAM_LEN)
@@ -903,9 +1012,13 @@ async def main():
     ap.add_argument("--plain", action="store_true", help="only what weber has built: no bands, no refits")
     ap.add_argument("--strips", default=os.path.normpath(os.path.join(here, "../../../MockData/strips_128")),
                     help="real glitch strips (fetch_strips.py); without them glitches are drawn stand-ins")
+    ap.add_argument("--strips-ids", default=os.path.normpath(os.path.join(here, "../../../Assets/StreamingAssets/Picmap/glitches_ssl/ids.json")),
+                    help="ids.json of the collection the strips were cut from (their rows are its rows)")
     ap.add_argument("--labels", action="store_true", help="say labels are taken (live:meta labels = 1; weber has 0)")
     ap.add_argument("--refit-after", type=int, default=1024, help="new glitches after which a refit is due (live:meta refit_after)")
     ap.add_argument("--refit-seconds", type=float, default=12.0, help="how long a refit takes (its progress is sent as `refit` events)")
+    ap.add_argument("--wave-every", type=float, default=0, help="seconds between injected gravitational waves, on average, seen by every detector (0: none)")
+    ap.add_argument("--channels", type=int, default=3, help="channels of the bands and planes of the wavelet tiles (3: the three betas; 6: six Q planes...)")
     ap.add_argument("--seed", type=int, default=None, help="the same glitches at the same times every run (for comparing screenshots)")
     ap.add_argument("--seconds", type=int, default=0, help="stop producing after this many seconds of data (0: never)")
     ap.add_argument("--auto-refit", action="store_true", help="refit by itself when that many have come (else only when asked)")

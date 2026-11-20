@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Picmap.Live
@@ -22,7 +23,7 @@ namespace Picmap.Live
             uv = new Rect((float)((start - s0) / (s1 - s0)), 0f, (float)((end - start) / (s1 - s0)), 1f);
             start = s0; end = s1;
             int w = Mathf.Clamp((int)((end - start) * PerSecond), 64, 4096), h = Rows;
-            string key = ifo + start.ToString("0") + "/" + end.ToString("0") + "/" + live.store.Newest.ToString("0.0") + string.Join(",", on) + string.Join(",", gain) + "/" + only;
+            string key = ifo + start.ToString("0") + "/" + end.ToString("0") + "/" + live.store.Newest.ToString("0.0") + (on != null ? string.Join(",", on) : "") + (gain != null ? string.Join(",", gain) : "") + "/" + only;
             if (key == built && tex != null) return tex;
             built = key;
             if (tex == null || tex.width != w)
@@ -39,12 +40,34 @@ namespace Picmap.Live
                 LiveSecond sec = live.store.At(ifo, t);
                 if (sec == null || sec.cwt == null) { for (int y = 0; y < h; y++) pix[y * w + x] = none; continue; }
                 int col = Mathf.Clamp((int)((t - sec.t0) * sec.cols), 0, sec.cols - 1);
+                int n = sec.planes;
                 for (int y = 0; y < h; y++)
                 {
                     int row = Mathf.Clamp((int)((h - 1 - y) / (float)h * sec.rows), 0, sec.rows - 1);      // texture rows go up; row 0 is the top
-                    int at = (row * sec.cols + col) * 3;
-                    pix[y * w + x] = only >= 0 ? Ramps[only][Mathf.Min(255, (int)(sec.cwt[at + only] * gain[only]))]
-                                               : new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
+                    int at = (row * sec.cols + col) * n;
+                    if (only >= 0)
+                    {
+                        // one plane alone: black, through its own colour, to white at the strongest
+                        float v = only < n ? Mathf.Min(1f, sec.cwt[at + only] / 255f * Gain(gain, only)) : 0f;
+                        Color c = Hue(only, n) * Mathf.Min(1f, v * 1.4f);
+                        c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
+                        pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
+                    }
+                    else if (n == 3)
+                        pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
+                    else
+                    {
+                        // superimposed: every plane switched on added in its own colour
+                        float r = 0f, g = 0f, b = 0f;
+                        for (int k = 0; k < n; k++)
+                        {
+                            if (!On(on, k)) continue;
+                            float v = sec.cwt[at + k] / 255f * Gain(gain, k);
+                            Color c = Hue(k, n);
+                            r += v * c.r; g += v * c.g; b += v * c.b;
+                        }
+                        pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r * 255f), (byte)Mathf.Min(255f, g * 255f), (byte)Mathf.Min(255f, b * 255f), 255);
+                    }
                 }
             }
             tex.SetPixels32(pix);
@@ -54,7 +77,7 @@ namespace Picmap.Live
 
         // one beta alone: black, through its own colour, to white at the strongest
         public static readonly Color[] Hues = { new Color(1f, 0.36f, 0.3f), new Color(0.3f, 0.92f, 0.42f), new Color(0.4f, 0.6f, 1f) };
-        public static readonly string[] Names = { "R β=3", "G β=30", "B β=300" };
+        public static readonly string[] Names = { "channel 1", "channel 2", "channel 3" };      // (a source names its own in its manifest)
         static readonly Color32[][] Ramps = MakeRamps();
 
         static Color32[][] MakeRamps()
@@ -75,10 +98,29 @@ namespace Picmap.Live
             return r;
         }
 
-        static readonly string[] SwitchNames = { "RGB", "R | G | B" };
+        static bool On(bool[] on, int k) { return on == null || k >= on.Length || on[k]; }
+        static float Gain(float[] gain, int k) { return gain == null || k >= gain.Length ? 1f : gain[k]; }
+
+        /// <summary>A plane's colour among `n`: red, green, blue for three; round the wheel for more.</summary>
+        public static Color Hue(int k, int n)
+        {
+            if (n == 3 && k < 3) return Hues[k];
+            return Color.HSVToRGB((float)k / Mathf.Max(1, n), 0.75f, 1f);
+        }
+
+        /// <summary>A detector's planes' names: the source's own (its manifest), else beta's for three, else numbered.</summary>
+        public static string PlaneNameOf(PicmapLive live, string ifo, int k)
+        {
+            int n = live.store.Planes(ifo);
+            List<string> names = live.Manifest.Channels(live.Manifest.StreamOf("tiles", ifo));
+            if (names.Count == n && k < names.Count && names[k].Length > 0) return names[k];
+            return n == 3 && k < 3 ? Names[k] : "channel " + (k + 1);
+        }
+
+        static readonly string[] SwitchNames = { "superimposed", "separate" };
 
         /// <summary>Where the RGB / R | G | B switch is: the picture's top-right corner, under the cursor's tag.</summary>
-        public static Rect SwitchRect(Rect pic) { return new Rect(pic.xMax - 128, pic.y + 20, 122, 18); }
+        public static Rect SwitchRect(Rect pic) { return new Rect(pic.xMax - 178, pic.y + 20, 172, 18); }
 
         /// <summary>The switch: RGB (one picture) or R | G | B (one per beta), on a dark backing.</summary>
         public static void Switch(PicmapDraw d, Rect pic, bool split)
@@ -110,7 +152,10 @@ namespace Picmap.Live
         /// <summary>A plane's name in its own colour, top-left.</summary>
         public static void PlaneName(PicmapDraw d, Rect plane, int k) { d.Text(new Rect(plane.x + 4, plane.y + 2, 120, 16), Names[k], PicmapFont.Bold, Hues[k]); }
 
-        static byte Ch(byte v, bool[] on, float[] gain, int k) { return on[k] ? (byte)Mathf.Min(255, v * gain[k]) : (byte)0; }
+        /// <summary>A plane's name in a colour, top-left.</summary>
+        public static void PlaneName(PicmapDraw d, Rect plane, string name, Color colour) { d.Text(new Rect(plane.x + 4, plane.y + 2, 160, 16), name, PicmapFont.Bold, colour); }
+
+        static byte Ch(byte v, bool[] on, float[] gain, int k) { return On(on, k) ? (byte)Mathf.Min(255, v * Gain(gain, k)) : (byte)0; }
 
         public void Dispose() { Gone(tex); tex = null; }
 
@@ -270,8 +315,20 @@ namespace Picmap.Live
             if (s == null || s.cwt == null) return "";
             int col = Mathf.Clamp((int)((t - s.t0) * s.cols), 0, s.cols - 1);
             int row = Mathf.Clamp((int)((y - pic.y) / pic.height * s.rows), 0, s.rows - 1);
-            int at = (row * s.cols + col) * 3;
-            return "   S:  R " + LiveCwtPicture.Significance(s.cwt[at]).ToString("0") + " · G " + LiveCwtPicture.Significance(s.cwt[at + 1]).ToString("0") + " · B " + LiveCwtPicture.Significance(s.cwt[at + 2]).ToString("0");
+            return SignificanceAt(live, live.detector, pic, t, y);
+        }
+
+        /// <summary>The same for a detector by name: every plane's significance there, in order.</summary>
+        public static string SignificanceAt(PicmapLive live, string ifo, Rect pic, double t, float y)
+        {
+            LiveSecond s = live.store.At(ifo, t);
+            if (s == null || s.cwt == null) return "";
+            int col = Mathf.Clamp((int)((t - s.t0) * s.cols), 0, s.cols - 1);
+            int row = Mathf.Clamp((int)((y - pic.y) / pic.height * s.rows), 0, s.rows - 1);
+            int at = (row * s.cols + col) * s.planes;
+            string text = "   S:";
+            for (int k = 0; k < s.planes; k++) text += (k > 0 ? " ·" : "") + " " + LiveCwtPicture.Significance(s.cwt[at + k]).ToString("0");
+            return text;
         }
     }
 }

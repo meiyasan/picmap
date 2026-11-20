@@ -5,6 +5,34 @@ project): strain, R / G / B in time, wavelet pictures, triggers on a Picmap
 reference map. Works in the editor without Play: everything received stays in
 memory, nothing is written anywhere.
 
+## The monitoring screen (Game view)
+
+**Picmap/Live HUD** (a component, on an object of its own) turns the Game view into a monitoring screen, in the
+editor without Play as in Play and in a build. Nothing of it is saved with the scene.
+
+- **Left, the whole height:** every detector on one time axis, one lane each. Tabs choose what the lanes show:
+  the time series, the wavelet picture (CWT), or the source's reference picture (its Q-transform). Switches
+  beside the tabs show or leave out each detector and each channel.
+- **Right, from the top:** the detection shown (class, confidence, detector, band); the detections, counted by
+  what they are, listed, and by class (a press on a number or a class filters the list and the map); the map.
+- **Top right:** the state in a line, and the bar: the previous detection, pause or run, the next one, and the
+  panels shown or the map alone.
+- **The gaps between the blocks are handles:** drag them to give a block more room.
+- **Time:** the wheel stretches or tightens the span about the pointer and pauses; a press on a detection (its
+  mark, its row, its point on the map) pauses on it and draws the span in round it; Play goes back to the
+  newest data.
+- **Map:** the viewer's own mouse (drag turns, Option or another button slides, the wheel zooms, a click holds
+  a point, Shift + drag selects a rectangle), with Move / Lasso / Box, 2D / 3D, Tags and Fit on its corner.
+- **The cursor is "now":** a detection the stream brings ahead of the cursor is put on the map when the cursor
+  reaches it, with a ring where it lands.
+
+What the screen takes from the stream beyond protocol version 1 (all optional; see `PROTOCOL_CHANGES.md`):
+any number of channels in `bands` and of planes in `cwt`, named by the manifest's `channels`; a trigger's
+`kind`; the `reference` stream read back when the cursor is put in the past.
+
+Its bar, switches and handles are Forge Toolkit's HUD kit, decoupled into `Runtime/Hud` (do not edit the
+copies: change the toolkit's files and decouple again).
+
 ## In the editor
 
 **Picmap > Live > Add to the Viewer** puts the Picmap Live component on the
@@ -324,7 +352,7 @@ weber found.
 process, so the display is built and checked without weber and without installing Redis:
 
 ```
-cd Packages/com.picmap.live/Mock~
+cd Packages/com.meiyasan.picmap.live/Mock~
 python3 mock_server.py                                   # glitches_ssl / umap3, H1 and L1, port 6380
 python3 mock_server.py --ifos H1,L1,V1,K1 --rate 20 --password secret --proprietary --map-every 120
 python3 mock_server.py --plain                           # only what weber has built: no bands, no refits

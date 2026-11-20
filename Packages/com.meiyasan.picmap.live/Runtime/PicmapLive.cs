@@ -42,10 +42,10 @@ namespace Picmap.Live
         [Tooltip("The detector shown in the player, the traces and the wavelet picture: one at a time, each is one R, G, B picture.")]
         public string detector = "H1";
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
-        [Range(1f, 64f)] public float window = 8f;
+        [Range(0.1f, 64f)] public float window = 8f;
         [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
         [Range(0f, 1f)] public float cursorAt = 0.2f;
-        [Tooltip("The wavelet pictures as one (R, G, B added) or one per beta, stacked: every Live panel shows the same.")]
+        [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
         [SerializeField] bool splitBetas;
         [Tooltip("Detectors the encoder was trained on; the others' clusters are marked as from a new detector.")]
         public string trainedOn = "H1,L1";
@@ -212,7 +212,8 @@ namespace Picmap.Live
 
         public PicmapViewer Viewer
         {
-            get { if (viewer == null) viewer = GetComponent<PicmapViewer>(); return viewer; }
+            // its own object's viewer; on an object of its own, the scene's (the one shown)
+            get { if (viewer == null) viewer = GetComponent<PicmapViewer>(); if (viewer == null) viewer = PicmapViewer.Showing; return viewer; }
         }
 
         void OnEnable()
@@ -239,6 +240,8 @@ namespace Picmap.Live
             hostUsed = null;
             if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
             store.Clear();
+            asked.Clear();
+            waiting.Clear();
             pictures.Clear();
         }
 
@@ -286,6 +289,7 @@ namespace Picmap.Live
                 bool came = pictures.Poll();
                 while (onMain.TryDequeue(out Action a)) { a(); came = true; }
                 if (Ease(dt)) came = true;
+                if (Stretch(dt)) came = true;
                 if (Following) Cursor = store.Newest;
                 else if (Step(dt)) came = true;
                 if ((changed || came) && Changed != null) Changed();
@@ -307,6 +311,8 @@ namespace Picmap.Live
                 ReadNames();
                 if (mapVersion > 1) ApplyVersion(mapVersion);         // refitted before this display came: its places and clusters
             }
+            // the names came back empty (read while the source was still starting, or lost): asked again, every few seconds
+            if (link.Now == LiveRedis.State.Open && meta != null && clusterNames.Count == 0 && Time.realtimeSinceStartup - namesAsked > 3f) ReadNames();
             if (renaming.Count > 0) GiveUpRenames();
             if (link.Meta != meta && link.Meta != null) { meta = link.Meta; ReadMeta(); any = true; }
             int budget = 400;                           // entries a frame, so the catch-up on connecting never stalls the editor
@@ -320,12 +326,17 @@ namespace Picmap.Live
             // the cursor: following, a play-head gliding with the clock a little behind the newest data (which comes
             // a second at a time), so the plots shift smoothly; moving at the chosen speed while playing
             if (Ease(dt)) any = true;
+            if (Stretch(dt)) any = true;
             if (Following) { if (Glide(dt)) any = true; }
+            if (ReleaseWaiting()) any = true;
             else if (Step(dt)) any = true;
             if (any)
             {
-                foreach (LiveTrigger gone in store.Trim(keptMinutes * 60.0, keptPictureMinutes * 60.0))
+                // (the pictures round the cursor stay, however old: they are what is looked at)
+                foreach (LiveTrigger gone in store.Trim(keptMinutes * 60.0, keptPictureMinutes * 60.0, Cursor, 2.0 * window + 4.0))
                     if (Viewer != null) Viewer.RemoveLive(gone.id);
+                // paused far back: the pictures let go there are read back
+                if (!Following && !double.IsNaN(Cursor)) AskIfMissing(Cursor - window, Cursor + window);
                 if (Changed != null) Changed();
             }
         }
@@ -339,6 +350,8 @@ namespace Picmap.Live
             archiveRead = null;
             meta = null;
             store.Clear();
+            asked.Clear();
+            waiting.Clear();
             pictures.Clear();
             classes.Clear();
             ifos.Clear();
@@ -361,6 +374,8 @@ namespace Picmap.Live
         {
             archiveRead = archiveFolder;
             store.Clear();
+            asked.Clear();
+            waiting.Clear();
             classes.Clear();
             ifos.Clear();
             if (Viewer != null) Viewer.ClearLive();
@@ -632,7 +647,7 @@ namespace Picmap.Live
         Dictionary<string, object> TriggerHeader(LiveEntry e)
         {
             Dictionary<string, object> h = new Dictionary<string, object>();
-            foreach (string k in new[] { "id", "ifo", "run", "strip_url", "views_url", "cam_url", "overlay_url" }) if (e.Has(k)) h[k] = e.Str(k);
+            foreach (string k in new[] { "id", "ifo", "run", "kind", "strip_url", "views_url", "cam_url", "overlay_url" }) if (e.Has(k)) h[k] = e.Str(k);
             foreach (string k in new[] { "gps", "S", "novelty", "cluster", "others" }) if (e.Has(k)) h[k] = e.Num(k);
             h["t"] = new List<object> { e.Num("t0"), e.Num("t1") };
             h["f"] = new List<object> { e.Num("f_lo"), e.Num("f_hi") };
@@ -665,6 +680,26 @@ namespace Picmap.Live
             return trained;
         }
 
+        readonly List<LiveTrigger> waiting = new List<LiveTrigger>();     // detections ahead of the cursor, not on the map yet
+
+        /// <summary>How many detections are ahead of the cursor, waiting to be put on the map.</summary>
+        public int Waiting { get { return waiting.Count; } }
+
+        // those the cursor has reached go on the map (all of them at once when the screen no longer follows the data)
+        bool ReleaseWaiting()
+        {
+            if (waiting.Count == 0) return false;
+            bool any = false;
+            for (int i = waiting.Count - 1; i >= 0; i--)
+            {
+                LiveTrigger t = waiting[i];
+                if (Following && !double.IsNaN(Cursor) && t.gps > Cursor) continue;
+                waiting.RemoveAt(i);
+                if (store.Trigger(t.id) == t) { AddToMap(t, false); any = true; }
+            }
+            return any;
+        }
+
         void AddToMap(LiveTrigger t, bool isNew)
         {
             PicmapViewer v = Viewer;
@@ -674,6 +709,9 @@ namespace Picmap.Live
             if (isNew) addedSinceFit++;
             if (askRefit && !refitAsked && AddedSinceFit >= RefitAfter) RequestRefit();
             if (v == null) return;
+            // While the screen follows the data, the cursor is "now": a detection still ahead of it (the stream
+            // brings it a few seconds before it gets there) waits, and is put on the map when the cursor reaches it.
+            if (isNew && Following && !double.IsNaN(Cursor) && t.gps > Cursor) { if (!waiting.Contains(t)) waiting.Add(t); return; }
             v.AddLive(t.id, referenceMap, t.xyz,
                 new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
                 new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
@@ -725,8 +763,11 @@ namespace Picmap.Live
         static double NowSeconds() { return DateTime.UtcNow.Ticks / 1e7; }
 
         // the producer's naming read again (on connecting, after a `names` event): every cluster it names shown so
+        float namesAsked = -10f;
+
         void ReadNames()
         {
+            namesAsked = Time.realtimeSinceStartup;
             link.HGetAll("cluster_names", h =>
             {
                 Dictionary<int, string> got = new Dictionary<int, string>();
@@ -974,6 +1015,7 @@ namespace Picmap.Live
         public void GlideTo(double t)
         {
             if (double.IsNaN(store.Newest)) return;
+            aimAbout = double.NaN;
             Following = false;
             Playing = false;
             playhead = double.NaN;
@@ -989,6 +1031,7 @@ namespace Picmap.Live
         public void Hold(double secondsPerSecond)
         {
             if (double.IsNaN(store.Newest)) return;
+            aimAbout = double.NaN;
             Following = false;
             Playing = false;
             playhead = double.NaN;
@@ -1005,6 +1048,56 @@ namespace Picmap.Live
             bool ran = shuttleFrom >= 0f && Time.realtimeSinceStartup - shuttleFrom >= ShuttleDelay;
             shuttleFrom = -1f;
             return ran;
+        }
+
+        /// <summary>Paused, and the span of time shown made `factor` times as long (below 1: closer), the time
+        /// `about` staying where it is on the screen (`at`: its place in the span, 0 the left edge, 1 the right).</summary>
+        public void ZoomSpan(double about, float at, float factor)
+        {
+            if (double.IsNaN(store.Newest)) return;
+            Following = false;
+            Playing = false;
+            playhead = double.NaN;
+            glideTo = double.NaN;
+            shuttleFrom = -1f;
+            // the span is drawn in (or out) over a moment, not at once: what is shown stretches or tightens about
+            // the time under the pointer
+            windowAim = Mathf.Clamp((windowAim > 0f ? windowAim : window) * factor, 0.1f, 64f);
+            aimAbout = about; aimAt = at;
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>The span of time shown brought to `seconds` over a moment (what is shown stretches or tightens;
+        /// the cursor stays where it is).</summary>
+        public void WindowTo(float seconds)
+        {
+            windowAim = Mathf.Clamp(seconds, 0.1f, 64f);
+            aimAbout = double.NaN;
+        }
+
+        /// <summary>True while the span of time shown is on its way to another length.</summary>
+        public bool WindowMoving { get { return windowAim > 0f; } }
+
+        float windowAim = -1f;                // the span's length it is on its way to (below 0: none)
+        double aimAbout = double.NaN;         // the time kept in place meanwhile (none: the cursor stays)
+        float aimAt;
+
+        // the span one step on its way: true when it moved
+        bool Stretch(float dt)
+        {
+            if (windowAim <= 0f) return false;
+            window += (windowAim - window) * (1f - Mathf.Exp(-dt * 12f));          // about a quarter second, at any frame rate
+            bool there = Mathf.Abs(windowAim - window) < 0.002f * windowAim;
+            if (there) window = windowAim;
+            if (!double.IsNaN(aimAbout) && !Following && !double.IsNaN(store.Newest))
+            {
+                // Span puts the end at the cursor + (1 - placed) of the window: the cursor that keeps `aimAbout` at `aimAt`
+                double end = Math.Min(store.Newest, aimAbout + (1.0 - aimAt) * window);
+                Cursor = Math.Max(store.Oldest, end - (1.0 - placed) * window);
+                if (there) AskIfMissing(end - window, end);
+            }
+            if (there) { windowAim = -1f; aimAbout = double.NaN; }
+            return true;
         }
 
         /// <summary>The cursor put at t: browsing from there (past the newest data: following again).</summary>
@@ -1092,20 +1185,41 @@ namespace Picmap.Live
 
         // past what is kept here: read back from the streams. Their ids are wall-clock ms, so a GPS time
         // is found from the newest entry's (exact when the producer runs in real time; +-3 s otherwise)
-        double askedFrom = double.NaN, askedTo = double.NaN;
+
+        // every detector's, each with its own record of what was asked: the detector shown can change, and the
+        // series show them all
+        readonly Dictionary<string, double[]> asked = new Dictionary<string, double[]>();
 
         void AskIfMissing(double a, double b)
         {
-            if (store.At(detector, a) != null && store.At(detector, b - 0.5) != null) return;
-            if (a >= askedFrom && b <= askedTo) return;
-            askedFrom = Math.Floor(a); askedTo = Math.Ceiling(b);
-            double lo = askedFrom - 1, hi = askedTo;
-            string ifo = detector;
+            var who = new List<string>(ifos);
+            if (!who.Contains(detector)) who.Add(detector);
+            foreach (string each in who) AskIfMissing(each, a, b);
+        }
+
+        void AskIfMissing(string ifo, double a, double b)
+        {
+            if (string.IsNullOrEmpty(ifo)) return;
+            // there when both ends have their second and its picture
+            LiveSecond first = store.At(ifo, a), last = store.At(ifo, b - 0.5);
+            bool pictured = Manifest.StreamOf("reference", ifo) == null || (first != null && last != null && first.reference != null && last.reference != null);
+            if (first != null && last != null && first.cwt != null && last.cwt != null && pictured) return;
+            double[] range;
+            double clock = Time.realtimeSinceStartup;
+            // asked already: not again for three seconds (the answer is on its way, or there is none)
+            if (asked.TryGetValue(ifo, out range) && a >= range[0] && b <= range[1] && clock - range[2] < 3.0) return;
+            double from0 = Math.Floor(a), to0 = Math.Ceiling(b);
+            asked[ifo] = new[] { from0, to0, clock };
+            double lo = from0 - 1, hi = to0;
             long newestMs = store.NewestMs(ifo);
             double newest = store.Newest;
-            foreach (string kind in new[] { "strain", "bands", "cwt" })
+            // its series and wavelet tiles, and its reference pictures (a Q-transform) when the source declares some
+            var wanted = new List<string> { "strain:" + ifo, "bands:" + ifo, "cwt:" + ifo };
+            string reference = Manifest.StreamOf("reference", ifo);
+            if (reference != null && !wanted.Contains(reference)) wanted.Add(reference);
+            foreach (string each in wanted)
             {
-                string stream = kind + ":" + ifo;
+                string stream = each;
                 // the producer's index (score: GPS of the entry's second, member: its stream id) gives each entry
                 // exactly; without one, the range is estimated from the newest entry's wall-clock id (+-3 s)
                 link.ZRangeByScore("index:" + stream, lo, hi, ids =>
@@ -1116,7 +1230,7 @@ namespace Picmap.Live
                         return;
                     }
                     if (newestMs <= 0 || double.IsNaN(newest)) return;
-                    long from = newestMs - (long)((newest - askedFrom) * 1000) - 3000, to = newestMs - (long)((newest - askedTo) * 1000) + 3000;
+                    long from = newestMs - (long)((newest - from0) * 1000) - 3000, to = newestMs - (long)((newest - to0) * 1000) + 3000;
                     link.XRange(stream, from.ToString(), to.ToString(), 200, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); });
                 });
             }

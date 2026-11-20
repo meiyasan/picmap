@@ -143,3 +143,23 @@ stream do all of this already.
 
 Weber needs both services running for the display: `glitch_live.py run ...` per detector and
 `glitch_live.py requests --keys ...` (views and renames).
+
+## Additions of 2026-11-20 (the monitoring screen)
+
+All optional: a producer that sends none of them is shown as before.
+
+- **N channels.** `cwt:<IFO>`: the payload may hold any number of planes a pixel; the display takes
+  planes = bytes / (rows x cols). `bands:<IFO>`: any number of channels; channels = floats / (2 x n). Three
+  stays what it was. Names come from the manifest's `channels` of each stream; without them (or with a count
+  that does not match) the display writes "channel 1", "channel 2"...
+- **`kind` on a trigger.** Text: what the thing is when it is not the source's usual one ("gravitational
+  wave"). Empty or absent: the usual one. The display counts detections per kind and knows none by name.
+- **The `reference` stream is read back.** With the cursor in the past the display asks `index:<stream>` and
+  `XRANGE` for each group's reference stream, as it does for strain, bands and cwt, for every detector.
+- **No refit asked by the monitoring scene.** Its map is fitted once on the reference collection (`askRefit`
+  off); a producer that refits by itself is still followed (`map` event).
+- **A collection without clusters.** When the reference collection has no `cluster` value, its classes stand
+  for them: `cluster` is the class's index and `cluster_names` names each.
+
+The mock does all of this (`--channels`, `--wave-every`, `--dataset`, `--field`); Picmap's built-in test
+stream does not yet.

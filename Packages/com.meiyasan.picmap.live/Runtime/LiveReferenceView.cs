@@ -19,6 +19,12 @@ namespace Picmap.Live
         static readonly Color Dim = new Color(0.58f, 0.62f, 0.68f);
         const int Kept = 40;
 
+        [Tooltip("Every detector of the source, one under the other on the same time axis; off: the detector shown alone.")]
+        public bool everyDetector;
+
+        /// <summary>Detectors left out (shared with the screen's own switches); none: all shown.</summary>
+        [NonSerialized] public List<string> hide;
+        [NonSerialized] Rect all;
         [NonSerialized] Dictionary<string, Texture2D> pictures;
         [NonSerialized] Queue<string> order;
 
@@ -51,8 +57,29 @@ namespace Picmap.Live
 
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
+            all = area;
+            var groups = new List<string>();
+            if (everyDetector) foreach (string g in live.Detectors) if (hide == null || !hide.Contains(g)) groups.Add(g);
+            if (groups.Count == 0) groups.Add(live.detector);
+            float h = area.height / groups.Count;
+            for (int k = 0; k < groups.Count; k++) BuildOne(live, d, new Rect(area.x, area.y + k * h, area.width, h), groups[k]);
+        }
+
+        // the wheel: paused, the span of time drawn in (or out) about the time under the pointer
+        public override bool Scroll(PicmapLive live, Vector2 p, float rows)
+        {
+            Rect plot = new Rect(all.x + LiveTracesView.Left, all.y, all.width - LiveTracesView.Left - 8f, all.height);
+            if (!plot.Contains(p)) return false;
+            live.Span(out double start, out double end);
+            if (double.IsNaN(end)) return false;
+            float at = Mathf.Clamp01((p.x - plot.x) / plot.width);
+            live.ZoomSpan(start + at * (end - start), at, Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f));
+            return true;
+        }
+
+        void BuildOne(PicmapLive live, PicmapDraw d, Rect area, string group)
+        {
             d.Rect(area, Ground);
-            string group = live.detector;
             string stream = live.Manifest.StreamOf("reference", group);
             Rect plot = new Rect(area.x + LiveTracesView.Left, area.y + 24f, area.width - LiveTracesView.Left - 8f, area.height - 24f - LiveTracesView.Under);
             string label = stream != null ? live.Manifest.Label(stream, "reference") : "reference";

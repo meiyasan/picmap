@@ -1,0 +1,86 @@
+/* Picmap's monitoring HUD, in the look of Sim Weaver's panels. Units are the interface's (screen pixels over its size). */
+
+:root {
+    --ink: #f0efec;
+    --muted: #b6b4ad;
+    --panel: rgba(16, 18, 24, 0.92);
+    --edge: rgba(255, 255, 255, 0.10);
+    --button: rgba(48, 54, 66, 0.95);
+    --button-over: rgba(64, 72, 86, 0.95);
+    --on: #5b6c88;
+    --tick: #6fa3ff;
+}
+
+.hud { position: absolute; left: 0; top: 0; right: 0; bottom: 0; color: var(--ink); font-size: 12px; }
+.hud Label { color: var(--ink); }
+
+.panel { position: absolute; background-color: var(--panel); border-radius: 14px; border-width: 1px; border-color: var(--edge); padding: 12px; }
+.frame { position: absolute; border-radius: 14px; border-width: 1px; border-color: var(--edge); }
+.pill { position: absolute; flex-direction: row; align-items: center; height: 48px; padding: 0 16px 0 16px; background-color: var(--panel); border-radius: 12px; border-width: 1px; border-color: var(--edge); overflow: hidden; }
+.status-name { -unity-font-style: bold; font-size: 13px; margin-right: 16px; flex-shrink: 0; }
+.status-link { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.hud-bar { position: absolute; }
+
+.tabs { flex-direction: row; height: 26px; margin-bottom: 8px; flex-shrink: 0; }
+.btn { height: 26px; padding: 0 12px 0 12px; margin: 0 4px 0 0; border-radius: 7px; border-width: 0; background-color: var(--button); color: var(--ink); font-size: 12px; }
+.btn:hover { background-color: var(--button-over); }
+.btn.on { background-color: var(--on); }
+.page { flex-grow: 1; flex-shrink: 1; }
+
+.section { font-size: 11px; letter-spacing: 1px; color: var(--muted); -unity-font-style: bold; margin: 0; }
+.hud-section-header { height: 28px; }
+.hud-section-body { padding: 6px 0 8px 0; }
+
+.hud-row { flex-direction: row; align-items: center; height: 26px; }
+.hud-name { width: 150px; color: var(--muted); }
+.hud-slider { flex-grow: 1; margin: 0 6px 0 4px; }
+.hud-value { width: 44px; -unity-text-align: middle-right; }
+.hud-toggle, .tick { height: 24px; margin: 0; }
+.hud-toggle > .unity-label { width: 150px; min-width: 150px; color: var(--muted); }
+.tick > .unity-label { min-width: 0; width: auto; color: var(--muted); margin-right: 8px; }
+.ticks { flex-direction: row; flex-wrap: wrap; }
+.ticks .tick { margin-right: 14px; }
+
+/* tick boxes: square, a blue fill when on */
+.unity-toggle__checkmark { width: 14px; height: 14px; border-radius: 3px; border-width: 1px; border-color: rgba(255, 255, 255, 0.25); background-color: var(--button); -unity-background-image-tint-color: rgba(0, 0, 0, 0); }
+.unity-toggle--checked .unity-toggle__checkmark, .unity-toggle:checked .unity-toggle__checkmark { background-color: var(--tick); border-color: var(--tick); -unity-background-image-tint-color: #ffffff; }
+
+/* sliders: a thin track and a round knob */
+.hud-slider .unity-base-slider__tracker { height: 3px; margin-top: -1px; border-radius: 2px; border-width: 0; background-color: rgba(255, 255, 255, 0.18); }
+.hud-slider .unity-base-slider__dragger { width: 12px; height: 12px; margin-top: -6px; border-radius: 6px; border-width: 0; background-color: #e8e8e6; }
+.hud-slider .unity-base-slider__dragger-border { display: none; }
+
+/* scrollbars: thin and rounded, no arrows */
+.unity-scroller--vertical { width: 8px; min-width: 8px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.unity-scroller--vertical .unity-scroller__low-button, .unity-scroller--vertical .unity-scroller__high-button { display: none; }
+.unity-scroller--vertical .unity-base-slider__tracker { border-width: 0; background-color: rgba(255, 255, 255, 0.04); border-radius: 4px; }
+.unity-scroller--vertical .unity-base-slider__dragger { border-width: 0; border-radius: 4px; background-color: rgba(255, 255, 255, 0.22); width: 6px; left: 1px; }
+.unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
+.unity-scroller--vertical .unity-base-slider__drag-container { margin: 0; }
+
+/* the three parts' frames, the word shown while one has nothing, and the classification card */
+.frame-note { position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; color: var(--muted); font-size: 13px; }
+.card { position: absolute; padding: 12px 14px 12px 14px; border-radius: 14px; border-width: 1px; border-color: var(--edge); background-color: var(--panel); }
+.pane-tabs { position: absolute; flex-direction: row; }
+.card-head { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.card-swatch { width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; }
+.card-class { font-size: 16px; -unity-font-style: bold; white-space: normal; flex-shrink: 1; }
+.card-row { flex-direction: row; min-height: 22px; align-items: center; }
+.card-name { width: 78px; color: var(--muted); }
+.card-value { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+.card-note { color: #ffb38a; white-space: normal; margin-top: 8px; }
+
+/* the detectors' and the channels' switches */
+.btn.channel { padding: 0 8px 0 8px; border-radius: 7px 7px 2px 2px; opacity: 0.55; }
+.btn.channel.on { opacity: 1; }
+.btn.bad { color: #ff9b73; }
+
+/* the handles between the blocks */
+.grip { position: absolute; border-radius: 2px; background-color: rgba(255, 255, 255, 0.28); }
+.grip.on { background-color: #f2c14e; }
+
+/* the top line: tabs and switches as high as the bar's own buttons */
+
+/* the settings drawer: over everything, nothing showing through */
+.drawer { background-color: rgb(16, 18, 24); }
+.drawer-title { font-size: 15px; -unity-font-style: bold; margin-bottom: 8px; flex-shrink: 0; }

@@ -1,0 +1,874 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using UIE = UnityEngine.UIElements;
+
+namespace Picmap.Live
+{
+    /// <summary>
+    /// The monitoring screen of the Game view, in the editor without Play as well as in Play and in a build, with
+    /// the least on it. On the left, down the whole height, every detector on one time axis: its time series, its
+    /// wavelet picture or the source's reference picture (tabs), with switches for the detectors and the channels.
+    /// On the right, from the top: the detection shown (its class, how sure, where), the detections (counted by
+    /// what they are, listed, by class; a press filters), and the map, where each detection lands when the cursor
+    /// reaches it. A line of status and the bar of Forge Toolkit's HUD kit at the top right: back to the previous
+    /// detection, pause or run, on to the next, and the panels shown or the map alone. The gaps between the
+    /// blocks are handles.
+    /// The time panels, the list and the map are the ordinary panels (Live Traces, Live Reference, Live Summary,
+    /// Map) on a Canvas of their own; the rest is a UI Toolkit panel over it. Without Play nothing hands either
+    /// the mouse, so the Game view's own events are passed to them. Nothing of it is saved with the scene. While
+    /// it is on, the viewer's own interface stays out of the Game view.
+    /// </summary>
+    [ExecuteAlways]
+    [AddComponentMenu("Picmap/Live HUD")]
+    public class PicmapLiveHud : MonoBehaviour
+    {
+        [Header("Layout")]
+        [Tooltip("The share of the screen's width the right side takes (the detection, the detections, the map); the time series or the glitch picture the rest.")]
+        [Range(0.15f, 0.7f)] public float rightShare = 0.5f;
+        [Tooltip("The share of the right side's height the map takes, at the bottom.")]
+        [Range(0.15f, 1f)] public float mapShare = 0.6f;
+        [Tooltip("The map alone, over everything under the top line.")]
+        public bool mapOnly;
+        [Tooltip("The left side shows every detector's running time series (0), the source's Q-transform of the detector shown (1), or every detector's wavelet picture in place of its series (2).")]
+        [Range(0, 2)] public int pane;
+        [Tooltip("How large the interface is drawn; 0: by the screen's height (1 at 1080 lines, 2 at 2160).")]
+        [Range(0f, 4f)] public float scale = 0f;
+
+        // the interface's units are screen pixels divided by this
+        // (by the screen's height, a third larger than one unit a 1080th: read from across a room)
+        float Scale { get { return scale > 0.01f ? scale : Mathf.Clamp(Mathf.Round(Screen.height / 1080f * 1.3f * 4f) / 4f, 1f, 4f); } }
+
+        const float Margin = 14f, Gap = 8f, Pad = 12f, BarH = 48f;      // the bar's own height: the top line's
+        static readonly Color Ground = new Color(0.063f, 0.071f, 0.094f, 1f);
+
+        GameObject canvasObject;
+        RectTransform mapPanel, seriesPanel, picturePanel;
+        RawImage mapImage;
+        double settleUntil, settleNext;
+        PicmapLiveTracesPanel tracesPanel;
+        PicmapLiveReferencePanel referencePanel;     // the source's reference picture: its Q-transform
+        string facedFor = "";
+        bool closed = true;
+        string fittedFor = "";
+        float faceUntil, faceNext;
+        PicmapViewer stilled;              // the viewer whose Attract Mode this switched off, to switch it back on
+        readonly List<MonoBehaviour> quieted = new List<MonoBehaviour>();
+        // the map under the pointer: a drag begun on it
+
+        // the UI Toolkit panel
+        GameObject docObject;
+        UIE.UIDocument doc;
+        UIE.PanelSettings panelSettings;
+        UIE.VisualElement screen, mainFrame, listFrame, mapFrame, card, cardRows, status;
+        // Forge Toolkit's HUD kit (decoupled): rows of switches, and the handles between the blocks
+        HudSwitches paneTabs, ifoTabs, mapTools;
+        HudHandle handleUpright, handleLevel;
+        readonly Dictionary<string, UIE.Button> ifoButtons = new Dictionary<string, UIE.Button>();
+        string ifoTabsFor = "";
+        readonly List<string> hiddenIfos = new List<string>();
+        readonly List<int> hiddenChannels = new List<int>();        // channels left out, by their place
+        RectTransform listPanel;
+        PicmapLiveSummaryPanel listPart;
+        PicmapMapPanel mapPart;
+        UIE.Label cardClass, cardNote, mainNote;
+        UIE.VisualElement cardSwatch;
+        string cardFor = "-";
+        bool cardShown;                    // a detection is in view: its card is there (none: no block at all)
+        UIE.Label statusName, statusLink;
+        HudBar bar;
+        bool held;                         // a press passed to the panel, until it is let go
+        float nextStatus;
+
+        /// <summary>How many of the Game view's mouse events were passed to the panel (for tests).</summary>
+        public int Passed { get; private set; }
+
+        void OnEnable()
+        {
+            PicmapViewer.TakeGameView(this);
+            PicmapViewer.Changed += Again;
+            PicmapLive.Changed += LiveChanged;
+            Build();
+            Again();
+#if UNITY_EDITOR
+            // without Play nothing draws the Game view again by itself: for a few seconds after this is made (a
+            // recompile, a scene opened) it is asked for, until the map has been drawn into its panel
+            settleUntil = UnityEditor.EditorApplication.timeSinceStartup + 6.0;
+            UnityEditor.EditorApplication.update += Settle;
+#endif
+        }
+
+#if UNITY_EDITOR
+        void Settle()
+        {
+            if (this == null) { UnityEditor.EditorApplication.update -= Settle; return; }
+            if (Application.isPlaying) return;
+            double now = UnityEditor.EditorApplication.timeSinceStartup;
+            bool waiting = mapImage != null && mapImage.texture == null;
+            if ((now > settleUntil && !waiting) || now < settleNext) return;
+            settleNext = now + 0.25;
+            lastAgain = 0;
+            Again();
+        }
+#endif
+
+        void OnDisable()
+        {
+            PicmapViewer.GiveGameView(this);
+            PicmapViewer.Changed -= Again;
+            PicmapLive.Changed -= LiveChanged;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= Settle;
+#endif
+            if (stilled != null) stilled.attractMode = true;
+            stilled = null;
+            foreach (MonoBehaviour m in quieted) if (m != null) m.enabled = true;
+            quieted.Clear();
+            Kill(docObject);
+            Kill(panelSettings);
+            Kill(canvasObject);
+            canvasObject = docObject = null;
+            panelSettings = null;
+            doc = null; screen = null; bar = null;
+            held = false;
+        }
+
+        static void Kill(UnityEngine.Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
+        void Build()
+        {
+            // made in Play: an ordinary object, gone with Play; made in the editor: hidden and never saved
+            HideFlags flags = Application.isPlaying ? HideFlags.DontSave : HideFlags.HideAndDontSave;
+            canvasObject = new GameObject("Picmap HUD panels") { hideFlags = flags };
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = -10;                       // under the UI Toolkit panel
+            canvasObject.AddComponent<GraphicRaycaster>();
+            // the Game view needs a camera of its own while the viewer's draws into the Map panel: it clears the screen
+            Camera clear = canvasObject.AddComponent<Camera>();
+            clear.clearFlags = CameraClearFlags.SolidColor;
+            clear.backgroundColor = new Color(0.03f, 0.035f, 0.045f, 1f);
+            clear.cullingMask = 0;
+            clear.depth = -100f;
+            mapPanel = Panel("Map", out mapPart);
+            mapPart.controls = false;                        // the mapping is chosen in the panel's Settings
+            mapImage = mapPart.GetComponent<RawImage>();
+            mapImage.raycastTarget = false;      // the map is pressed through this screen (OnGUI), in the editor too
+            seriesPanel = Panel("Time series", out tracesPanel);
+            picturePanel = Panel("Q-transform", out referencePanel);
+            referencePanel.view.everyDetector = true;
+            tracesPanel.view.showCwt = false;                // the picture has its own panel here
+            tracesPanel.view.everyDetector = true;           // one lane per detector, what they found in common across them
+            listPanel = Panel("Detections", out listPart);
+            tracesPanel.background = referencePanel.background = listPart.background = Ground;
+            tracesPanel.view.hide = referencePanel.view.hide = listPart.view.hide = hiddenIfos;
+            listPart.view.compact = true;                    // the essentials alone
+            listPart.view.FilterChanged = FilterMap;         // the classes chosen there are the ones the map shows
+            tracesPanel.view.hideChannels = hiddenChannels;
+            tracesPanel.view.noSwitch = true;                // superimposed always: the channels' switches choose what is in it
+            BuildPanel(flags);
+            if (!Application.isPlaying) return;
+            Quiet();
+            // presses reach the time panels through an EventSystem (in Play and in a build)
+            if (FindFirstObjectByType<EventSystem>() == null)
+            {
+                GameObject es = new GameObject("EventSystem", typeof(EventSystem));
+                es.transform.SetParent(canvasObject.transform, false);
+                Type module = Type.GetType("UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem") ?? typeof(StandaloneInputModule);
+                es.AddComponent(module);
+            }
+        }
+
+        // Other packages' own play-mode displays (a detector viewer's, when its package is in the project but the
+        // scene shows none of it) are switched off while this screen is on: found by name, nothing is referenced.
+        void Quiet()
+        {
+            foreach (MonoBehaviour m in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (m == null || m == this) continue;
+                string n = m.GetType().FullName ?? "";
+                if (n == "RootView.Player.PlayPanel" || n == "RootView.Player.PlayDirector") { m.enabled = false; quieted.Add(m); }
+            }
+        }
+
+        RectTransform Panel<T>(string name, out T part) where T : Component
+        {
+            GameObject g = new GameObject(name, typeof(RectTransform), typeof(RawImage));
+            g.hideFlags = canvasObject.hideFlags;
+            g.transform.SetParent(canvasObject.transform, false);
+            RectTransform rt = (RectTransform)g.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            part = g.AddComponent<T>();
+            return rt;
+        }
+
+        // a panel put at r (the interface's units, y down), or hidden
+        static void Place(RectTransform rt, Rect r, bool shown)
+        {
+            if (rt == null) return;
+            shown &= r.width > 16f && r.height > 16f;
+            if (rt.gameObject.activeSelf != shown) rt.gameObject.SetActive(shown);
+            if (!shown) return;
+            rt.anchoredPosition = new Vector2(r.x, -r.y);
+            rt.sizeDelta = new Vector2(r.width, r.height);
+        }
+
+        // -- the UI Toolkit panel: the bar, the status, the right panel, and the frames of the time panels ----------
+        void BuildPanel(HideFlags flags)
+        {
+            panelSettings = ScriptableObject.CreateInstance<UIE.PanelSettings>();
+            panelSettings.hideFlags = HideFlags.HideAndDontSave;
+            panelSettings.name = "Picmap HUD";
+            panelSettings.themeStyleSheet = Resources.Load<UIE.ThemeStyleSheet>("PicmapLiveHudTheme");
+            panelSettings.scaleMode = UIE.PanelScaleMode.ConstantPixelSize;
+            panelSettings.scale = Scale;
+            panelSettings.sortingOrder = 10;                 // over the map's Canvas
+            panelSettings.clearColor = false;
+            docObject = new GameObject("Picmap HUD") { hideFlags = flags };
+            docObject.SetActive(false);
+            doc = docObject.AddComponent<UIE.UIDocument>();
+            doc.panelSettings = panelSettings;
+            docObject.SetActive(true);
+
+            var root = doc.rootVisualElement;
+            root.Clear();
+            var sheet = Resources.Load<UIE.StyleSheet>("PicmapLiveHud");
+            if (sheet != null) root.styleSheets.Add(sheet);
+            screen = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            screen.AddToClassList("hud");
+            root.Add(screen);
+
+            // the three parts' frames: lines alone, the panels under them stay pressable; a word in each while it
+            // has nothing to show
+            mainFrame = Frame(); listFrame = Frame(); mapFrame = Frame();
+            mainNote = Note(mainFrame);
+
+            // what the left side shows: the running time series, or the glitch picture
+            paneTabs = new HudSwitches();
+            paneTabs.AddToClassList("pane-tabs");
+            paneTabs.Add("Time series", () => pane == 0, () => { pane = 0; Again(); });
+            paneTabs.Add("CWT", () => pane == 2, () => { pane = 2; Again(); });
+            paneTabs.Add("Q-transform", () => pane == 1, () => { pane = 1; Again(); });
+            screen.Add(paneTabs);
+            // one switch per detector, then one per channel: shown or not, in every tab
+            ifoTabs = new HudSwitches();
+            ifoTabs.AddToClassList("pane-tabs");
+            screen.Add(ifoTabs);
+            // on the map's corner: flat or in space, its tags shown or not, and the map alone
+            mapTools = new HudSwitches();
+            mapTools.AddToClassList("pane-tabs");
+            mapTools.Add("2D", () => PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 2,
+                () => { var v = PicmapViewer.Showing; if (v != null) { v.ShowDimensions(2); facedFor = ""; } MapChanged(); }, "The map flat");
+            mapTools.Add("3D", () => PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 3,
+                () => { var v = PicmapViewer.Showing; if (v != null) v.ShowDimensions(3); MapChanged(); }, "The map in space: drag to turn it");
+            mapTools.Add("Tags", () => mapPart != null && mapPart.names,
+                () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "The groups' names on the map, shown or not", null, 10f);
+            mapTools.Add("Fit", () => false, FitMap, "The map's points brought to fill the room");
+            // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
+            mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "A drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f);
+            mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "A drag draws round the points to select");
+            mapTools.Add("Box", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 2, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 2; MapChanged(); }, "A drag draws a rectangle round the points to select");
+            screen.Add(mapTools);
+            // the handles in the gaps between the blocks: dragged, one block gets more room and the other less
+            handleUpright = new HudHandle(true, at =>
+            {
+                float W = Screen.width / Scale;
+                rightShare = Mathf.Clamp((W - Margin - at.x - Gap * 0.5f) / (W - 2f * Margin - Gap), 0.15f, 0.7f);
+                Redrawn();
+            });
+            handleLevel = new HudHandle(false, at =>
+            {
+                float H = Screen.height / Scale, top = Margin + BarH + Gap;
+                mapShare = Mathf.Clamp((H - Margin - at.y - Gap * 0.5f) / (H - top - Margin), 0.15f, 1f);
+                Redrawn();
+            });
+            screen.Add(handleUpright); screen.Add(handleLevel);
+            ifoTabsFor = "";
+
+            // the classification of the detection shown, at the right of the CWT
+            card = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            card.AddToClassList("card");
+            var head = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            head.AddToClassList("card-head");
+            cardSwatch = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            cardSwatch.AddToClassList("card-swatch");
+            cardClass = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
+            cardClass.AddToClassList("card-class");
+            head.Add(cardSwatch); head.Add(cardClass);
+            card.Add(head);
+            cardRows = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            card.Add(cardRows);
+            cardNote = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
+            cardNote.AddToClassList("card-note");
+            card.Add(cardNote);
+            screen.Add(card);
+            cardFor = "-";
+
+            status = new UIE.VisualElement();
+            status.AddToClassList("pill");
+            statusName = new UIE.Label(); statusName.AddToClassList("status-name");
+            statusLink = new UIE.Label(); statusLink.AddToClassList("status-link");
+            status.Add(statusName); status.Add(statusLink);
+            screen.Add(status);
+
+            bar = new HudBar(
+                () => { if (PicmapLive.Current != null) PicmapLive.Current.StepTrigger(-1); Again(); },
+                () => PicmapLive.Current != null && PicmapLive.Current.Following,
+                () => { PicmapLive l = PicmapLive.Current; if (l != null) { if (l.Following) l.TogglePause(); else l.Follow(); } Again(); },
+                () => { if (PicmapLive.Current != null) PicmapLive.Current.StepTrigger(1); Again(); },
+                () => !mapOnly,
+                () => { mapOnly = !mapOnly; MapChanged(); },
+                () => PicmapLive.Current != null);
+            screen.Add(bar);
+
+        }
+
+        UIE.VisualElement Frame()
+        {
+            var f = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            f.AddToClassList("frame");
+            screen.Add(f);
+            return f;
+        }
+
+        // One switch per detector, beside the tabs: pressed, its lane is shown or left out, in every tab (the last
+        // one shown stays).
+        void IfoSwitches()
+        {
+            PicmapLive live = PicmapLive.Current;
+            string first = live != null && live.Detectors.Count > 0 ? live.Detectors[0] : null;
+            int planes = first != null ? live.store.Planes(first) : 0;
+            string key = live != null ? string.Join(",", live.Detectors) + "/" + planes : "";
+            if (live != null) for (int k = 0; k < planes; k++) key += "/" + LiveCwtPicture.PlaneNameOf(live, first, k);
+            if (key != ifoTabsFor)
+            {
+                ifoTabsFor = key;
+                ifoTabs.Empty();
+                ifoButtons.Clear();
+                hiddenChannels.RemoveAll(k => k >= planes);
+                if (live != null)
+                {
+                    foreach (string each in live.Detectors)
+                    {
+                        string ifo = each;
+                        ifoButtons[ifo] = ifoTabs.Add(ifo, () => !hiddenIfos.Contains(ifo), () =>
+                        {
+                            PicmapLive l = PicmapLive.Current;
+                            if (hiddenIfos.Contains(ifo)) hiddenIfos.Remove(ifo);
+                            else if (l != null && hiddenIfos.Count < l.Detectors.Count - 1) hiddenIfos.Add(ifo);
+                            Redrawn();
+                        }, "Show or leave out " + ifo);
+                    }
+                    // the channels, after a gap: each with a line of its own colour, shown or left out of the series and the pictures
+                    for (int k = 0; k < planes; k++)
+                    {
+                        int at = k, count = planes;
+                        string name = LiveCwtPicture.PlaneNameOf(live, first, k);
+                        ifoTabs.Add(name, () => !hiddenChannels.Contains(at), () =>
+                        {
+                            if (hiddenChannels.Contains(at)) hiddenChannels.Remove(at);
+                            else if (hiddenChannels.Count < count - 1) hiddenChannels.Add(at);
+                            Redrawn();
+                        }, "Show or leave out " + name, LiveCwtPicture.Hue(k, planes), k == 0 ? 12f : 0f);
+                    }
+                }
+            }
+            ifoTabs.Refresh();
+            // a detector that is not observing says so
+            if (live != null)
+                foreach (var kv in ifoButtons)
+                    if (live.StateKnown(kv.Key) && !live.Observing(kv.Key)) kv.Value.style.color = new Color(1f, 0.61f, 0.45f);
+        }
+
+        // the map's points brought to fill its room (room left for their names)
+        void FitMap()
+        {
+            PicmapViewer v = PicmapViewer.Showing;
+            Rect room = MapRoom;
+            if (v != null && room.height > 1f) v.FitItems(room.width / room.height);
+            MapChanged();
+        }
+
+        void MapChanged() { if (mapPart != null) mapPart.Redraw(); lastAgain = 0; Again(); }
+
+        void Redrawn()
+        {
+            if (tracesPanel != null) tracesPanel.Redraw();
+            if (referencePanel != null) referencePanel.Redraw();
+            if (listPart != null) listPart.Redraw();
+            lastAgain = 0; Again();
+        }
+
+        // The classes chosen in the detections' block are the ones the map shows: the others are filtered out of
+        // it (none chosen: all shown).
+        void FilterMap()
+        {
+            PicmapViewer v = PicmapViewer.Showing;
+            PicmapLive live = PicmapLive.Current;
+            if (v == null || v.Dataset == null || live == null || listPart == null) return;
+            ICollection<string> only = listPart.view.OnlyClasses;
+            string field = live.classField;
+            v.RemoveFilter(field);
+            if (only != null && only.Count > 0 && v.Dataset.fields != null)
+                foreach (PicField f in v.Dataset.fields)
+                {
+                    if (f == null || f.name != field || f.categories == null) continue;
+                    foreach (string c in f.categories) if (!only.Contains(c)) v.FilterClass(field, c, false);
+                }
+            lastAgain = 0; Again();
+        }
+
+        static UIE.Label Note(UIE.VisualElement into)
+        {
+            var l = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
+            l.AddToClassList("frame-note");
+            into.Add(l);
+            return l;
+        }
+
+        // -- where everything is: the time series over the top, under it the CWT with its classification at the left
+        // and the map at the right; the bar at the top right -----------------------------------------------
+        Rect mainRect, tabsRect, cardRect, listRect, mapRect, barRect, statusRect;
+        bool mainIn = true, listIn = true, cardIn = true;      // the blocks there is room for (a block squeezed out is not drawn)
+
+        float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
+
+        const float CardH = 132f;
+
+        // The left: the tabs, then the time series (or the glitch picture) down the whole height. The right, from
+        // the top: the status and the bar in the corner, the detection shown, the detections, the map.
+        void Arrange(float W, float H)
+        {
+            float rightW = Mathf.Round((W - 2f * Margin - Gap) * rightShare);
+            float rx = W - Margin - rightW;
+            float barW = BarWidth;
+            barRect = new Rect(W - Margin - barW, Margin, barW, BarH);
+            statusRect = new Rect(rx, Margin, Mathf.Max(60f, barRect.x - Gap - rx), BarH);
+            float top = Margin + BarH + Gap;
+            tabsRect = new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 310f, 34f);
+            mainRect = new Rect(Margin, top, rx - Gap - Margin, H - top - Margin);
+            // the right side, from the top: the detection shown, the detections, the map. A block with no room left
+            // for it is left out whole, and the map takes its place: nothing is ever drawn squeezed or over another.
+            float room = H - top - Margin;
+            float mapH = Mathf.Round(room * mapShare);
+            cardRect = new Rect(rx, top, rightW, CardH);
+            cardIn = cardShown && room - mapH - Gap >= CardH;
+            float listTop = cardIn ? cardRect.yMax + Gap : top;
+            float listH = H - Margin - mapH - Gap - listTop;
+            listIn = listH >= 110f;
+            if (!listIn) mapH = cardIn ? room - CardH - Gap : room;
+            mapRect = new Rect(rx, H - Margin - mapH, rightW, mapH);
+            listRect = new Rect(rx, listTop, rightW, Mathf.Max(0f, mapRect.y - Gap - listTop));
+            mainIn = true;
+            if (mapOnly)
+            {
+                // the map alone, under the top line
+                mainIn = listIn = cardIn = false;
+                mapRect = new Rect(Margin, top, W - 2f * Margin, room);
+            }
+        }
+
+        // where the map itself is drawn: under its row of switches (on the top line when the map stands alone), so
+        // no name of the map is ever under a button
+        Rect MapRoom { get { Rect r = Inset(mapRect, 1f); if (!mapOnly) { r.yMin += 46f; } return r; } }
+
+        // inside a frame's line, rounded corners left clear
+        static Rect Inset(Rect r, float by) { return new Rect(r.x + by, r.y + by, r.width - 2f * by, r.height - 2f * by); }
+
+        void PlacePanels(float W, float H)
+        {
+            if (canvasObject == null) return;
+            float S = Scale;
+            Canvas canvas = canvasObject.GetComponent<Canvas>();
+            if (!Mathf.Approximately(canvas.scaleFactor, S)) canvas.scaleFactor = S;
+            bool live = PicmapLive.Current != null;
+            Place(mapPanel, MapRoom, true);
+            // until the map is drawn into it the panel is dark, not the white of a picture with nothing in it
+            if (mapImage != null) mapImage.color = mapImage.texture != null ? Color.white : new Color(0.03f, 0.035f, 0.045f, 1f);
+            Place(seriesPanel, Inset(mainRect, 6f), live && mainIn && pane != 1);
+            if (tracesPanel != null && tracesPanel.view.pictures != (pane == 2)) { tracesPanel.view.pictures = pane == 2; tracesPanel.Redraw(); }
+            Place(picturePanel, Inset(mainRect, 6f), live && mainIn && pane == 1);
+            Place(listPanel, Inset(listRect, 6f), live && listIn);
+        }
+
+        static void Put(UIE.VisualElement e, Rect r, bool shown)
+        {
+            if (e == null) return;
+            var display = shown ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            if (e.style.display.value != display) e.style.display = display;
+            if (!shown) return;
+            e.style.left = r.x; e.style.top = r.y; e.style.width = r.width; e.style.height = r.height;
+        }
+
+        // everything where Arrange put it: the Canvas's panels and the UI Toolkit panel's parts
+        void Lay()
+        {
+            float S = Scale;
+            float W = Screen.width / S, H = Screen.height / S;
+            Arrange(W, H);
+            PlacePanels(W, H);
+            if (screen == null) return;
+            if (panelSettings != null && !Mathf.Approximately(panelSettings.scale, S)) panelSettings.scale = S;
+            Put(mainFrame, mainRect, mainIn);
+            Put(listFrame, listRect, listIn);
+            Put(mapFrame, mapRect, false);          // the map stands free: no line round it
+            Put(paneTabs, tabsRect, mainIn);
+            ifoTabs.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            // the map's switches: on its corner; the map alone, on the top line where the tabs were, level with the bar
+            Put(mapTools, mapOnly ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f), true);
+            paneTabs.Refresh(); mapTools.Refresh();
+            handleUpright.Place(new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height), mainIn);
+            handleLevel.Place(new Rect(mapRect.x, mapRect.y - Gap, mapRect.width, Gap), !mapOnly);
+            IfoSwitches();
+            ifoTabs.style.left = tabsRect.x + 330f; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
+            Put(card, cardRect, cardIn);
+            bar.style.left = barRect.x; bar.style.top = barRect.y;
+            // one line: the status as high as the bar, the tabs and switches centred on it
+            // the status stands against the bar, at its left: the two read as one group in the corner
+            status.style.left = UIE.StyleKeyword.Auto; status.style.right = W - barRect.x + Gap;
+            status.style.top = statusRect.y; status.style.height = BarH; status.style.maxWidth = Mathf.Max(60f, barRect.x - Gap - Margin - (mapOnly ? 470f : 0f));
+        }
+
+        void LateUpdate()
+        {
+            if (canvasObject == null) return;
+            if (Application.isPlaying && quieted.Count == 0 && Time.frameCount < 30) Quiet();       // made after the scene loaded
+            // a monitoring screen: the map does not turn by itself
+            PicmapViewer showing = PicmapViewer.Showing;
+            if (showing != null && showing.attractMode) { showing.attractMode = false; stilled = showing; }
+            // a flat map faces the screen: brought there each time a flat mapping is shown (asked again for a
+            // moment: the viewer puts back the view it kept from the last time just after it opens)
+            string mapping = showing != null && showing.Dataset != null ? showing.Dataset.folder + "/" + showing.CurrentMapping + "/" + showing.MapIsFlat : "";
+            float now = Time.realtimeSinceStartup;
+            if (mapping != facedFor) { facedFor = mapping; faceUntil = now + 1.5f; faceNext = 0f; }
+            if (showing != null && showing.MapIsFlat && now < faceUntil && now >= faceNext) { faceNext = now + 0.3f; showing.FaceFront(); }
+            if (mapping != fittedFor && showing != null && showing.Dataset != null) { fittedFor = mapping; closed = false; }
+            // once it faces the screen: drawn closer than the viewer's fit, which leaves room all round for labels
+            if (showing != null && !closed && now >= faceUntil + 0.4f) { closed = true; FitMap(); }
+            ZoomOnSelected();
+            Lay();
+            Refresh(now);
+        }
+
+        // A detection pressed (on the traces, on the CWT, or stepped to with the bar) is looked at closely: the span
+        // of time shown is drawn in round it, and put back when the screen follows the newest data again.
+        [SerializeField, HideInInspector] string zoomedOn;          // kept through a recompile: the span to go back to is not lost
+        [SerializeField, HideInInspector] float spanWas = -1f;      // the span of time shown while following the newest data
+        [SerializeField, HideInInspector] bool wasFollowing = true;
+        [Tooltip("A detection pressed fills this share of the span shown.")]
+        [Range(0.05f, 0.8f)] public float zoomFill = 0.25f;
+
+        // (the live component says so on its own tick, in the editor without Play too)
+        void LiveChanged() { ZoomOnSelected(); Again(); }
+
+        // A detection selected anywhere (its box on the picture, its mark on the series, its row in the list, its
+        // point on the map, or stepped to with the bar) opens its view: its detector shown, paused at its time, the
+        // span drawn in round it (in whichever tab is open).
+        void ZoomOnSelected()
+        {
+            PicmapLive live = PicmapLive.Current;
+            if (live == null) return;
+            if (!string.IsNullOrEmpty(live.Selected) && live.Selected != zoomedOn)
+            {
+                LiveTrigger t = live.store != null ? live.store.Trigger(live.Selected) : null;
+                if (t != null)
+                {
+                    zoomedOn = live.Selected;
+                    if (wasFollowing || spanWas < 0f) spanWas = live.window;
+                    wasFollowing = false;
+                    live.detector = t.ifo;
+                    float length = (float)Math.Max(0.02, t.t1 - t.t0);
+                    live.WindowTo(Mathf.Clamp(length / zoomFill, 0.25f, Mathf.Max(0.25f, live.window)));
+                    live.GlideTo(t.gps);
+                    return;
+                }
+            }
+            if (live.Following)
+            {
+                // back on the newest data: the span it had before anything was looked at closely
+                if (!wasFollowing && spanWas > 0f) live.WindowTo(spanWas);
+                else if (!live.WindowMoving) spanWas = live.window;
+                wasFollowing = true;
+                zoomedOn = live.Selected;            // only one pressed from now on opens its view
+                return;
+            }
+            if (wasFollowing && spanWas < 0f) spanWas = live.window;
+            wasFollowing = false;
+        }
+
+        // what the panel shows, as things are now
+        void Refresh(float now)
+        {
+            if (screen == null) return;
+            bar.Refresh();
+            if (now < nextStatus) return;
+            nextStatus = now + 0.25f;
+            PicmapLive live = PicmapLive.Current;
+            // in a few words: what is running, and where the time is
+            string link = "no live source";
+            if (live != null)
+            {
+                double newest = live.store != null ? live.store.Newest : double.NaN;
+                link = live.State.ToString().ToLowerInvariant()
+                     + (double.IsNaN(newest) ? "" : "  GPS " + newest.ToString("0", Inv))
+                     + (live.Following ? "  live" : live.Paused ? "  paused" : "  playing");
+            }
+            statusName.text = live != null ? (live.Detectors.Count > 0 ? string.Join(" ", live.Detectors) : live.detector) : "Picmap";
+            statusLink.text = link;
+            string waiting = live == null ? "no live source" : double.IsNaN(live.store != null ? live.store.Newest : double.NaN) ? "waiting for data" : "";
+            mainNote.text = waiting;
+            FillCard(live);
+        }
+
+        static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        // the detection held (else the newest): its class, how sure, and the few things that say why
+        void FillCard(PicmapLive live)
+        {
+            LiveTrigger t = null;
+            if (live != null && live.store != null)
+            {
+                if (!string.IsNullOrEmpty(live.Selected)) t = live.store.Trigger(live.Selected);
+                if (t == null && !double.IsNaN(live.Cursor))
+                {
+                    // none held: the one of the detector shown nearest the cursor, within the span shown
+                    double best = live.window;
+                    foreach (LiveTrigger c in live.store.Triggers)
+                    {
+                        double d = Math.Abs(c.gps - live.Cursor);
+                        if (c.ifo == live.detector && d < best) { best = d; t = c; }
+                    }
+                }
+            }
+            string key = t == null ? "" : t.id + "/" + t.cls + "/" + t.p.ToString("0.00", Inv) + "/" + t.userLabel + "/" + t.coinc.Count;
+            if (key == cardFor) return;
+            cardFor = key;
+            cardRows.Clear();
+            cardShown = t != null;
+            if (t == null) return;
+            string cls = string.IsNullOrEmpty(t.userLabel) ? t.cls : t.userLabel;
+            cardClass.text = string.IsNullOrEmpty(cls) ? "unclassified" : cls.Replace('_', ' ');
+            cardSwatch.style.display = UIE.DisplayStyle.Flex;
+            cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
+            CardRow("confidence", t.p.ToString("0.00", Inv));
+            CardRow("detector", t.ifo);
+            CardRow("band", t.fLo.ToString("0", Inv) + " - " + t.fHi.ToString("0", Inv) + " Hz");
+            cardNote.text = t.untrained ? "a detector the models were not trained on: class not to be trusted" : t.novel ? "far from every known class" : "";
+        }
+
+        void CardRow(string name, string value)
+        {
+            var row = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            row.AddToClassList("card-row");
+            var n = new UIE.Label(name) { pickingMode = UIE.PickingMode.Ignore };
+            n.AddToClassList("card-name");
+            var v = new UIE.Label(value) { pickingMode = UIE.PickingMode.Ignore };
+            v.AddToClassList("card-value");
+            row.Add(n); row.Add(v);
+            cardRows.Add(row);
+        }
+
+        // -- the mouse ---------------------------------------------------------------------------------------------
+        void OnGUI()
+        {
+            if (canvasObject == null) return;
+            Event e = Event.current;
+            if (e.type == EventType.Layout && !Application.isPlaying) Lay();
+            float S = Scale;
+            PicmapViewer v = PicmapViewer.Showing;
+            Matrix4x4 matrixWas = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(S, S, 1f));
+            try
+            {
+                // without Play the panel is handed the Game view's mouse here (in Play its own event system does it)
+                if (fed.Count > 0 && v != null && e.type == EventType.Repaint)
+                {
+                    // events fed for a test: each one handled as the Game view's own would be
+                    while (fed.Count > 0) { Event.current = fed.Dequeue(); MapMouse(v); }
+                    Event.current = e;
+                }
+                if (Dividers(e, Screen.width / S, Screen.height / S)) return;
+                if (!Application.isPlaying && Pass(e, S)) return;
+                if (!Application.isPlaying && TimeMouse(e)) return;
+                MapMouse(v);
+            }
+            finally { GUI.matrix = matrixWas; }
+        }
+
+        bool Dividers(Event e, float W, float H)
+        {
+#if UNITY_EDITOR
+            // over a handle the pointer says what a drag there does (the handles themselves are the kit's)
+            if (!mapOnly)
+            {
+                UnityEditor.EditorGUIUtility.AddCursorRect(new Rect(mainRect.xMax - 3f, mainRect.y, Gap + 6f, mainRect.height), UnityEditor.MouseCursor.ResizeHorizontal);
+                UnityEditor.EditorGUIUtility.AddCursorRect(new Rect(mapRect.x, mapRect.y - Gap - 3f, mapRect.width, Gap + 6f), UnityEditor.MouseCursor.ResizeVertical);
+            }
+#endif
+            return false;
+        }
+
+        // Without Play no event system hands the time panels the mouse: it is handed to them here (a press, a drag,
+        // a release, the wheel, the pointer over them), in each one's own units.
+        PicmapLiveCanvasPanel pressedPanel;
+        Rect pressedRect;
+
+        bool TimeMouse(Event e)
+        {
+            EventType t = e.type;
+            if (t != EventType.MouseDown && t != EventType.MouseUp && t != EventType.MouseDrag && t != EventType.MouseMove && t != EventType.ScrollWheel) return false;
+            if (PicmapLive.Current == null) return false;
+            Rect main = Inset(mainRect, 6f), lr = Inset(listRect, 6f);
+            if (pressedPanel != null && (t == EventType.MouseDrag || t == EventType.MouseUp))
+            {
+                pressedPanel.Press(t == EventType.MouseUp ? LivePointer.Up : LivePointer.Drag, e.mousePosition - pressedRect.position, e.button);
+                if (t == EventType.MouseUp) pressedPanel = null;
+                e.Use(); lastAgain = 0; Again();
+                return true;
+            }
+            PicmapLiveCanvasPanel panel = null; Rect r = default;
+            if (!OverPanel(e.mousePosition))
+            {
+                if (mainIn && main.Contains(e.mousePosition)) { panel = pane != 1 ? (PicmapLiveCanvasPanel)tracesPanel : referencePanel; r = main; }
+                else if (listIn && lr.Contains(e.mousePosition)) { panel = listPart; r = lr; }
+            }
+            if (tracesPanel != null && panel != tracesPanel) tracesPanel.Hover(null);
+            if (referencePanel != null && panel != referencePanel) referencePanel.Hover(null);
+            if (listPart != null && panel != listPart) listPart.Hover(null);
+            if (panel == null) return false;
+            Vector2 p = e.mousePosition - r.position;
+            if (t == EventType.MouseDown) { pressedPanel = panel; pressedRect = r; panel.Press(LivePointer.Down, p, e.button); }
+            else if (t == EventType.ScrollWheel) panel.Wheel(p, e.delta.y);
+            else panel.Hover(p);
+            if (t != EventType.MouseMove) e.Use();
+            lastAgain = 0; Again();
+            return true;
+        }
+
+        // the panel's part under a point (the interface's units), none: the map or a time panel is there
+        bool OverPanel(Vector2 at)
+        {
+            var root = doc != null ? doc.rootVisualElement : null;
+            if (root == null || root.panel == null) return false;
+            var picked = root.panel.Pick(at);
+            return picked != null && picked != root && picked != screen;
+        }
+
+        bool Pass(Event e, float S)
+        {
+            EventType t = e.type;
+            if (t != EventType.MouseDown && t != EventType.MouseUp && t != EventType.MouseDrag && t != EventType.MouseMove && t != EventType.ScrollWheel) return false;
+            var root = doc != null ? doc.rootVisualElement : null;
+            if (root == null || root.panel == null) return false;
+            Vector2 at = e.mousePosition;      // (the interface's units: GUI.matrix is scaled)
+            bool over = OverPanel(at);
+            if (!held && !over) return false;
+            var copy = new Event(e) { mousePosition = at };
+            UIE.EventBase evt;
+            switch (t)
+            {
+                case EventType.MouseDown: evt = UIE.PointerDownEvent.GetPooled(copy); break;
+                case EventType.MouseUp: evt = UIE.PointerUpEvent.GetPooled(copy); break;
+                case EventType.ScrollWheel: evt = UIE.WheelEvent.GetPooled(copy); break;
+                default: evt = UIE.PointerMoveEvent.GetPooled(copy); break;
+            }
+            using (evt) root.panel.visualTree.SendEvent(evt);
+            if (t == EventType.MouseDown) held = true;
+            else if (t == EventType.MouseUp) held = false;
+            Passed++;
+            e.Use();
+            lastAgain = 0;
+            Again();
+            return true;
+        }
+
+        // the map under everything: the wheel zooms about the pointer, a drag moves a flat map and turns a 3-D one
+        // (the right button, or Option: moves), a press let go where it began holds the item there
+        // The map under the pointer is the viewer's own: the same mouse as in its own view (the wheel zooms about
+        // the pointer; a drag turns it, Option or another button slides it, a flat map slides; a click holds an
+        // item, a double click goes to it; Shift + drag selects a rectangle; the lasso and rectangle tools select).
+        void MapMouse(PicmapViewer v)
+        {
+            if (v == null) return;
+            Event e = Event.current;
+            // a press over the panel's own parts (the map's buttons) is not the map's
+            if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && OverPanel(e.mousePosition)) return;
+            bool mouse = e.isMouse || e.type == EventType.ScrollWheel;
+            v.MapEventsIn(MapRoom, true, Line);
+            if (mouse && e.type == EventType.Used) { MapMoves++; lastAgain = 0; Again(); }
+        }
+
+        // A line of the outline being drawn on the map (the lasso, the rectangle), drawn straight in screen pixels:
+        // a thin quad from a to b (the interface's units), whatever the interface's size.
+        static Material lineMaterial;
+
+        void Line(Vector2 a, Vector2 b, Color colour)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (lineMaterial == null)
+            {
+                Shader plain = Shader.Find("Hidden/Internal-Colored");
+                if (plain == null) return;
+                lineMaterial = new Material(plain) { hideFlags = HideFlags.HideAndDontSave };
+                lineMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                lineMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                lineMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+                lineMaterial.SetInt("_ZWrite", 0);
+                lineMaterial.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+            }
+            float S = Scale;
+            Vector2 p = a * S, q = b * S, d = q - p;
+            if (d.sqrMagnitude < 0.01f) return;
+            Vector2 side = new Vector2(-d.y, d.x).normalized * Mathf.Max(1f, S);       // two units wide
+            lineMaterial.SetPass(0);
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0f, Screen.width, Screen.height, 0f);
+            GL.Begin(GL.QUADS);
+            GL.Color(colour);
+            GL.Vertex3(p.x - side.x, p.y - side.y, 0f); GL.Vertex3(p.x + side.x, p.y + side.y, 0f);
+            GL.Vertex3(q.x + side.x, q.y + side.y, 0f); GL.Vertex3(q.x - side.x, q.y - side.y, 0f);
+            GL.End();
+            GL.PopMatrix();
+        }
+
+        readonly Queue<Event> fed = new Queue<Event>();
+
+        /// <summary>Mouse events given to the map as if the Game view had sent them, at the next drawing pass (for
+        /// tests: positions in the interface's units).</summary>
+        public void Feed(Event e) { fed.Enqueue(e); lastAgain = 0; Again(); }
+
+        /// <summary>Where the map is drawn, in the interface's units (for tests).</summary>
+        public Rect MapArea { get { return MapRoom; } }
+
+        /// <summary>How many of the mouse's events the map took (for tests).</summary>
+        public int MapMoves { get; private set; }
+
+        double lastAgain;
+
+        // something changed: the Game view is drawn again (in the editor, without Play, nothing else asks for it)
+        void Again()
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                // at most thirty times a second: the viewer says "changed" every frame while something moves
+                double now = UnityEditor.EditorApplication.timeSinceStartup;
+                if (now - lastAgain < 0.033) return;
+                lastAgain = now;
+                UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
+                UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+            }
+#endif
+        }
+
+        /// <summary>The UI Toolkit panel's root (for tests).</summary>
+        public UIE.VisualElement Root { get { return doc != null ? doc.rootVisualElement : null; } }
+    }
+}

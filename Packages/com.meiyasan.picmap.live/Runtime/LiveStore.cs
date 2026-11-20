@@ -18,8 +18,10 @@ namespace Picmap.Live
     {
         public double t0, dt = 0.001;
         public float[] strain;        // (min, max) per dt step
-        public float[] bands;         // (min, max) of R, G, B per dt step
-        public byte[] cwt;            // rows x cols RGB, row 0 the highest frequency
+        public float[] bands;         // (min, max) of each channel per dt step
+        public int channels = 3;      // how many channels `bands` holds (three unless the message says otherwise)
+        public byte[] cwt;            // rows x cols x planes, row 0 the highest frequency
+        public int planes = 3;        // how many planes a pixel of `cwt` holds (three unless the payload holds more)
         public byte[] reference;      // the reference picture of this second, as sent (a PNG), from a `reference` stream
         public byte[] flags;          // one byte a sample, each bit a flag, from a `flags` stream (see LiveManifest)
         public double flagsDt;
@@ -31,6 +33,7 @@ namespace Picmap.Live
     public class LiveTrigger
     {
         public string id, ifo, cls, clusterName, run, stripUrl, viewsUrl, overlayUrl;
+        public string kind = "";    // what it is, in the source's own words when it says ("gravitational wave"); "": the source's usual thing
         public double gps, t0, t1, fLo, fHi, S, p, novelty;
         public int cluster;
         public Vector3 xyz;
@@ -111,8 +114,15 @@ namespace Picmap.Live
             switch (m.Type)
             {
                 case "strain": s.strain = Floats(m.payload); s.dt = m.header.Num("dt", 0.001); break;
-                case "bands": s.bands = Floats(m.payload); s.dt = m.header.Num("dt", 0.001); break;
-                case "cwt": s.cwt = m.payload; s.rows = (int)m.header.Num("rows"); s.cols = (int)m.header.Num("cols"); break;
+                case "bands":
+                    s.bands = Floats(m.payload); s.dt = m.header.Num("dt", 0.001);
+                    // as many channels as the payload holds: (min, max) of each, n times
+                    { int n = (int)m.header.Num("n"); if (n > 0 && s.bands.Length >= 2 * n) s.channels = Math.Max(1, s.bands.Length / (2 * n)); }
+                    break;
+                case "cwt":
+                    s.cwt = m.payload; s.rows = (int)m.header.Num("rows"); s.cols = (int)m.header.Num("cols");
+                    if (s.rows > 0 && s.cols > 0) s.planes = Math.Max(1, s.cwt.Length / (s.rows * s.cols));
+                    break;
                 case "reference": s.reference = m.payload; return;                      // these never set the newest time
                 case "flags": s.flags = m.payload; s.flagsDt = m.header.Num("dt", 1.0 / 16); return;
             }
@@ -136,6 +146,7 @@ namespace Picmap.Live
             t.fHi = band != null && band.Count == 2 ? (double)band[1] : 0;
             t.S = h.Num("S");
             t.cls = h.Str("class");
+            t.kind = h.Str("kind");
             t.p = h.Num("p");
             t.cluster = (int)h.Num("cluster", -1);
             t.clusterName = h.Str("cluster_name");
@@ -174,15 +185,20 @@ namespace Picmap.Live
             return id != null && byId.TryGetValue(id, out t) ? t : null;
         }
 
-        /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`.</summary>
-        public List<LiveTrigger> Trim(double keep, double keepPictures)
+        /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`,
+        /// but for those within `around` seconds of `near` (the time looked at: its pictures stay).</summary>
+        public List<LiveTrigger> Trim(double keep, double keepPictures, double near = double.NaN, double around = 0)
         {
             List<LiveTrigger> gone = new List<LiveTrigger>();
             if (double.IsNaN(Newest)) return gone;
             foreach (var l in seconds.Values)
             {
                 while (l.Count > 0 && l.Keys[0] < Newest - keep) l.RemoveAt(0);
-                for (int k = 0; k < l.Count && l.Keys[k] < Newest - keepPictures; k++) { l.Values[k].cwt = null; l.Values[k].reference = null; }
+                for (int k = 0; k < l.Count && l.Keys[k] < Newest - keepPictures; k++)
+                {
+                    if (Math.Abs(l.Keys[k] - near) <= around) continue;
+                    l.Values[k].cwt = null; l.Values[k].reference = null;
+                }
             }
             while (triggers.Count > 0 && triggers[0].gps < Newest - keep)
             {
@@ -227,7 +243,8 @@ namespace Picmap.Live
                 if (s.t0 + 1.0 <= from || s.t0 >= to) continue;
                 float[] v = lane == 0 ? s.strain : s.bands;
                 if (v == null) continue;
-                int stride = lane == 0 ? 2 : 6, off = lane == 0 ? 0 : 2 * (lane - 1);
+                if (lane > s.channels) continue;
+                int stride = lane == 0 ? 2 : 2 * s.channels, off = lane == 0 ? 0 : 2 * (lane - 1);
                 int n = v.Length / stride;
                 int first = Math.Max(0, (int)((from - s.t0) / s.dt)), last = Math.Min(n - 1, (int)((to - s.t0) / s.dt));
                 for (int i = first; i <= last; i++)
@@ -240,6 +257,24 @@ namespace Picmap.Live
                     has[c] = true;
                 }
             }
+        }
+
+        /// <summary>How many planes a detector's wavelet tiles hold (from its newest second that has one; 3 when none).</summary>
+        public int Planes(string ifo)
+        {
+            SortedList<double, LiveSecond> l;
+            if (ifo == null || !seconds.TryGetValue(ifo, out l)) return 3;
+            for (int k = l.Count - 1; k >= 0 && k >= l.Count - 8; k--) if (l.Values[k].cwt != null) return l.Values[k].planes;
+            return 3;
+        }
+
+        /// <summary>How many channels a detector's bands hold (from its newest second that has any; 3 when none).</summary>
+        public int Channels(string ifo)
+        {
+            SortedList<double, LiveSecond> l;
+            if (ifo == null || !seconds.TryGetValue(ifo, out l)) return 3;
+            for (int k = l.Count - 1; k >= 0 && k >= l.Count - 8; k--) if (l.Values[k].bands != null) return l.Values[k].channels;
+            return 3;
         }
 
         /// <summary>The triggers between a and b (of one detector, or of all with null).</summary>

@@ -118,6 +118,35 @@ namespace Picmap.Live
             if (View.Pointer(l, kind, p, (int)e.button)) due = true;
         }
 
+        /// <summary>A press, drag or release at p (the panel's units, y down from its top-left corner), handed in by
+        /// a screen that has no event system (the Game view without Play): true when the view took it.</summary>
+        public bool Press(LivePointer kind, Vector2 p, int button)
+        {
+            PicmapLive l = Live;
+            if (l == null) return false;
+            pointer = p;
+            bool took = View.Pointer(l, kind, p, button);
+            due = true;
+            return took;
+        }
+
+        /// <summary>The wheel at p, `rows` down positive, handed in the same way.</summary>
+        public bool Wheel(Vector2 p, float rows)
+        {
+            PicmapLive l = Live;
+            if (l == null) return false;
+            pointer = p;
+            bool took = View.Scroll(l, p, rows);
+            due = true;
+            return took;
+        }
+
+        /// <summary>Drawn again at the next tick (an option of its view was changed from outside).</summary>
+        public void Redraw() { due = true; }
+
+        /// <summary>The pointer over the panel at p, or gone (null), handed in the same way.</summary>
+        public void Hover(Vector2? p) { if (pointer != p) { pointer = p; due = true; } }
+
         public void OnPointerDown(PointerEventData e) { Pass(e, LivePointer.Down); }
         public void OnDrag(PointerEventData e) { Pass(e, LivePointer.Drag); }
         public void OnPointerUp(PointerEventData e) { Pass(e, LivePointer.Up); }

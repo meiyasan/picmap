@@ -13,6 +13,7 @@ namespace Picmap.Live
     {
         public static object Parse(string text)
         {
+            if (string.IsNullOrWhiteSpace(text)) return null;         // nothing sent yet: nothing, not an error
             int at = 0;
             object v = Value(text, ref at);
             return v;

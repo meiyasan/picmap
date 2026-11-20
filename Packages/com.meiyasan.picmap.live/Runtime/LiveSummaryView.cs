@@ -15,6 +15,41 @@ namespace Picmap.Live
     {
         [Tooltip("Clusters listed at most, the most found first.")]
         [Range(3, 30)] public int clusters = 12;
+        [Tooltip("The essentials alone: a title, one line of counts, and the list (no stream table, no clusters, no refit bar).")]
+        public bool compact;
+        /// <summary>Detectors left out of the counts and the list (shared with the screen's own switches).</summary>
+        [NonSerialized] public List<string> hide;
+
+        bool Hidden(LiveTrigger t) { return hide != null && hide.Contains(t.ifo); }
+
+        // What the list is restricted to: the classes pressed in "By class" (several; none: all), and one of the
+        // large numbers pressed (a kind of thing, "common", "novel"; null: all). Pressed again: off.
+        [NonSerialized] HashSet<string> onlyClasses;
+        [NonSerialized] string onlyKind;
+        [NonSerialized] List<KeyValuePair<Rect, string>> classRows, tileRects;
+
+        static string ClassOf(LiveTrigger t) { return string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls; }
+
+        bool Passes(LiveTrigger t)
+        {
+            if (Hidden(t)) return false;
+            if (onlyClasses != null && onlyClasses.Count > 0 && !onlyClasses.Contains(ClassOf(t))) return false;
+            if (onlyKind == null) return true;
+            if (onlyKind == "\ncommon") return t.coinc.Count > 0;
+            if (onlyKind == "\nnovel") return t.novel;
+            return (t.kind ?? "") == onlyKind;
+        }
+
+        /// <summary>The classes the list is restricted to (none: all), for whoever shows the same things elsewhere
+        /// (the map); told when it changes.</summary>
+        public ICollection<string> OnlyClasses { get { return onlyClasses; } }
+        [NonSerialized] public Action FilterChanged;
+        [NonSerialized] float classScroll;                 // rows of the classes scrolled past
+        [NonSerialized] Rect classRect;
+        [NonSerialized] int classCount, classShown;
+
+        /// <summary>True while the list is restricted.</summary>
+        public bool Filtered { get { return onlyKind != null || (onlyClasses != null && onlyClasses.Count > 0); } }
 
         static readonly Color Ground = new Color(0.07f, 0.08f, 0.1f, 1f);
         static readonly Color Ink = new Color(0.86f, 0.88f, 0.92f);
@@ -34,6 +69,7 @@ namespace Picmap.Live
             d.Rect(area, Ground);
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
+            if (compact) { Compact(live, d, area, pointer); return; }
             bool roomy = area.height >= 330f;
 
             // the source and the time, in two lines
@@ -91,16 +127,91 @@ namespace Picmap.Live
             if (both) Clusters(live, d, byClass, new Rect(x + w * 0.6f + 8f, y, w * 0.4f - 8f, bottom - y));
         }
 
+        // The essentials: what is found, counted by what it is, the list, and the classes beside it. Only the
+        // detectors shown count. What a thing is comes from the source (a trigger's `kind`; none: its usual noun).
+        void Compact(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
+        {
+            float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
+            LiveStore s = live.store;
+            int novel = 0, common = 0;
+            var kinds = new List<string>();
+            var perKind = new Dictionary<string, int>();
+            var byClass = new Dictionary<string, int>();
+            foreach (LiveTrigger t in s.Triggers)
+            {
+                if (Hidden(t)) continue;
+                string kind = t.kind ?? "";
+                if (!perKind.ContainsKey(kind)) { perKind[kind] = 0; if (kind.Length > 0) kinds.Add(kind); }
+                perKind[kind]++;
+                if (t.novel) novel++;
+                if (t.coinc.Count > 0) common++;
+                string c = string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls;
+                byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
+            }
+            double kept = double.IsNaN(s.Oldest) ? 0 : s.Newest - s.Oldest;
+            d.Text(new Rect(x, y, w, 18f), "Detections", PicmapFont.Title, Ink);
+            string where = double.IsNaN(live.Cursor) ? "waiting for data" : live.Following ? "live" : (live.Playing ? "playing " : "paused ") + (live.Cursor - s.Newest).ToString("0") + " s behind";
+            d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, live.Following ? Good : Dim);
+            // each detector's state, after the title: a mark and a word (observing, not observing, no data)
+            float sx = x + d.Size("Detections", PicmapFont.Title).x + 18f;
+            foreach (string ifo in live.Detectors)
+            {
+                float age = live.Age("strain:" + ifo);
+                bool data = age >= 0f && age < 5f, observing = live.Observing(ifo);
+                string word = !data ? "no data" : !live.StateKnown(ifo) ? "data" : observing ? "observing" : "not observing";
+                Color c = !data ? Off : observing ? Good : Bad;
+                string text = ifo + " " + word;
+                float tw = d.Size(text, PicmapFont.Small).x;
+                if (sx + tw + 14f > x + w - d.Size(where, PicmapFont.Small).x - 12f) break;
+                d.Rect(new Rect(sx, y + 6f, 8f, 8f), c);
+                d.Text(new Rect(sx + 12f, y + 2f, tw + 4f, 16f), text, PicmapFont.Small, hide != null && hide.Contains(ifo) ? Off : Ink);
+                sx += tw + 26f;
+            }
+            y += 22f;
+            // the numbers that matter, large: one per kind of thing found, then what several detectors share and
+            // what is like nothing known
+            var tiles = new List<(string big, string what, Color c, string key)>();
+            perKind.TryGetValue("", out int usual);
+            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : ""), Ink, ""));
+            foreach (string kind in kinds) tiles.Add((perKind[kind].ToString(), kind + (perKind[kind] == 1 ? "" : "s"), Wave, kind));
+            tiles.Add((common.ToString(), "common to several " + live.Manifest.GroupNouns, Ink, "\ncommon"));
+            tiles.Add((novel.ToString(), "unlike any known class", novel > 0 ? Bad : Ink, "\nnovel"));
+            float tile = w / tiles.Count, th = area.height >= 260f ? 42f : 32f;
+            PicmapFont big = area.height >= 260f ? PicmapFont.Big : PicmapFont.Title;
+            if (tileRects == null) tileRects = new List<KeyValuePair<Rect, string>>();
+            tileRects.Clear();
+            for (int k = 0; k < tiles.Count; k++)
+            {
+                // each number is a switch: pressed, the list holds those alone
+                Rect tr = new Rect(x + k * tile, y, tile, th);
+                Rect back = new Rect(tr.x - 6f, tr.y - 3f, tr.width - 2f, tr.height + 6f);
+                bool chosen = onlyKind == tiles[k].key, over = pointer.HasValue && back.Contains(pointer.Value);
+                if (chosen || over) d.Rect(back, chosen ? new Color(0.24f, 0.36f, 0.55f, 0.85f) : new Color(1f, 1f, 1f, 0.06f));
+                Tile(d, tr, big, tiles[k].big, tiles[k].what, tiles[k].c);
+                tileRects.Add(new KeyValuePair<Rect, string>(back, tiles[k].key));
+            }
+            y += th + 8f;
+            // the list, and beside it the classes when there is room for both
+            bool both = w >= 420f;
+            float listW = both ? w * 0.6f - 8f : w;
+            List(live, d, new Rect(x, y, listW, area.yMax - 8f - y), pointer, false);
+            if (both) Clusters(live, d, byClass, new Rect(x + w * 0.6f + 8f, y, w * 0.4f - 8f, area.yMax - 8f - y));
+        }
+
+        static readonly Color Wave = new Color(1f, 0.85f, 0.4f);
+
         // every glitch kept, newest first, a row each: when, where, what, how sure; it scrolls
-        void List(PicmapLive live, PicmapDraw d, Rect r, Vector2? pointer)
+        void List(PicmapLive live, PicmapDraw d, Rect r, Vector2? pointer, bool titled = true)
         {
             if (rows == null) rows = new List<KeyValuePair<Rect, string>>();
             rows.Clear();
             listRect = r;
-            IReadOnlyList<LiveTrigger> all = live.store.Triggers;
+            // (the detectors left out are not listed)
+            var all = new List<LiveTrigger>();
+            foreach (LiveTrigger each in live.store.Triggers) if (compact ? Passes(each) : !Hidden(each)) all.Add(each);
             listCount = all.Count;
-            d.Text(new Rect(r.x, r.y, r.width, Row), Upper(live.Manifest.Nouns) + ", newest first  (" + all.Count + ")", PicmapFont.Bold, Ink);
-            Rect body = new Rect(r.x, r.y + Row + 2f, r.width - 8f, r.height - Row - 2f);
+            if (titled) d.Text(new Rect(r.x, r.y, r.width, Row), Upper(live.Manifest.Nouns) + ", newest first  (" + all.Count + ")", PicmapFont.Bold, Ink);
+            Rect body = titled ? new Rect(r.x, r.y + Row + 2f, r.width - 8f, r.height - Row - 2f) : new Rect(r.x, r.y, r.width - 8f, r.height);
             listShown = Mathf.Max(0, (int)(body.height / Row));
             scroll = Mathf.Clamp(scroll, 0f, Mathf.Max(0, listCount - listShown));
             int first = Mathf.FloorToInt(scroll);
@@ -116,8 +227,8 @@ namespace Picmap.Live
                 string when = double.IsNaN(newest) ? t.gps.ToString("0.0") : (t.gps - newest).ToString("0.0") + " s";
                 d.Text(new Rect(row.x + 14f, row.y, 58f, Row), when, PicmapFont.Small, Dim);
                 d.Text(new Rect(row.x + 72f, row.y, 26f, Row), t.ifo, PicmapFont.Small, Dim);
-                string flags = (t.novel ? "  novel" : "") + (t.coinc.Count > 0 ? "  ×" + (t.coinc.Count + 1) : "") + (t.untrained ? "  new detector" : "");
-                d.Text(new Rect(row.x + 100f, row.y, row.width - 150f, Row), (string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls.Replace('_', ' ')) + flags, PicmapFont.Small, t.novel ? Bad : Ink);
+                string flags = (t.novel ? "  novel" : "") + (t.coinc.Count > 0 ? (compact ? "  common" : "  ×" + (t.coinc.Count + 1)) : "") + (t.untrained ? "  new detector" : "");
+                d.Text(new Rect(row.x + 100f, row.y, row.width - 150f, Row), Cut(d, (string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls.Replace('_', ' ')) + flags, row.width - 152f), PicmapFont.Small, t.novel ? Bad : Ink);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);
                 rows.Add(new KeyValuePair<Rect, string>(row, t.id));
             }
@@ -129,34 +240,68 @@ namespace Picmap.Live
                 float h = Mathf.Max(10f, track.height * listShown / listCount);
                 d.Rect(new Rect(track.x, track.y + (track.height - h) * scroll / Mathf.Max(1, listCount - listShown), track.width, h), new Color(1f, 1f, 1f, 0.35f));
             }
-            if (all.Count == 0) d.Text(new Rect(body.x, body.y, body.width, Row), "none yet", PicmapFont.Small, Off);
+            if (all.Count == 0) d.Text(new Rect(body.x, body.y, body.width, Row), Filtered ? "none of those: press the choice again to see all" : "none yet", PicmapFont.Small, Off);
         }
 
         void Clusters(PicmapLive live, PicmapDraw d, Dictionary<string, int> byClass, Rect r)
         {
             var order = new List<KeyValuePair<string, int>>(byClass);
             order.Sort((a, b) => b.Value.CompareTo(a.Value));
-            d.Text(new Rect(r.x, r.y, r.width, Row), "By cluster", PicmapFont.Bold, Ink);
+            d.Text(new Rect(r.x, r.y, r.width, Row), compact ? "By class" : "By cluster", PicmapFont.Bold, Ink);
+            if (classRows == null) classRows = new List<KeyValuePair<Rect, string>>();
+            classRows.Clear();
+            bool some = onlyClasses != null && onlyClasses.Count > 0;
+            if (compact && some) d.Text(new Rect(r.x, r.y, r.width, Row), "all", PicmapFont.SmallTopRight, Good);
+            if (compact) classRows.Add(new KeyValuePair<Rect, string>(new Rect(r.xMax - 40f, r.y, 40f, Row), null));     // "all": none chosen
             float y = r.y + Row + 2f;
             int fit = Mathf.Min(order.Count, clusters, Mathf.Max(0, (int)((r.yMax - y) / ClusterRow) - (order.Count > clusters ? 1 : 0)));
+            int from = 0;
+            if (compact)
+            {
+                // every class, as many as fit: the wheel brings the rest
+                fit = Mathf.Min(order.Count, Mathf.Max(0, (int)((r.yMax - y) / ClusterRow)));
+                classRect = r; classCount = order.Count; classShown = fit;
+                classScroll = Mathf.Clamp(classScroll, 0f, Mathf.Max(0, classCount - classShown));
+                from = Mathf.FloorToInt(classScroll);
+                if (classCount > classShown && classShown > 0)
+                {
+                    Rect track = new Rect(r.xMax - 4f, y, 4f, classShown * ClusterRow);
+                    d.Rect(track, new Color(1f, 1f, 1f, 0.07f));
+                    float h = Mathf.Max(10f, track.height * classShown / classCount);
+                    d.Rect(new Rect(track.x, track.y + (track.height - h) * classScroll / Mathf.Max(1, classCount - classShown), track.width, h), new Color(1f, 1f, 1f, 0.35f));
+                    r.width -= 10f;
+                }
+            }
             if (fit == 0) return;
-            float names = Mathf.Min(130f, r.width * 0.45f), bars = r.width - names - 30f;
+            // the names' column as wide as the longest of them, up to three fifths of the room; a longer one is cut
+            float longest = 0f;
+            for (int i = 0; i < order.Count; i++) longest = Mathf.Max(longest, d.Size(order[i].Key.Replace('_', ' '), PicmapFont.Small).x);
+            float names = Mathf.Min(longest + 10f, r.width * 0.6f), bars = Mathf.Max(10f, r.width - names - 34f);
             int most = order[0].Value;
-            for (int i = 0; i < fit; i++)
+            for (int i = from; i < from + fit && i < order.Count; i++)
             {
                 var kv = order[i];
                 Color c = live.ClassColour(kv.Key);
+                if (compact)
+                {
+                    Rect line = new Rect(r.x - 4f, y - 1f, r.width + 4f, ClusterRow);
+                    bool chosen = some && onlyClasses.Contains(kv.Key);
+                    if (chosen) d.Rect(line, new Color(0.24f, 0.36f, 0.55f, 0.85f));
+                    else if (some) c.a = 0.35f;                 // the ones left out, paler
+                    classRows.Add(new KeyValuePair<Rect, string>(line, kv.Key));
+                }
                 float len = Mathf.Max(2f, bars * kv.Value / most);
-                d.Text(new Rect(r.x, y - 1f, names - 4f, ClusterRow), kv.Key.Replace('_', ' '), PicmapFont.Small, Ink);
-                d.Rect(new Rect(r.x + names, y + 3f, len, 7f), new Color(c.r, c.g, c.b, 0.9f));
+                d.Text(new Rect(r.x, y - 1f, names - 4f, ClusterRow), Cut(d, kv.Key.Replace('_', ' '), names - 8f), PicmapFont.Small, Ink);
+                d.Rect(new Rect(r.x + names, y + 3f, len, 7f), new Color(c.r, c.g, c.b, 0.9f * c.a));
                 d.Text(new Rect(r.x + names + len + 3f, y - 1f, 30f, ClusterRow), kv.Value.ToString(), PicmapFont.Small, Dim);
                 y += ClusterRow;
             }
-            if (order.Count > fit) d.Text(new Rect(r.x, y - 1f, r.width, ClusterRow), "and " + (order.Count - fit) + " more", PicmapFont.Small, Dim);
+            if (!compact && order.Count > fit) d.Text(new Rect(r.x, y - 1f, r.width, ClusterRow), "and " + (order.Count - fit) + " more", PicmapFont.Small, Dim);
         }
 
         public override bool Scroll(PicmapLive live, Vector2 p, float by)
         {
+            if (compact && classRect.Contains(p) && classCount > classShown) { classScroll = Mathf.Clamp(classScroll + by, 0f, classCount - classShown); return true; }
             if (!listRect.Contains(p) || listCount <= listShown) return false;
             scroll = Mathf.Clamp(scroll + by, 0f, listCount - listShown);
             return true;
@@ -166,6 +311,20 @@ namespace Picmap.Live
         public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
         {
             if (kind != LivePointer.Down || button != 0 || rows == null) return false;
+            if (compact)
+            {
+                if (tileRects != null) foreach (var t in tileRects) if (t.Key.Contains(p)) { onlyKind = onlyKind == t.Value ? null : t.Value; scroll = 0f; return true; }
+                if (classRows != null) foreach (var c in classRows)
+                    if (c.Key.Contains(p))
+                    {
+                        if (onlyClasses == null) onlyClasses = new HashSet<string>();
+                        if (c.Value == null) onlyClasses.Clear();
+                        else if (!onlyClasses.Remove(c.Value)) onlyClasses.Add(c.Value);
+                        scroll = 0f;
+                        if (FilterChanged != null) FilterChanged();
+                        return true;
+                    }
+            }
             foreach (var r in rows)
             {
                 if (!r.Key.Contains(p)) continue;
@@ -175,6 +334,14 @@ namespace Picmap.Live
                 return true;
             }
             return false;
+        }
+
+        // a text no wider than `width`: its end cut and marked ".." when it is
+        static string Cut(PicmapDraw d, string text, float width)
+        {
+            if (d.Size(text, PicmapFont.Small).x <= width) return text;
+            while (text.Length > 1 && d.Size(text + "..", PicmapFont.Small).x > width) text = text.Substring(0, text.Length - 1);
+            return text.TrimEnd() + "..";
         }
 
         static string Upper(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
