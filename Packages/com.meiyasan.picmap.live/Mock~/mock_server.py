@@ -840,13 +840,13 @@ class Mock(MiniRedis):
             self.novel_ids.add(tid)
         entry = dict(id=tid, ifo=ifo, gps=round(g["gps"], 4), t0=round(g["t"][0], 4), t1=round(g["t"][1], 4),
                      f_lo=round(g["f"][0], 2), f_hi=round(g["f"][1], 2), S=g["S"], conf=round(conf, 3), others=0,
-                     cluster=cluster, name="Gravitational wave (injected)" if wave else "" if novel else self.hashes["cluster_names"].get(str(cluster), name),
+                     cluster=cluster, name="Software Injection" if wave else "" if novel else self.hashes["cluster_names"].get(str(cluster), name),
                      novelty=round(rnd.uniform(2.5, 6.0) if novel else rnd.uniform(0.4, 1.4), 3),
                      xyz=struct.pack("<3f", *xyz), pcs=self.ref.pcs_of(near if near is not None else g.get("row", 0)), map_version=self.map_version,
                      neighbors=json.dumps(self.ref.nearest(xyz, 10)), coinc=json.dumps([]),
                      strip_url="glitch:%s:strip" % tid, views_url="glitch:%s:view:{view}" % tid)
         if wave:
-            entry["kind"] = "gravitational wave"       # what it is, when it is not the usual thing (a glitch)
+            entry["kind"] = "software injection"       # what it is, when it is not the usual thing (a glitch)
         return entry, dict(glitch=g, c=c, near=near, novel=novel, xyz=xyz)
 
     def second(self, ifo, t0, glitches):

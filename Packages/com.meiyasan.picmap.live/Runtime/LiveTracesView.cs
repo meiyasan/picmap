@@ -261,7 +261,7 @@ namespace Picmap.Live
                 foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
                 {
                     float mx = X(t.gps);
-                    string text = t.cls.Replace('_', ' ') + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (t.coinc.Count > 0 ? "  common" : "") + (t.untrained ? " (new detector)" : "") + (t.novel ? " novel" : "");
+                    string text = t.Label + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (live.store.Also(t).Length > 0 ? "  also " + live.store.Also(t) : "");
                     float w = d.Size(text, PicmapFont.Small).x;
                     int r = 0;
                     while (r < rowEnd.Length - 1 && rowEnd[r] > mx) r++;

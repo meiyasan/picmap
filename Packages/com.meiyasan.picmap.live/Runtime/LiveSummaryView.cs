@@ -34,7 +34,7 @@ namespace Picmap.Live
         /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
         [NonSerialized] public Action GroupsChanged;
 
-        static string ClassOf(LiveTrigger t) { return string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls; }
+        static string ClassOf(LiveTrigger t) { return t.Label; }
 
         /// <summary>Whether a detection is among those the list holds now (its detector shown, its class and kind chosen).</summary>
         public bool Passes(LiveTrigger t)
@@ -101,7 +101,7 @@ namespace Picmap.Live
                 if (t.novel) novel++;
                 if (t.coinc.Count > 0) coinc++;
                 if (t.p >= 0.5) confident++;
-                string c = string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls;
+                string c = ClassOf(t);
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
             double worst = double.NaN;
@@ -152,7 +152,7 @@ namespace Picmap.Live
                 perKind[kind]++;
                 if (t.novel) novel++;
                 if (t.coinc.Count > 0) common++;
-                string c = string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls;
+                string c = ClassOf(t);
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
             double kept = double.IsNaN(s.Oldest) ? 0 : s.Newest - s.Oldest;
@@ -263,9 +263,14 @@ namespace Picmap.Live
                 d.Rect(new Rect(row.x + 2f, row.y + 4f, 8f, 8f), live.ClassColour(t.cls));
                 string when = double.IsNaN(newest) ? t.gps.ToString("0.0") : (t.gps - newest).ToString("0.0") + " s";
                 d.Text(new Rect(row.x + 14f, row.y, 58f, Row), when, PicmapFont.Small, Dim);
-                d.Text(new Rect(row.x + 72f, row.y, 26f, Row), t.ifo, PicmapFont.Small, Dim);
-                string flags = (t.novel ? "  novel" : "") + (t.coinc.Count > 0 ? (compact ? "  common" : "  ×" + (t.coinc.Count + 1)) : "") + (t.untrained ? "  new detector" : "");
-                d.Text(new Rect(row.x + 100f, row.y, row.width - 150f, Row), Cut(d, (string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls.Replace('_', ' ')) + flags, row.width - 152f), PicmapFont.Small, t.novel ? Bad : Ink);
+                // where: the detector that found it, then (dim) the others that saw it at the same time
+                string also = live.store.Also(t);
+                d.Text(new Rect(row.x + 72f, row.y, 26f, Row), t.ifo, PicmapFont.Small, Ink);
+                if (also.Length > 0) d.Text(new Rect(row.x + 98f, row.y, 74f, Row), Cut(d, "+ " + also, 74f), PicmapFont.Small, Dim);
+                // what it is, and its band at the right, before how sure
+                float nameX = row.x + 176f, bandW = 82f, nameW = row.xMax - 52f - bandW - 6f - nameX;
+                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, t.Label, nameW), PicmapFont.Small, t.novel ? Bad : Ink);
+                if (t.fHi > 0) d.Text(new Rect(row.xMax - 52f - bandW, row.y, bandW, Row), t.fLo.ToString("0") + "-" + t.fHi.ToString("0") + " Hz", PicmapFont.SmallRight, Dim);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);
                 rows.Add(new KeyValuePair<Rect, string>(row, t.id));
             }

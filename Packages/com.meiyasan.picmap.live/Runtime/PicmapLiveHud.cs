@@ -75,7 +75,7 @@ namespace Picmap.Live
         RectTransform timelinePanel;
         PicmapLiveTimelinePanel timelinePart;
         PicmapMapPanel mapPart;
-        UIE.Label cardClass, cardNote, mainNote;
+        UIE.Label cardClass, cardSub, cardNote, mainNote;
         UIE.VisualElement cardSwatch;
         string cardFor = "-";
         bool cardShown;                    // a detection is in view: its card is there (none: no block at all)
@@ -98,10 +98,25 @@ namespace Picmap.Live
             // recompile, a scene opened) it is asked for, until the map has been drawn into its panel
             settleUntil = UnityEditor.EditorApplication.timeSinceStartup + 6.0;
             UnityEditor.EditorApplication.update += Settle;
+            HudWheel.Take(this, GameWheel);
 #endif
         }
 
 #if UNITY_EDITOR
+        // Without Play the Game view takes the wheel for its own Scale before the game sees it: the toolkit's
+        // HudWheel hands it here first. Anywhere over the game it is used (handed to the part under the pointer),
+        // so the page is never scaled by it.
+        bool GameWheel(Vector2 at, Vector2 delta)
+        {
+            if (this == null || !isActiveAndEnabled || guiScale <= 0f) return false;
+            Vector2 p = at / guiScale;
+            if (p.x < 0 || p.y < 0 || p.x > guiSize.x || p.y > guiSize.y) return false;
+            Feed(new Event { type = EventType.ScrollWheel, mousePosition = p, delta = delta });
+            return true;
+        }
+
+        float guiScale; Vector2 guiSize;
+
         void Settle()
         {
             if (this == null) { UnityEditor.EditorApplication.update -= Settle; return; }
@@ -122,6 +137,7 @@ namespace Picmap.Live
             PicmapLive.Changed -= LiveChanged;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.update -= Settle;
+            HudWheel.Release(this);
 #endif
             if (stilled != null) stilled.attractMode = true;
             stilled = null;
@@ -307,7 +323,10 @@ namespace Picmap.Live
             cardSwatch.AddToClassList("card-swatch");
             cardClass = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
             cardClass.AddToClassList("card-class");
-            head.Add(cardSwatch); head.Add(cardClass);
+            cardSub = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
+            cardSub.AddToClassList("card-sub");
+            head.Add(cardSwatch); head.Add(cardClass); head.Add(cardSub);
+            card.AddToClassList("title-strip");
             card.Add(head);
             cardRows = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
             card.Add(cardRows);
@@ -442,7 +461,7 @@ namespace Picmap.Live
 
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
-        const float CardH = 124f;
+        const float TitleH = 40f;
         // the strip grows with the instruments shown: a lane each, never thinner than its name
         float TimelineH { get { PicmapLive l = PicmapLive.Current; int n = l != null ? Mathf.Max(1, l.Detectors.Count - hiddenIfos.Count) : 2; return 34f + 16f * Mathf.Max(2, n); } }
 
@@ -464,13 +483,15 @@ namespace Picmap.Live
             float room = H - top - Margin;
             float mapH = Mathf.Round(room * mapShare);
             // the detections first, then the one shown (when there is one, and room), then the map
-            cardIn = cardShown && room - mapH - Gap >= CardH + Gap + 110f;
-            float listH = room - mapH - Gap - (cardIn ? CardH + Gap : 0f);
+            // (the detection chosen has no block of its own: its row in the list says it all - Marco, 2026-11-20)
+            // ... but its name is a large title under the detections, over the map (Marco, 2026-11-20)
+            cardIn = true;
+            float listH = room - mapH - Gap - TitleH;
             listIn = listH >= 110f;
             if (!listIn) { cardIn = false; mapH = room; }
             mapRect = new Rect(rx, H - Margin - mapH, rightW, mapH);
             listRect = new Rect(rx, top, rightW, Mathf.Max(0f, listH));
-            cardRect = new Rect(rx, listRect.yMax + Gap, rightW, CardH);
+            cardRect = new Rect(rx, listRect.yMax + 2f, rightW, TitleH - 2f);
             mainIn = true;
             if (mapOnly)
             {
@@ -643,16 +664,21 @@ namespace Picmap.Live
             if (key == cardFor) return;
             cardFor = key;
             cardRows.Clear();
-            cardShown = t != null;
-            if (t == null) return;
-            string cls = string.IsNullOrEmpty(t.userLabel) ? t.cls : t.userLabel;
-            // (like nothing known: said as that, not as the source's "no cluster")
-            cardClass.text = t.novel ? "Unlike any known class" : string.IsNullOrEmpty(cls) ? "unclassified" : cls.Replace('_', ' ');
+            cardRows.style.display = UIE.DisplayStyle.None;
+            cardShown = true;
+            if (t == null)
+            {
+                cardClass.text = "Picmap Live";
+                cardSub.text = "";
+                cardSwatch.style.display = UIE.DisplayStyle.None;
+                return;
+            }
+            // the chosen detection's name, large; beside it where it was seen and how sure
+            cardClass.text = t.Label;
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
-            CardRow("confidence", t.p.ToString("0.00", Inv));
-            CardRow("detector", t.ifo + (t.untrained ? "  (the models were not trained on it)" : ""));
-            CardRow("band", t.fLo.ToString("0", Inv) + " - " + t.fHi.ToString("0", Inv) + " Hz");
+            string also = live.store.Also(t);
+            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %";
             cardNote.text = "";
         }
 
@@ -674,6 +700,9 @@ namespace Picmap.Live
             if (canvasObject == null) return;
             Event e = Event.current;
             if (e.type == EventType.Layout && !Application.isPlaying) Lay();
+#if UNITY_EDITOR
+            guiScale = Scale; guiSize = new Vector2(Screen.width / guiScale, Screen.height / guiScale);
+#endif
             float S = Scale;
             PicmapViewer v = PicmapViewer.Showing;
             Matrix4x4 matrixWas = GUI.matrix;

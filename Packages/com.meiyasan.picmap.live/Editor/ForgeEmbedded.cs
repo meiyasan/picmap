@@ -8,7 +8,7 @@ namespace Picmap.Live
         public const string Package = "com.meiyasan.picmap.live";
         public const string ToolkitVersion = "0.5.0";
         public const string Features = "hudkit";
-        public const string Stamp = "461d530f6297ba5870070bf85029fca3";
+        public const string Stamp = "1d3ead63cd5eafd27cef05bdb982c8df";
     }
 }
 #endif

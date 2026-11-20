@@ -69,6 +69,12 @@
 .card-name { width: 78px; color: var(--muted); }
 .card-value { flex-grow: 1; flex-shrink: 1; white-space: normal; }
 .card-note { display: none;  color: #ffb38a; white-space: normal; margin-top: 2px; font-size: 11px; }
+/* the detection chosen, as the right side's large title: no frame, its name large, where and how sure beside it */
+.card.title-strip { padding: 0 4px 0 4px; border-width: 0; background-color: rgba(0,0,0,0); justify-content: center; }
+.title-strip .card-head { margin-bottom: 0; }
+.title-strip .card-swatch { width: 16px; height: 16px; border-radius: 4px; margin-right: 10px; }
+.title-strip .card-class { font-size: 26px; }
+.title-strip .card-sub { font-size: 14px; color: var(--muted); margin-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; padding: 0; }
 
 /* the detectors' and the channels' switches */
 .btn.channel { padding: 0 8px 0 8px; border-radius: 7px 7px 2px 2px; opacity: 0.55; }

@@ -119,7 +119,7 @@ namespace Picmap.Live
                         Boxes().Add(new KeyValuePair<Rect, string>(box, t.id));
                         Dashed(d, box, chosen ? Color.white : new Color(1f, 0.85f, 0.3f, live.Passes(t) ? 0.95f : 0.3f));
                         if (i != 0) continue;
-                        string text = t.cls.Replace('_', ' ') + " | " + (t.p * 100).ToString("0.0") + "%" + (t.untrained ? " (new detector)" : "") + (t.novel ? " · novel" : "");
+                        string text = t.Label + " | " + (t.p * 100).ToString("0.0") + "%" + (live.store.Also(t).Length > 0 ? "  also " + live.store.Also(t) : "");
                         Vector2 size = d.Size(text, PicmapFont.Bold);
                         Rect lr = new Rect(box.x, Mathf.Max(pl.y + 1, box.y - 17), size.x + 6, 16);       // kept inside the picture
                         d.Rect(lr, new Color(0, 0, 0, 0.75f));

@@ -45,6 +45,23 @@ namespace Picmap.Live
         public bool novel;
         public int mapVersion = 1;    // the fit it was placed in: its xyz and cluster are that fit's
         public string userLabel;      // what the user said it is (sent to the server)
+
+        /// <summary>What it is, in words: its class; "Unlike any known class" when it is far from every known
+        /// glitch (novel); "Between classes" when it is near known glitches that do not agree on one class (the
+        /// source's "no cluster"); "New family" for a cluster found live that has no name yet.</summary>
+        public string Label
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(userLabel)) return userLabel.Replace('_', ' ');
+                if (novel) return "Unlike any known class";
+                if (string.IsNullOrEmpty(cls) || cls == "no cluster") return "Between classes";
+                // a cluster with no name yet: a family found among the live glitches, not one known before
+                if (cls == "(unnamed)") return "New family";
+                return cls.Replace('_', ' ');
+            }
+        }
+
     }
 
     /// <summary>
@@ -183,6 +200,19 @@ namespace Picmap.Live
         {
             LiveTrigger t;
             return id != null && byId.TryGetValue(id, out t) ? t : null;
+        }
+
+        /// <summary>The other detectors that saw the same thing at the same time ("L1 + V1"), "" when none.</summary>
+        public string Also(LiveTrigger t)
+        {
+            var names = new List<string>();
+            foreach (string id in t.coinc)
+            {
+                LiveTrigger o = Trigger(id);
+                if (o != null && o.ifo != t.ifo && !names.Contains(o.ifo)) names.Add(o.ifo);
+            }
+            names.Sort(StringComparer.Ordinal);
+            return string.Join(" + ", names);
         }
 
         /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`,
