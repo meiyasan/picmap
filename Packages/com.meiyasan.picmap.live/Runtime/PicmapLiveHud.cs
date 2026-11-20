@@ -442,7 +442,7 @@ namespace Picmap.Live
 
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
-        const float CardH = 112f;
+        const float CardH = 124f;
         // the strip grows with the instruments shown: a lane each, never thinner than its name
         float TimelineH { get { PicmapLive l = PicmapLive.Current; int n = l != null ? Mathf.Max(1, l.Detectors.Count - hiddenIfos.Count) : 2; return 34f + 16f * Mathf.Max(2, n); } }
 
@@ -463,14 +463,14 @@ namespace Picmap.Live
             // for it is left out whole, and the map takes its place: nothing is ever drawn squeezed or over another.
             float room = H - top - Margin;
             float mapH = Mathf.Round(room * mapShare);
-            cardRect = new Rect(rx, top, rightW, CardH);
-            cardIn = cardShown && room - mapH - Gap >= CardH;
-            float listTop = cardIn ? cardRect.yMax + Gap : top;
-            float listH = H - Margin - mapH - Gap - listTop;
+            // the detections first, then the one shown (when there is one, and room), then the map
+            cardIn = cardShown && room - mapH - Gap >= CardH + Gap + 110f;
+            float listH = room - mapH - Gap - (cardIn ? CardH + Gap : 0f);
             listIn = listH >= 110f;
-            if (!listIn) mapH = cardIn ? room - CardH - Gap : room;
+            if (!listIn) { cardIn = false; mapH = room; }
             mapRect = new Rect(rx, H - Margin - mapH, rightW, mapH);
-            listRect = new Rect(rx, listTop, rightW, Mathf.Max(0f, mapRect.y - Gap - listTop));
+            listRect = new Rect(rx, top, rightW, Mathf.Max(0f, listH));
+            cardRect = new Rect(rx, listRect.yMax + Gap, rightW, CardH);
             mainIn = true;
             if (mapOnly)
             {
@@ -651,9 +651,9 @@ namespace Picmap.Live
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
             CardRow("confidence", t.p.ToString("0.00", Inv));
-            CardRow("detector", t.ifo);
+            CardRow("detector", t.ifo + (t.untrained ? "  (the models were not trained on it)" : ""));
             CardRow("band", t.fLo.ToString("0", Inv) + " - " + t.fHi.ToString("0", Inv) + " Hz");
-            cardNote.text = t.untrained ? "from a detector the models were not trained on" : "";
+            cardNote.text = "";
         }
 
         void CardRow(string name, string value)

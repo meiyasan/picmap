@@ -68,7 +68,7 @@
 .card-row { flex-direction: row; min-height: 22px; align-items: center; }
 .card-name { width: 78px; color: var(--muted); }
 .card-value { flex-grow: 1; flex-shrink: 1; white-space: normal; }
-.card-note { color: #ffb38a; white-space: normal; margin-top: 2px; font-size: 11px; }
+.card-note { display: none;  color: #ffb38a; white-space: normal; margin-top: 2px; font-size: 11px; }
 
 /* the detectors' and the channels' switches */
 .btn.channel { padding: 0 8px 0 8px; border-radius: 7px 7px 2px 2px; opacity: 0.55; }
