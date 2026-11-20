@@ -27,7 +27,7 @@ namespace Picmap.Live
     {
         [Header("Layout")]
         [Tooltip("The share of the screen's width the right side takes (the detection, the detections, the map); the time series or the glitch picture the rest.")]
-        [Range(0.15f, 0.7f)] public float rightShare = 0.5f;
+        [Range(0.15f, 1f)] public float rightShare = 0.5f;
         [Tooltip("The share of the right side's height the map takes, at the bottom.")]
         [Range(0.15f, 1f)] public float mapShare = 0.5f;
         [Tooltip("The map alone, over everything under the top line.")]
@@ -302,7 +302,7 @@ namespace Picmap.Live
             handleUpright = new HudHandle(true, at =>
             {
                 float W = Screen.width / Scale;
-                rightShare = Mathf.Clamp((W - Margin - at.x - Gap * 0.5f) / (W - 2f * Margin - Gap), 0.15f, 0.7f);
+                rightShare = Mathf.Clamp((W - Margin - at.x - Gap * 0.5f) / (W - 2f * Margin - Gap), 0.15f, 1f);
                 Redrawn();
             });
             handleLevel = new HudHandle(false, at =>
@@ -462,6 +462,7 @@ namespace Picmap.Live
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
         const float TitleH = 40f;
+        const float LeftLeast = 240f;     // the time panes need this much width, or are left out
         // the strip grows with the instruments shown: a lane each, never thinner than its name
         float TimelineH { get { PicmapLive l = PicmapLive.Current; int n = l != null ? Mathf.Max(1, l.Detectors.Count - hiddenIfos.Count) : 2; return 34f + 16f * Mathf.Max(2, n); } }
 
@@ -470,6 +471,10 @@ namespace Picmap.Live
         void Arrange(float W, float H)
         {
             float rightW = Mathf.Round((W - 2f * Margin - Gap) * rightShare);
+            // the handle taken far left: the time panes left out whole, the right side across the page (as the
+            // detections are left out when the map's handle is taken to the top); taken back, they come back
+            bool leftIn = W - 2f * Margin - Gap - rightW >= LeftLeast;
+            if (!leftIn) rightW = W - 2f * Margin;
             float rx = W - Margin - rightW;
             float barW = BarWidth;
             barRect = new Rect(W - Margin - barW, Margin, barW, BarH);
@@ -492,7 +497,7 @@ namespace Picmap.Live
             mapRect = new Rect(rx, H - Margin - mapH, rightW, mapH);
             listRect = new Rect(rx, top, rightW, Mathf.Max(0f, listH));
             cardRect = new Rect(rx, listRect.yMax + 2f, rightW, TitleH - 2f);
-            mainIn = true;
+            mainIn = leftIn;
             if (mapOnly)
             {
                 // the map alone, under the top line
@@ -552,7 +557,8 @@ namespace Picmap.Live
             // the map's switches: on its corner; the map alone, on the top line where the tabs were, level with the bar
             Put(mapTools, mapOnly ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f), true);
             paneTabs.Refresh(); mapTools.Refresh();
-            handleUpright.Place(new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height), mainIn);
+            // (the time panes left out: the handle stays at the page's left edge, to bring them back)
+            handleUpright.Place(mainIn ? new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height) : new Rect(Mathf.Max(0f, Margin - Gap), mainRect.y, Gap, mainRect.height), !mapOnly);
             handleLevel.Place(new Rect(mapRect.x, mapRect.y - Gap, mapRect.width, Gap), !mapOnly);
             IfoSwitches();
             ifoTabs.style.left = tabsRect.x + 330f; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
@@ -730,7 +736,7 @@ namespace Picmap.Live
             // over a handle the pointer says what a drag there does (the handles themselves are the kit's)
             if (!mapOnly)
             {
-                UnityEditor.EditorGUIUtility.AddCursorRect(new Rect(mainRect.xMax - 3f, mainRect.y, Gap + 6f, mainRect.height), UnityEditor.MouseCursor.ResizeHorizontal);
+                UnityEditor.EditorGUIUtility.AddCursorRect(new Rect((mainIn ? mainRect.xMax : Mathf.Max(0f, Margin - Gap)) - 3f, mainRect.y, Gap + 6f, mainRect.height), UnityEditor.MouseCursor.ResizeHorizontal);
                 UnityEditor.EditorGUIUtility.AddCursorRect(new Rect(mapRect.x, mapRect.y - Gap - 3f, mapRect.width, Gap + 6f), UnityEditor.MouseCursor.ResizeVertical);
             }
 #endif
