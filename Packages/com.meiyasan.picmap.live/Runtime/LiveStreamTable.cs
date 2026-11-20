@@ -34,7 +34,7 @@ namespace Picmap.Live
             for (int k = 0; k < 4 && !double.IsNaN(t); k++)
             {
                 LiveSecond s = live.store.At(ifo, t - 0.5 - k);
-                if (s != null && s.flags != null && s.flags.Length > 0) return s;
+                if (s != null && s.flags != null && s.FlagCount > 0) return s;
             }
             return null;
         }
@@ -59,8 +59,8 @@ namespace Picmap.Live
                 LiveSecond last = flags != null ? Newest(live, ifo) : null;
                 if (last != null)
                 {
-                    string why = LiveManifest.Bad(last.flags[last.flags.Length - 1], live.Manifest.Bits(flags));
-                    stateText = why.Length == 0 ? "good" : why;
+                    string why = LiveManifest.Bad(last.Flag(last.FlagCount - 1), live.StateBits(ifo));
+                    stateText = why.Length == 0 ? (live.ObservingBit(ifo) != null ? "observation mode" : "good") : why;
                     stateColour = why.Length == 0 ? Good : Bad;
                 }
                 else if (live.StateKnown(ifo)) { stateText = live.Observing(ifo) ? "observing" : "not observing"; stateColour = live.Observing(ifo) ? Good : Bad; }

@@ -52,6 +52,11 @@ namespace Picmap.Live
         [Min(0f)] public float lowestFrequency = 0f;
         [Tooltip("The highest frequency shown (Hz); 0: the source's own, half its sampling rate. Lower to leave out the top of the band.")]
         [Min(0f)] public float highestFrequency = 0f;
+        [Header("State vector")]
+        [Tooltip("The state vector's bits: place, name, whether the bit set is good, and whether it gets a row of its own under the time series. Empty: the bits the source declares, all drawn.")]
+        public List<LiveBit> stateBits = new List<LiveBit>();
+        [Tooltip("The name of the bit that says the detector is observing: where it is set the time axis is marked Observation mode. Empty: no such mark.")]
+        public string observingBit = "observing";
         [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
         [Range(0f, 1f)] public float cursorAt = 0.2f;
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
@@ -209,6 +214,23 @@ namespace Picmap.Live
         public bool RefitAsked { get { return refitAsked; } }
         public bool Observing(string ifo) { bool v; return !observing.TryGetValue(ifo, out v) || v; }
         /// <summary>Whether the producer has said the detector's state (`state` events) at all.</summary>
+        /// <summary>The state vector's bits of a group: the Inspector's when it lists some, else the source's.</summary>
+        public List<LiveBit> StateBits(string ifo)
+        {
+            if (stateBits != null && stateBits.Count > 0) return stateBits;
+            string stream = Manifest.StreamOf("flags", ifo);
+            return stream != null ? Manifest.BitList(stream) : new List<LiveBit>();
+        }
+
+        /// <summary>The bit that says a group is observing (by its name, <see cref="observingBit"/>), or null.</summary>
+        public LiveBit ObservingBit(string ifo)
+        {
+            string name = (observingBit ?? "").Trim();
+            if (name.Length == 0) return null;
+            foreach (LiveBit b in StateBits(ifo)) if (string.Equals((b.name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) return b;
+            return null;
+        }
+
         public bool StateKnown(string ifo) { return observing.ContainsKey(ifo); }
         /// <summary>Seconds since a stream last brought something ("strain:H1", "bands:H1", "cwt:H1", "triggers",
         /// "events"); below 0: never since connecting.</summary>
@@ -624,7 +646,8 @@ namespace Picmap.Live
                 string kind = Manifest.Kind(s);
                 Dictionary<string, object> h = new Dictionary<string, object>
                 {
-                    { "type", kind }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0 / 16) }, { "history", e.history }
+                    { "type", kind }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0 / 16) }, { "history", e.history },
+                    { "bytes", e.Num("bytes", 1) }
                 };
                 store.Take(new LiveMessage { header = h, payload = e.Bytes(kind == "reference" ? "png" : "bits") });
             }

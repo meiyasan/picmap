@@ -103,7 +103,10 @@ nor depends on it, and contains no ROOT, so Picmap can be sold on its own.
 1. **`picmap:manifest`**: describes today's streams, nothing more to compute.
 2. **`reference`**: a Q-transform picture per second (or per event) for the detector shown, from the
    whitened strain it already has.
-3. **`flags`**: the state vector per second, its bits named and each marked good or bad.
+3. **`flags`**: the state vector per second, its bits named and each marked good or bad. One word a
+   sample, of `bytes` bytes (1, 2 or 4, low byte first), so up to 32 bits; each bit may give its place (`bit`).
+   The display can name the bits itself (Picmap Live, State Vector), choose which are drawn as rows under the
+   time series, and name the one that means observation mode.
 4. **`map`**: refit progress (already proposed as `refit` events), and the map's points.
 
 ## Order of work (proposed)

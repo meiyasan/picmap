@@ -25,6 +25,17 @@ namespace Picmap.Live
         public byte[] reference;      // the reference picture of this second, as sent (a PNG), from a `reference` stream
         public byte[] flags;          // one byte a sample, each bit a flag, from a `flags` stream (see LiveManifest)
         public double flagsDt;
+        public int flagsBytes = 1;    // bytes a sample (1, 2 or 4, low byte first): a state vector of up to 32 bits
+        /// <summary>How many samples of flags this second holds.</summary>
+        public int FlagCount { get { return flags == null ? 0 : flags.Length / Math.Max(1, flagsBytes); } }
+        /// <summary>The state word of sample k.</summary>
+        public uint Flag(int k)
+        {
+            int w = Math.Max(1, flagsBytes), at = k * w;
+            uint v = 0;
+            for (int i = 0; i < w && i < 4 && at + i < flags.Length; i++) v |= (uint)flags[at + i] << (8 * i);
+            return v;
+        }
         public int rows, cols;
         public bool history;          // came from a range request
     }
@@ -141,7 +152,10 @@ namespace Picmap.Live
                     if (s.rows > 0 && s.cols > 0) s.planes = Math.Max(1, s.cwt.Length / (s.rows * s.cols));
                     break;
                 case "reference": s.reference = m.payload; return;                      // these never set the newest time
-                case "flags": s.flags = m.payload; s.flagsDt = m.header.Num("dt", 1.0 / 16); return;
+                case "flags":
+                    s.flags = m.payload; s.flagsDt = m.header.Num("dt", 1.0 / 16);
+                    { int w = (int)m.header.Num("bytes", 1); s.flagsBytes = w == 2 || w == 4 ? w : 1; }
+                    return;
             }
             double end = m.Type == "cwt" ? m.header.Num("t1", t0 + 1) : t0 + m.header.Num("n") * m.header.Num("dt", 0.001);
             if (!s.history && (!(end <= Newest) || !fromSeconds)) { Newest = end; fromSeconds = true; long ms = m.header.Num("ms") > 0 ? (long)m.header.Num("ms") : 0; if (ms > 0) newestMs[ifo] = ms; }

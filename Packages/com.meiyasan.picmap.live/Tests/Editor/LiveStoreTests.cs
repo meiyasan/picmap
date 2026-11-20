@@ -78,5 +78,31 @@ namespace Picmap.Live.Tests
             Assert.That(OrbitView.Zoom(10f, -1f), Is.EqualTo(10f / 0.9f).Within(1e-3f));
             Assert.That(OrbitView.Zoom(10f, 100f, 2f, 50f), Is.EqualTo(2f), "held at its nearest");
         }
+
+        [Test]
+        public void FlagsAreWordsOfTheirWidthAndBadByTheirBits()
+        {
+            var store = new LiveStore();
+            // one byte a sample when nothing is said
+            store.Take(Message("flags", 100, new byte[] { 1, 3 }));
+            LiveSecond one = store.At("H1", 100.5);
+            Assert.That(one.FlagCount, Is.EqualTo(2));
+            Assert.That(one.Flag(1), Is.EqualTo(3u));
+            // four bytes a sample, low byte first: bit 17 of the second word
+            LiveMessage wide = Message("flags", 101, new byte[] { 1, 0, 0, 0, 1, 0, 2, 0 });
+            wide.header["bytes"] = 4.0;
+            store.Take(wide);
+            LiveSecond four = store.At("H1", 101.5);
+            Assert.That(four.FlagCount, Is.EqualTo(2));
+            Assert.That(four.Flag(1), Is.EqualTo(1u | (1u << 17)));
+            var bits = new List<LiveBit>
+            {
+                new LiveBit { bit = 0, name = "observing", good = true },
+                new LiveBit { bit = 17, name = "injection", good = false }
+            };
+            Assert.That(LiveManifest.Bad(four.Flag(0), bits), Is.EqualTo(""));
+            Assert.That(LiveManifest.Bad(four.Flag(1), bits), Is.EqualTo("injection"));
+            Assert.That(LiveManifest.Bad(0u, bits), Is.EqualTo("not observing"));
+        }
     }
 }

@@ -5,12 +5,27 @@ namespace Picmap.Live
     /// <summary>
     /// What a source says its streams are (the Redis hash `picmap:manifest`): one field per stream, its value a
     /// JSON object - `kind` (series, tiles, reference, flags, events), `group` (the detector or sensor it belongs to),
-    /// `label`, `units`, `channels`, `axis` ({label, units, scale, from, to}), and for flags `bits` ([{name, good}]:
-    /// good true, the bit set is good; false, the bit set is bad). The field "_" says the rest: `noun` and `nouns`,
+    /// `label`, `units`, `channels`, `axis` ({label, units, scale, from, to}), and for flags `bits` ([{name, good, bit}]:
+    /// good true, the bit set is good; false, the bit set is bad; bit, its place in the word, else the order listed).
+    /// A flags entry holds one word a sample in `bits`, of `bytes` bytes (1, 2 or 4, low byte first; 1 when not said). The field "_" says the rest: `noun` and `nouns`,
     /// the words for what is found ("glitch", "glitches"), `group` and `groups` for what streams belong to
     /// ("detector", "detectors"). Picmap knows no stream by its name: what it shows of
     /// one, and how, comes from here; without a manifest it keeps to the producer layout it has always read.
     /// </summary>
+    /// <summary>One bit of a state vector: its place in the word (0 the lowest), its name, whether the bit set is
+    /// good, and whether it is drawn as a row of its own under the time series.</summary>
+    [System.Serializable]
+    public class LiveBit
+    {
+        [UnityEngine.Tooltip("The bit's place in the word: 0 the lowest, up to 31.")]
+        [UnityEngine.Range(0, 31)] public int bit;
+        public string name = "";
+        [UnityEngine.Tooltip("On: the bit set is good (observing, locked). Off: the bit set is bad (an injection, a fault).")]
+        public bool good = true;
+        [UnityEngine.Tooltip("Drawn as a row of its own under the time series.")]
+        public bool shown = true;
+    }
+
     public sealed class LiveManifest
     {
         readonly Dictionary<string, Dictionary<string, object>> streams = new Dictionary<string, Dictionary<string, object>>();
@@ -76,6 +91,31 @@ namespace Picmap.Live
             List<object> l = Of(stream).List("bits");
             if (l != null) foreach (object o in l) if (o is Dictionary<string, object> b) bits.Add(new KeyValuePair<string, bool>(b.Str("name"), b.Bool("good", true)));
             return bits;
+        }
+
+        /// <summary>A flags stream's bits with their places: `bit` when the source gives it, else the order they
+        /// are listed in.</summary>
+        public List<LiveBit> BitList(string stream)
+        {
+            var bits = new List<LiveBit>();
+            List<object> l = Of(stream).List("bits");
+            if (l != null) foreach (object o in l) if (o is Dictionary<string, object> b)
+                bits.Add(new LiveBit { bit = b.ContainsKey("bit") ? (int)b.Num("bit") : bits.Count, name = b.Str("name"), good = b.Bool("good", true), shown = b.Bool("shown", true) });
+            return bits;
+        }
+
+        /// <summary>Why a state word is bad (the names of its bad bits), "" when it is good; no bits known: 0 is
+        /// "no data".</summary>
+        public static string Bad(uint word, List<LiveBit> bits)
+        {
+            if (bits == null || bits.Count == 0) return word == 0 ? "no data" : "";
+            string why = "";
+            foreach (LiveBit b in bits)
+            {
+                bool set = (word & (1u << (b.bit & 31))) != 0;
+                if (set != b.good) why += (why.Length > 0 ? ", " : "") + (b.good ? "not " + b.name : b.name);
+            }
+            return why;
         }
 
         /// <summary>The word for one thing found, and for several: the source's, else "event", "events".</summary>
