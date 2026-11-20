@@ -164,11 +164,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 22e73e56336c4474198ae313dd836efe, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  itemHeaderApart: 0
   liveFade: 20
-  dataRoot: 
-  dataset: glitches
-  map: planes_umap2
-  colourBy: catalogue
+  liveArrival: 1.6
+  showReference: 1
+  dataRoot: PicmapData_v3
+  dataset: gravityspy_mj6
+  map: 
+  colourBy: 
   filters: []
   showPictures: 0
   pointSize: 1
@@ -200,11 +203,12 @@ MonoBehaviour:
   showLabels: 1
   mapSet: 
   layout: 0
-  dimensions: 2
+  dimensions: 3
   showInside: 0
   insideSum: 1
   insideMapping: 
-  attractMode: 1
+  gameView: 1
+  attractMode: 0
   pauseTime: 5
   attractSpeed: 27.2
   centreOnClick: 1
@@ -236,8 +240,130 @@ MonoBehaviour:
   repulsion: 1
   timeWindow: 0
   planeWeights: {x: 1, y: 1, z: 1}
+--- !u!1 &229706124
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 229706126}
+  - component: {fileID: 229706125}
+  m_Layer: 0
+  m_Name: Picmap HUD
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &229706125
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 229706124}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 69f6565b25d964585ba312a3552a5a52, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Picmap.Live::Picmap.Live.PicmapLiveHud
+  rightShare: 0.5
+  mapShare: 0.6
+  mapOnly: 0
+  pane: 2
+  scale: 0
+  zoomedOn: 
+  spanWas: 8
+  wasFollowing: 1
+  zoomFill: 0.25
+--- !u!4 &229706126
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 229706124}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &724275797
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 724275799}
+  - component: {fileID: 724275798}
+  m_Layer: 0
+  m_Name: Picmap Live
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &724275798
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 724275797}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 583aac8dc91f442f296b7e2904bd912a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Picmap.Live::Picmap.Live.PicmapLive
+  source: 0
+  archiveFolder: 
+  archiveCollection: glitches_ssl
+  archiveMap: umap3
+  host: 127.0.0.1
+  port: 6391
+  passwordFile: ~/.config/picmap/redis.pass
+  connect: 1
+  keptMinutes: 15
+  keptPictureMinutes: 5
+  detector: H1
+  window: 8
+  cursorAt: 0.2
+  splitBetas: 0
+  trainedOn: H1,L1
+  novelFrom: 2
+  classField: class
+  clusterField: class
+  confidenceField: 
+  viewer: {fileID: 1002}
+  refitAfter: 1024
+  askRefit: 0
+  playerKeys: 1
+--- !u!4 &724275799
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 724275797}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
   - {fileID: 1001}
+  - {fileID: 229706126}
+  - {fileID: 724275799}

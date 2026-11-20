@@ -5,7 +5,7 @@ project (the project formerly called Nodelink).
 
 ---
 
-You already built Picmap (`Packages/com.picmap.viewer/`): it loads collections
+You already built Picmap (`Packages/com.meiyasan.picmap/`): it loads collections
 and draws their UMAP / PCA / t-SNE maps. Use it as it is. This is the next
 piece: **Picmap Live**, a display of gravitational-wave detector data as it
 arrives. It shows the strain of each detector, its wavelet picture, and the
@@ -37,17 +37,17 @@ H1  L1  V1  K1   (one reader per detector, in parallel; or GWF files / a directo
 The weber side exists now (`tools/glitch_live.py`, replaying public data), but **build against a mock
 producer first** (below), so the display can be developed without the tunnel.
 If the data layout needs a change, write it down precisely in
-`Packages/com.picmap.live/PROTOCOL_CHANGES.md` rather than working around it.
+`Packages/com.meiyasan.picmap.live/PROTOCOL_CHANGES.md` rather than working around it.
 
 ## Package layout
 
-- `com.picmap.viewer` (yours, for sale) stays server-free and data-agnostic. Add only two generic
+- `com.meiyasan.picmap` (yours, for sale) stays server-free and data-agnostic. Add only two generic
   hooks, if it does not already have them:
   - **appending items at run time**: position, field values, an optional thumbnail; appended items
     carry a "live" flag and an age (for colour and fading); the point buffer grows;
   - **an optional full-resolution picture source** per item (an interface: given an item id and a
     view name, return a texture asynchronously). Without one, everything works as before.
-- `com.picmap.live` (new, depends on the viewer): the Redis client, the 2 x 2 layout, the panels.
+- `com.meiyasan.picmap.live` (new, depends on the viewer): the Redis client, the 2 x 2 layout, the panels.
   **Redis client**: write a small RESP2 client over `System.Net.Sockets.TcpClient` (it needs only
   `XREAD BLOCK`, `XRANGE`, `XREVRANGE`, `HGETALL`, `GET`, `XADD`): no dependency, no licence
   question, works under Mono and IL2CPP. Use StackExchange.Redis (MIT) only if it runs cleanly in
@@ -106,7 +106,7 @@ detector: `<IFO>/triggers.jsonl` (same fields; arrays as JSON lists), `<IFO>/png
 
 ## The mock producer (write it first)
 
-`Packages/com.picmap.live/Mock~/mock_producer.py` (Python 3 + `redis` package, against a local
+`Packages/com.meiyasan.picmap.live/Mock~/mock_producer.py` (Python 3 + `redis` package, against a local
 `redis-server`, e.g. from Homebrew): fills every key above at real rates for two to four detectors:
 Gaussian envelopes, noise tiles (values mostly below 20) with occasional synthetic glitches (a
 bright vertical streak, a low horizontal arch), a trigger every few seconds at `xyz` near random
@@ -143,9 +143,9 @@ whitening and the calibrated wavelet significance stay on weber.
 
 ## How to work
 
-1. The two generic hooks in `com.picmap.viewer`, verified in Play mode on existing collections.
+1. The two generic hooks in `com.meiyasan.picmap`, verified in Play mode on existing collections.
 2. The mock producer.
-3. `com.picmap.live`: RESP client + `live:meta`; strain panel; wavelet panel (live, then fixed
+3. `com.meiyasan.picmap.live`: RESP client + `live:meta`; strain panel; wavelet panel (live, then fixed
    views with R/G/B); live points on the map; selection across panels; detail overlay; file mode.
 4. Report after each step what works, what you verified by running it, and what does not yet.
 
@@ -201,4 +201,17 @@ different job: here the three axes are one detector's three Morse betas.
 - In the editor each panel is a window of its own (Picmap > Live > ...), docked as the user likes.
 
 What this display wants that the producer does not send yet is in
-`Packages/com.picmap.live/PROTOCOL_CHANGES.md`.
+`Packages/com.meiyasan.picmap.live/PROTOCOL_CHANGES.md`.
+
+# Addendum from the laptop (2026-11-20): the monitoring screen
+
+The Game view is now the monitoring screen (`PicmapLiveHud`; described in the package's README). What it
+changed in this document's terms:
+
+- Every detector at once, one lane each, not one at a time; a detection common to several is marked in each.
+- Any number of channels (the six Q planes of MJ6 as well as the three betas), superimposed, each switched on
+  or off; see `PROTOCOL_CHANGES.md` for what the stream may carry.
+- The map is the Gravity Spy collection (`gravityspy_mj6`, map `umap3`), fitted on those glitches alone;
+  detections are placed on it and it is not refitted from here.
+- A detection goes on the map when the cursor reaches it, not when the stream brings it.
+- Kinds of detection (a glitch, a gravitational wave) are counted apart, from the trigger's `kind`.

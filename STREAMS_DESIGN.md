@@ -92,7 +92,7 @@ It doubles as a guided example for the colleague learning Unity: a README walks 
 | Package | Holds |
 |---|---|
 | `com.meiyasan.picmap` | the map (viewer), its writer, the plots' renderer (`PicmapDraw`) |
-| `com.picmap.live` → streams | the source, the manifest, the built-in server, the views (series, tiles, reference, flags, events, stats, player), the Streams window |
+| `com.meiyasan.picmap.live` → streams | the source, the manifest, the built-in server, the views (series, tiles, reference, flags, events, stats, player), the Streams window |
 | samples | the two scenes and their sample data |
 
 **RootView** stays the ROOT Unity project's own: it shows ROOT in Unity. Picmap neither copies it

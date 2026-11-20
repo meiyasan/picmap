@@ -31,3 +31,9 @@ mono_crash.*.json
 
 # DevShare's plan, kept on this Mac
 /DEVSHARE_PLAN.md
+/PicmapData/
+/PicmapData.download/
+/PicmapData_v3/
+
+# Python caches
+__pycache__/
