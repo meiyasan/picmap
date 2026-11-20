@@ -62,7 +62,7 @@ namespace Picmap.Live
         GameObject docObject;
         UIE.UIDocument doc;
         UIE.PanelSettings panelSettings;
-        UIE.VisualElement screen, mainFrame, listFrame, mapFrame, card, cardRows, status;
+        UIE.VisualElement screen, mainFrame, listFrame, mapFrame, timeFrame, card, cardRows, status;
         // Forge Toolkit's HUD kit (decoupled): rows of switches, and the handles between the blocks
         HudSwitches paneTabs, ifoTabs, mapTools;
         HudHandle handleUpright, handleLevel;
@@ -72,6 +72,8 @@ namespace Picmap.Live
         readonly List<int> hiddenChannels = new List<int>();        // channels left out, by their place
         RectTransform listPanel;
         PicmapLiveSummaryPanel listPart;
+        RectTransform timelinePanel;
+        PicmapLiveTimelinePanel timelinePart;
         PicmapMapPanel mapPart;
         UIE.Label cardClass, cardNote, mainNote;
         UIE.VisualElement cardSwatch;
@@ -166,10 +168,14 @@ namespace Picmap.Live
             tracesPanel.view.showCwt = false;                // the picture has its own panel here
             tracesPanel.view.everyDetector = true;           // one lane per detector, what they found in common across them
             listPanel = Panel("Detections", out listPart);
+            timelinePanel = Panel("Timeline", out timelinePart);
+            timelinePart.background = Ground;
+            timelinePart.view.hide = hiddenIfos;
+            timelinePart.view.passes = t => listPart.view.Passes(t);
             tracesPanel.background = referencePanel.background = listPart.background = Ground;
             tracesPanel.view.hide = referencePanel.view.hide = listPart.view.hide = hiddenIfos;
             listPart.view.compact = true;                    // the essentials alone
-            listPart.view.FilterChanged = FilterMap;         // the classes chosen there are the ones the map shows
+            listPart.view.FilterChanged = () => { FilterMap(); if (timelinePart != null) timelinePart.Redraw(); };         // the classes chosen there are the ones the map shows
             tracesPanel.view.hideChannels = hiddenChannels;
             tracesPanel.view.noSwitch = true;                // superimposed always: the channels' switches choose what is in it
             BuildPanel(flags);
@@ -247,7 +253,7 @@ namespace Picmap.Live
 
             // the three parts' frames: lines alone, the panels under them stay pressable; a word in each while it
             // has nothing to show
-            mainFrame = Frame(); listFrame = Frame(); mapFrame = Frame();
+            mainFrame = Frame(); listFrame = Frame(); mapFrame = Frame(); timeFrame = Frame();
             mainNote = Note(mainFrame);
 
             // what the left side shows: the running time series, or the glitch picture
@@ -403,6 +409,7 @@ namespace Picmap.Live
             if (tracesPanel != null) tracesPanel.Redraw();
             if (referencePanel != null) referencePanel.Redraw();
             if (listPart != null) listPart.Redraw();
+            if (timelinePart != null) timelinePart.Redraw();
             lastAgain = 0; Again();
         }
 
@@ -435,12 +442,13 @@ namespace Picmap.Live
 
         // -- where everything is: the time series over the top, under it the CWT with its classification at the left
         // and the map at the right; the bar at the top right -----------------------------------------------
+        Rect timelineRect;
         Rect mainRect, tabsRect, cardRect, listRect, mapRect, barRect, statusRect;
         bool mainIn = true, listIn = true, cardIn = true;      // the blocks there is room for (a block squeezed out is not drawn)
 
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
-        const float CardH = 132f;
+        const float CardH = 132f, TimelineH = 78f;
 
         // The left: the tabs, then the time series (or the glitch picture) down the whole height. The right, from
         // the top: the status and the bar in the corner, the detection shown, the detections, the map.
@@ -453,7 +461,9 @@ namespace Picmap.Live
             statusRect = new Rect(rx, Margin, Mathf.Max(60f, barRect.x - Gap - rx), BarH);
             float top = Margin + BarH + Gap;
             tabsRect = new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 310f, 34f);
-            mainRect = new Rect(Margin, top, rx - Gap - Margin, H - top - Margin);
+            // the left side: the lanes, and under them the time kept in one strip
+            timelineRect = new Rect(Margin, H - Margin - TimelineH, rx - Gap - Margin, TimelineH);
+            mainRect = new Rect(Margin, top, rx - Gap - Margin, timelineRect.y - Gap - top);
             // the right side, from the top: the detection shown, the detections, the map. A block with no room left
             // for it is left out whole, and the map takes its place: nothing is ever drawn squeezed or over another.
             float room = H - top - Margin;
@@ -496,6 +506,7 @@ namespace Picmap.Live
             if (tracesPanel != null && tracesPanel.view.pictures != (pane == 2)) { tracesPanel.view.pictures = pane == 2; tracesPanel.Redraw(); }
             Place(picturePanel, Inset(mainRect, 6f), live && mainIn && pane == 1);
             Place(listPanel, Inset(listRect, 6f), live && listIn);
+            Place(timelinePanel, Inset(timelineRect, 6f), live && mainIn);
         }
 
         static void Put(UIE.VisualElement e, Rect r, bool shown)
@@ -518,6 +529,7 @@ namespace Picmap.Live
             if (panelSettings != null && !Mathf.Approximately(panelSettings.scale, S)) panelSettings.scale = S;
             Put(mainFrame, mainRect, mainIn);
             Put(listFrame, listRect, listIn);
+            Put(timeFrame, timelineRect, mainIn);
             Put(mapFrame, mapRect, false);          // the map stands free: no line round it
             Put(paneTabs, tabsRect, mainIn);
             ifoTabs.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
@@ -725,7 +737,7 @@ namespace Picmap.Live
             EventType t = e.type;
             if (t != EventType.MouseDown && t != EventType.MouseUp && t != EventType.MouseDrag && t != EventType.MouseMove && t != EventType.ScrollWheel) return false;
             if (PicmapLive.Current == null) return false;
-            Rect main = Inset(mainRect, 6f), lr = Inset(listRect, 6f);
+            Rect main = Inset(mainRect, 6f), lr = Inset(listRect, 6f), tl = Inset(timelineRect, 6f);
             if (pressedPanel != null && (t == EventType.MouseDrag || t == EventType.MouseUp))
             {
                 pressedPanel.Press(t == EventType.MouseUp ? LivePointer.Up : LivePointer.Drag, e.mousePosition - pressedRect.position, e.button);
@@ -738,10 +750,12 @@ namespace Picmap.Live
             {
                 if (mainIn && main.Contains(e.mousePosition)) { panel = pane != 1 ? (PicmapLiveCanvasPanel)tracesPanel : referencePanel; r = main; }
                 else if (listIn && lr.Contains(e.mousePosition)) { panel = listPart; r = lr; }
+                else if (mainIn && tl.Contains(e.mousePosition)) { panel = timelinePart; r = tl; }
             }
             if (tracesPanel != null && panel != tracesPanel) tracesPanel.Hover(null);
             if (referencePanel != null && panel != referencePanel) referencePanel.Hover(null);
             if (listPart != null && panel != listPart) listPart.Hover(null);
+            if (timelinePart != null && panel != timelinePart) timelinePart.Hover(null);
             if (panel == null) return false;
             Vector2 p = e.mousePosition - r.position;
             if (t == EventType.MouseDown) { pressedPanel = panel; pressedRect = r; panel.Press(LivePointer.Down, p, e.button); }

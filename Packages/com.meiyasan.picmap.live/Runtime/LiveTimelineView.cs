@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Picmap.Live
+{
+    /// <summary>
+    /// The time kept, in one strip: one lane per group (a detector), a mark per detection in its class's colour
+    /// (taller for what is not the source's usual thing: a gravitational wave), the span the other panels show as
+    /// a pale window, and the cursor. Press or drag: the cursor there (past the newest data: live again); press a
+    /// mark: that detection, everywhere.
+    /// </summary>
+    [Serializable]
+    public class LiveTimelineView : LiveView
+    {
+        static readonly Color Ground = new Color(0.07f, 0.08f, 0.1f, 1f);
+        static readonly Color Ink = new Color(0.86f, 0.88f, 0.92f);
+        static readonly Color Dim = new Color(0.58f, 0.62f, 0.68f);
+        const float Left = 58f, Right = 8f, Under = 16f;
+
+        /// <summary>Groups left out (shared with the screen's own switches); none: all shown.</summary>
+        [NonSerialized] public List<string> hide;
+        /// <summary>Whether a detection is among those the screen is restricted to (none given: all are); the
+        /// others are drawn pale.</summary>
+        [NonSerialized] public Func<LiveTrigger, bool> passes;
+
+        [NonSerialized] Rect track;
+        [NonSerialized] double from, to;
+        [NonSerialized] bool built, dragging;
+
+        public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
+        {
+            d.Rect(area, Ground);
+            track = new Rect(area.x + Left, area.y + 4f, area.width - Left - Right, area.height - Under - 6f);
+            built = false;
+            LiveStore s = live.store;
+            double oldest = s.Oldest, newest = s.Newest;
+            if (double.IsNaN(newest) || double.IsNaN(oldest) || !(newest > oldest) || track.width < 20f || track.height < 6f) return;
+            from = oldest; to = newest;
+            built = true;
+            d.Rect(track, Color.black);
+            Rect tr = track;
+            double f0 = from, span = to - from;
+            Func<double, float> X = t => tr.x + (float)((t - f0) / span) * tr.width;
+
+            var groups = new List<string>();
+            foreach (string g in live.Detectors) if (hide == null || !hide.Contains(g)) groups.Add(g);
+            if (groups.Count == 0) groups.Add(live.detector);
+            float laneH = track.height / groups.Count;
+
+            // the span the other panels show
+            live.Span(out double a, out double b);
+            if (!double.IsNaN(b))
+            {
+                float x0 = Mathf.Max(track.x, X(a)), x1 = Mathf.Min(track.xMax, X(b));
+                if (x1 > x0) d.Rect(new Rect(x0, track.y, Mathf.Max(2f, x1 - x0), track.height), new Color(1f, 1f, 1f, 0.10f));
+            }
+            d.BeginLines(track);
+            for (int k = 0; k < groups.Count; k++)
+            {
+                float y0 = k * laneH;
+                if (k > 0) d.Line(0f, y0, track.width, y0, new Color(1f, 1f, 1f, 0.10f));
+                foreach (LiveTrigger t in s.Between(from, to, groups[k]))
+                {
+                    Color c = live.ClassColour(t.cls);
+                    bool special = !string.IsNullOrEmpty(t.kind);
+                    bool on = passes == null || passes(t);
+                    c.a = t.id == live.Selected ? 1f : on ? 0.85f : 0.18f;
+                    float x = X(t.gps) - track.x;
+                    // the usual thing: the lane's lower two thirds; anything else: its whole height
+                    float top = special ? y0 + 1f : y0 + laneH * 0.34f;
+                    d.Line(x, top, x, y0 + laneH - 1f, c);
+                    if (special || t.id == live.Selected) d.Line(x + 1f, top, x + 1f, y0 + laneH - 1f, c);
+                }
+            }
+            d.EndLines();
+            for (int k = 0; k < groups.Count; k++)
+                d.Text(new Rect(area.x + 4f, track.y + k * laneH + laneH * 0.5f - 8f, Left - 10f, 16f), groups[k], PicmapFont.Small, groups[k] == live.detector ? Ink : Dim);
+            // the cursor, and the ends in words
+            if (!double.IsNaN(live.Cursor))
+            {
+                float cx = Mathf.Clamp(X(live.Cursor), track.x, track.xMax - 1f);
+                d.Rect(new Rect(cx, track.y, 2f, track.height), LiveAxes.Cursor);
+            }
+            double kept = to - from;
+            d.Text(new Rect(track.x, track.yMax + 1f, 160f, 14f), kept >= 90 ? "-" + (kept / 60.0).ToString("0") + " min" : "-" + kept.ToString("0") + " s", PicmapFont.Small, Dim);
+            d.Text(new Rect(track.xMax - 160f, track.yMax + 1f, 160f, 14f), "now", PicmapFont.SmallTopRight, Dim);
+            // under the pointer: how long ago
+            if (pointer.HasValue && track.Contains(pointer.Value))
+            {
+                double t = from + (pointer.Value.x - track.x) / track.width * span;
+                d.Rect(new Rect(pointer.Value.x, track.y, 1f, track.height), new Color(1f, 1f, 1f, 0.35f));
+                string ago = (to - t) >= 90 ? ((to - t) / 60.0).ToString("0.0") + " min ago" : (to - t).ToString("0") + " s ago";
+                float w = d.Size(ago, PicmapFont.Small).x;
+                d.Text(new Rect(Mathf.Clamp(pointer.Value.x - w * 0.5f, track.x + 170f, track.xMax - 170f - w), track.yMax + 1f, w + 4f, 14f), ago, PicmapFont.Small, Ink);
+            }
+        }
+
+        public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
+        {
+            if (!built || button != 0) return false;
+            if (kind == LivePointer.Down)
+            {
+                if (!track.Contains(p)) return false;
+                // the right end is "now": live again, whatever mark stands there
+                if (p.x >= track.xMax - 6f) { live.Follow(); return true; }
+                dragging = true;
+                double span = to - from;
+                // a mark under the pointer: that detection
+                LiveTrigger hit = null; float best = 4f;
+                foreach (LiveTrigger t in live.store.Between(from, to))
+                {
+                    if (hide != null && hide.Contains(t.ifo)) continue;
+                    float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - p.x);
+                    if (dx <= best) { best = dx; hit = t; }
+                }
+                if (hit != null) { dragging = false; live.Select(hit.id); live.GlideTo(hit.gps); return true; }
+                Go(live, p);
+                return true;
+            }
+            if (kind == LivePointer.Drag && dragging) { Go(live, p); return true; }
+            if (kind == LivePointer.Up && dragging) { dragging = false; return true; }
+            return false;
+        }
+
+        void Go(PicmapLive live, Vector2 p)
+        {
+            double t = from + Mathf.Clamp01((p.x - track.x) / track.width) * (to - from);
+            // at the right end: live again
+            if (p.x >= track.xMax - 3f) live.Follow(); else live.MoveTo(t);
+        }
+    }
+}

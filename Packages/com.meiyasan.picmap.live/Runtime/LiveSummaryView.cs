@@ -30,7 +30,8 @@ namespace Picmap.Live
 
         static string ClassOf(LiveTrigger t) { return string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls; }
 
-        bool Passes(LiveTrigger t)
+        /// <summary>Whether a detection is among those the list holds now (its detector shown, its class and kind chosen).</summary>
+        public bool Passes(LiveTrigger t)
         {
             if (Hidden(t)) return false;
             if (onlyClasses != null && onlyClasses.Count > 0 && !onlyClasses.Contains(ClassOf(t))) return false;
@@ -313,7 +314,7 @@ namespace Picmap.Live
             if (kind != LivePointer.Down || button != 0 || rows == null) return false;
             if (compact)
             {
-                if (tileRects != null) foreach (var t in tileRects) if (t.Key.Contains(p)) { onlyKind = onlyKind == t.Value ? null : t.Value; scroll = 0f; return true; }
+                if (tileRects != null) foreach (var t in tileRects) if (t.Key.Contains(p)) { onlyKind = onlyKind == t.Value ? null : t.Value; scroll = 0f; if (FilterChanged != null) FilterChanged(); return true; }
                 if (classRows != null) foreach (var c in classRows)
                     if (c.Key.Contains(p))
                     {
