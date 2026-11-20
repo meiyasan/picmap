@@ -92,6 +92,76 @@ namespace Picmap
         public string title;         // "frequency"
         public string unit;          // "Hz"
         public bool log;             // the picture is drawn on a logarithmic scale along it
+        public float lo, hi;         // where the picture's edges are along it, when every picture has the same (else 0, 0)
+
+        public bool HasRange { get { return hi > lo; } }
+    }
+
+    /// <summary>A picture made of several views side by side (dataset.json: picture_layout): `grid` columns and
+    /// rows, filled row by row from the top left; each view has its own axes, else the layout's.</summary>
+    [Serializable]
+    public class PicPictureLayout
+    {
+        public int[] grid;           // columns, rows
+        public PicAxis x, y;         // the axes of every view that names none of its own
+        public PicLayoutView[] views;
+
+        public int Columns { get { return grid != null && grid.Length >= 2 ? Mathf.Max(1, grid[0]) : 1; } }
+        public int Rows { get { return grid != null && grid.Length >= 2 ? Mathf.Max(1, grid[1]) : 1; } }
+        public bool Usable { get { return views != null && views.Length > 0 && views.Length <= Columns * Rows; } }
+        public PicAxis X(int k) { return k < views.Length && views[k].x != null && views[k].x.HasRange ? views[k].x : x; }
+        public PicAxis Y(int k) { return k < views.Length && views[k].y != null && views[k].y.HasRange ? views[k].y : y; }
+    }
+
+    [Serializable]
+    public class PicLayoutView
+    {
+        public string title;
+        public PicAxis x, y;
+    }
+
+    /// <summary>The axes every full picture of the dataset is drawn on (dataset.json: full_image_axes).</summary>
+    [Serializable]
+    public class PicImageAxes
+    {
+        public PicAxis x, y;
+
+        public bool Usable { get { return x != null && y != null && x.HasRange && y.HasRange; } }
+    }
+
+    /// <summary>Where an item's own extent is on its full pictures (dataset.json: full_image_box): the names of the
+    /// number fields holding its two edges along x and along y, in the axes' units.</summary>
+    [Serializable]
+    public class PicImageBox
+    {
+        public string[] x, y;
+
+        public bool Usable { get { return x != null && x.Length == 2 && y != null && y.Length == 2; } }
+    }
+
+    /// <summary>A full picture made by adding grey views in colours (dataset.json: full_image_mix): `view` is the
+    /// view it stands for; each plane is a grey view and the colour it is added in ("#ff0000").</summary>
+    [Serializable]
+    public class PicImageMix
+    {
+        public string view;
+        public PicMixPlane[] planes;
+
+        public bool Usable { get { return !string.IsNullOrEmpty(view) && planes != null && planes.Length > 0; } }
+    }
+
+    [Serializable]
+    public class PicImageState
+    {
+        public string title;
+        public string suffix;
+    }
+
+    [Serializable]
+    public class PicMixPlane
+    {
+        public string view;
+        public string color;
     }
 
     /// <summary>The pictures' own axes: each picture covers its own stretch of them. The file holds, per item,
@@ -134,6 +204,18 @@ namespace Picmap
         public string full_image_url;
         public string[] full_image_views;     // the views, put in for {view} (none: one picture per item)
         public string[] full_image_titles;    // how each view is called on screen (none: as in the address)
+        public string picture_title;          // one line said above an item's own picture (its tile): what it is (optional)
+        public string full_image_title;       // one line said above its full pictures (optional)
+        public PicImageAxes full_image_axes;  // the axes all full pictures are on (optional)
+        public PicImageBox full_image_box;    // the fields giving an item's own extent on them (optional)
+        public PicImageMix full_image_mix;    // a view made by adding grey views in colours (optional)
+        // the same pictures in other states (after the glitch is removed, the removed pixels set to zero...): each a
+        // suffix put after every view's name ("Q1" + "_cleaned"); the first is usually the pictures as they are, ""
+        public PicImageState[] full_image_states;
+        public PicPictureLayout picture_layout;   // the tiles are several views in a grid, each on its axes (optional)
+        // another collection drawn under this one, in the same map frame (its folder): e.g. a labelled catalogue
+        public string reference;
+        public string reference_title;        // what that collection is called in a word ("Gravity Spy"): said once, as "catalogue"
     }
 
     /// <summary>mappings.json, beside dataset.json, written by the Picmap Writer (optional): the order and names

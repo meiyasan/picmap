@@ -18,6 +18,13 @@ namespace Picmap
     {
         public PicmapToolbar() : base(Ids()) { }
 
+        public override void OnCreated()
+        {
+            base.OnCreated();
+            // an icon in the view's overlay bar, not the name's initials
+            collapsedIcon = PicmapIcons.Map;
+        }
+
         static string[] Ids()
         {
             var ids = new List<string>();
@@ -261,6 +268,23 @@ namespace Picmap
         {
             float[] pts = { 7, 22, 10, 25, 12, 20, 8, 17, 21, 24, 24, 21, 25, 26, 19, 9, 23, 11, 15, 7, 26, 8, 16, 14 };
             for (int k = 0; k < pts.Length; k += 2) Dot(px, pts[k], pts[k + 1], 2.6f);
+        });
+
+        /// <summary>The item held: a picture in its frame, a glitch standing in it.</summary>
+        public static Texture2D Item => Get("item", px =>
+        {
+            Line(px, 5, 5, 27, 5, 2f); Line(px, 27, 5, 27, 27, 2f); Line(px, 27, 27, 5, 27, 2f); Line(px, 5, 27, 5, 5, 2f);
+            // wide at its foot, thin at its top, as a short glitch is on a time-frequency picture
+            Line(px, 11, 10, 21, 10, 2.4f);
+            Line(px, 14, 13, 18, 13, 2.2f);
+            Line(px, 16, 13, 16, 23, 2.2f);
+        });
+
+        /// <summary>Live: a trace running, with a burst in it.</summary>
+        public static Texture2D Live => Get("live", px =>
+        {
+            float[] y = { 16, 16, 17, 15, 16, 21, 8, 25, 11, 18, 15, 16, 17, 16 };
+            for (int k = 1; k < y.Length; k++) Line(px, 3f + 2f * (k - 1), y[k - 1], 3f + 2f * k, y[k], 2.2f);
         });
 
         /// <summary>The writer: a pen over lines.</summary>

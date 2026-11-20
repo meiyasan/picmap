@@ -275,6 +275,19 @@ namespace Picmap
             }, new Rect(8f, 6f, w - 16f, h - 12f), d);
         }
 
+        /// <summary>The rings of the items just added, for the view of a camera drawn at `pixels` per unit, `w` by
+        /// `h` units (a Map panel): see ArrivalsInto.</summary>
+        public void ArrivalsInto(PicmapDraw d, Camera c, float pixels, float w, float h)
+        {
+            if (c == null) return;
+            float th = c.pixelHeight;
+            ArrivalsInto(d, q =>
+            {
+                Vector3 sp = c.WorldToScreenPoint(MapToWorld(q));
+                return sp.z > 0f ? new Vector2(sp.x / pixels, (th - sp.y) / pixels) : new Vector2(-9999f, -9999f);
+            }, new Rect(0f, 0f, w, h));
+        }
+
         void Plate(Rect r, string text, Color colour)
         {
             GUI.color = new Color(colour.r * 0.45f, colour.g * 0.45f, colour.b * 0.45f, 0.9f);
@@ -399,24 +412,157 @@ namespace Picmap
                 return got != current ? got : -1;
             }
 #endif
-            int picked = -1;
-            bool open = openDrop == id;
+            // In the Game view and a build: a field with its arrow inside; pressed, the list floats over everything
+            // under it (above it where the screen has no room below), drawn and pressed by PopupDraw / PopupInput.
             float full = width + (label != null ? labelWidth + 4f : 0f);
             GUILayout.BeginHorizontal(GUILayout.Width(full));
             if (label != null) GUILayout.Label(label, labelStyle ?? GUI.skin.label, GUILayout.Width(labelWidth));
-            if (GUILayout.Button(shown, drop, GUILayout.Width(width - 26f))) Later(() => openDrop = open ? "" : id);
-            if (GUILayout.Button(open ? "^" : "v", GUILayout.Width(22f))) Later(() => openDrop = open ? "" : id);
+            Rect field = GUILayoutUtility.GetRect(width, 24f, GUILayout.Width(width), GUILayout.Height(24f));
             GUILayout.EndHorizontal();
-            if (!open) return -1;
-            GUILayout.BeginVertical(dropBox, GUILayout.Width(full));
-            for (int k = 0; k < options.Count; k++)
+            bool isOpen = popupId == id;
+            Event ev = Event.current;
+            if (ev.type == EventType.Repaint)
             {
-                GUI.color = k == current ? new Color(0.6f, 0.9f, 1f) : Color.white;
-                if (GUILayout.Button(options[k], dropItem, GUILayout.Width(full - 12f))) { picked = k; Later(() => openDrop = ""); }
+                TipStyles();
+                bool over = field.Contains(ev.mousePosition);
+                GUI.color = isOpen ? new Color(0.30f, 0.36f, 0.46f, 1f) : over ? new Color(0.26f, 0.28f, 0.33f, 1f) : new Color(0.19f, 0.21f, 0.25f, 1f);
+                GUI.DrawTexture(field, white);
+                GUI.color = new Color(1f, 1f, 1f, 0.12f);
+                GUI.DrawTexture(new Rect(field.x, field.yMax - 1f, field.width, 1f), white);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(field.x + 8f, field.y, field.width - 30f, field.height), shown, small);
+                // the arrow: a small triangle drawn as lines (no glyph a font may lack), pointing up while open
+                float cx = field.xMax - 13f, cy = field.center.y;
+                GUI.color = new Color(0.85f, 0.87f, 0.9f, 1f);
+                for (int row = 0; row < 5; row++)
+                {
+                    float half = isOpen ? row : 4 - row;
+                    GUI.DrawTexture(new Rect(cx - half, cy - 2f + row, 2f * half + 1f, 1f), white);
+                }
+                GUI.color = Color.white;
+            }
+            if (popupAsked == id && ev.type == EventType.Repaint)
+            {
+                // opened from code: where the field is drawn now (only a drawing knows it)
+                popupAsked = null;
+                popupId = id;
+                popupScreen = field;
+                popupOptions = new List<string>(options).ToArray();
+                popupCurrent = current;
+                popupScroll = Mathf.Max(0f, current - 4f);
+            }
+            else if (ev.type == EventType.MouseDown && ev.button == 0 && field.Contains(ev.mousePosition))
+            {
+                PopupPresses++;
+                if (isOpen) popupId = null;
+                else
+                {
+                    popupId = id;
+                    popupScreen = field;
+                    popupOptions = new List<string>(options).ToArray();
+                    popupCurrent = current;
+                    popupScroll = Mathf.Max(0f, current - 4f);              // the current one in view
+                }
+                ev.Use();
+                dirty = true;
+                if (Changed != null) Changed();          // drawn again now: without Play nothing else redraws the Game view
+            }
+            if (popupPickedFor == id) { popupPickedFor = null; return popupPicked != current ? popupPicked : -1; }
+            return -1;
+        }
+
+        // -- the list of a field opened in the Game view, floating over everything ----------------------------
+        [NonSerialized] string popupId, popupPickedFor;
+        [NonSerialized] Rect popupScreen;                        // the field, in the frame of the part that drew it
+        [NonSerialized] string[] popupOptions;
+        [NonSerialized] int popupCurrent, popupPicked;
+        [NonSerialized] float popupScroll;
+        const float PopupRow = 22f;
+
+        /// <summary>Presses on a select field of the Game view so far (to check the presses reach it).</summary>
+        public static int PopupPresses, PopupPicks;
+
+        [NonSerialized] string popupAsked;
+
+        /// <summary>Opens a select field's list as a press on it would (at its next drawing): "itemlabel" for the label.</summary>
+        public void OpenPopup(string id) { popupAsked = id; if (Changed != null) Changed(); }
+
+        /// <summary>True while a field's list is open (in the Game view).</summary>
+        public bool PopupOpen { get { return popupId != null; } }
+
+        // where the open list is: under its field, in the frame of the part that drew it (the list is drawn and pressed
+        // at the end and the start of that same part, so no conversion between frames is needed)
+        Rect PopupRect(out Rect field, out int shownRows)
+        {
+            field = popupScreen;
+            shownRows = Mathf.Min(popupOptions.Length, 12);
+            return new Rect(field.x, field.yMax + 2f, field.width, shownRows * PopupRow + 6f);
+        }
+
+        /// <summary>The open list takes the mouse before anything under it: call it first in a drawing of the Game
+        /// view (before the panels), in the same units as the drawing. True when it used the event.</summary>
+        public bool PopupInput()
+        {
+            if (popupId == null || popupOptions == null) return false;
+            Event e = Event.current;
+            Rect list = PopupRect(out Rect field, out int rows);
+            float most = Mathf.Max(0f, popupOptions.Length - rows);
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { popupId = null; e.Use(); return true; }
+            if (e.type == EventType.ScrollWheel && list.Contains(e.mousePosition)) { popupScroll = Mathf.Clamp(popupScroll + e.delta.y * 0.35f, 0f, most); e.Use(); return true; }
+            if (e.type == EventType.MouseMove && list.Contains(e.mousePosition)) return true;           // the row under the mouse is lit
+            if (e.type != EventType.MouseDown) return false;
+            if (list.Contains(e.mousePosition))
+            {
+                int k = Mathf.FloorToInt(popupScroll) + Mathf.FloorToInt((e.mousePosition.y - list.y - 3f) / PopupRow);
+                if (k >= 0 && k < popupOptions.Length) { popupPicked = k; popupPickedFor = popupId; PopupPicks++; }
+                popupId = null;
+            }
+            else if (!field.Contains(e.mousePosition)) popupId = null;          // a press elsewhere closes it (and does nothing else)
+            else return false;                                                   // on its own field: the field closes it
+            e.Use();
+            dirty = true;
+            if (Changed != null) Changed();
+            return true;
+        }
+
+        /// <summary>The open list, over everything: call it last in a drawing of the Game view.</summary>
+        public void PopupDraw()
+        {
+            if (popupId == null || popupOptions == null || Event.current.type != EventType.Repaint) return;
+            Textures(); TipStyles();
+            Rect list = PopupRect(out Rect field, out int rows);
+            popupScroll = Mathf.Clamp(popupScroll, 0f, Mathf.Max(0f, popupOptions.Length - rows));
+            GUI.color = new Color(0f, 0f, 0f, 0.45f);
+            GUI.DrawTexture(new Rect(list.x + 2f, list.y + 3f, list.width, list.height), white);         // a shadow
+            GUI.color = Color.white;
+            GUI.DrawTexture(list, dark);                 // the panels' own black
+            GUI.color = new Color(0.16f, 0.17f, 0.21f, 0.55f);
+            GUI.DrawTexture(list, white);
+            GUI.color = new Color(1f, 1f, 1f, 0.14f);
+            GUI.DrawTexture(new Rect(list.x, list.y, list.width, 1f), white); GUI.DrawTexture(new Rect(list.x, list.yMax - 1f, list.width, 1f), white);
+            GUI.DrawTexture(new Rect(list.x, list.y, 1f, list.height), white); GUI.DrawTexture(new Rect(list.xMax - 1f, list.y, 1f, list.height), white);
+            GUI.color = Color.white;
+            int first = Mathf.FloorToInt(popupScroll);
+            Vector2 m = Event.current.mousePosition;
+            for (int r = 0; r < rows && first + r < popupOptions.Length; r++)
+            {
+                int k = first + r;
+                Rect row = new Rect(list.x + 3f, list.y + 3f + r * PopupRow, list.width - 6f, PopupRow);
+                if (row.Contains(m)) { GUI.color = new Color(0.30f, 0.42f, 0.60f, 1f); GUI.DrawTexture(row, white); }
+                else if (k == popupCurrent) { GUI.color = new Color(1f, 1f, 1f, 0.08f); GUI.DrawTexture(row, white); }
+                GUI.color = k == popupCurrent ? new Color(1f, 0.86f, 0.45f) : Color.white;
+                GUI.Label(new Rect(row.x + 8f, row.y, row.width - 16f, row.height), popupOptions[k], small);
             }
             GUI.color = Color.white;
-            GUILayout.EndVertical();
-            return picked;
+            // more above or below: a thin bar on the right says where the rows shown are
+            if (popupOptions.Length > rows)
+            {
+                float track = list.height - 8f, size = track * rows / popupOptions.Length;
+                float y = list.y + 4f + (track - size) * (popupScroll / Mathf.Max(1f, popupOptions.Length - rows));
+                GUI.color = new Color(1f, 1f, 1f, 0.25f);
+                GUI.DrawTexture(new Rect(list.xMax - 5f, y, 3f, size), white);
+                GUI.color = Color.white;
+            }
         }
 
         [NonSerialized] GUISkin ownSkin, skinWas, stylesFor;
@@ -427,6 +573,36 @@ namespace Picmap
             Texture2D t = new Texture2D(1, 1);
             t.SetPixel(0, 0, c); t.Apply();
             t.hideFlags = HideFlags.HideAndDontSave;
+            return t;
+        }
+
+        // how far inside a rounded rectangle w x h (corner radius r) the pixel (x, y)'s middle is
+        static float RoundedInside(int x, int y, int w, int h, float r)
+        {
+            float cx = Mathf.Clamp(x + 0.5f, r, w - r), cy = Mathf.Clamp(y + 0.5f, r, h - r);
+            return r - Mathf.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
+        }
+
+        // how far the pixel (x, y) is from the stroke from (x0, y0) to (x1, y1)
+        static float ToStroke(float x, float y, float x0, float y0, float x1, float y1)
+        {
+            float dx = x1 - x0, dy = y1 - y0;
+            float t = Mathf.Clamp01(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy));
+            return Mathf.Sqrt((x - x0 - t * dx) * (x - x0 - t * dx) + (y - y0 - t * dy) * (y - y0 - t * dy));
+        }
+
+        // a small picture for a control, each pixel given by `at` (x right, y down)
+        static Texture2D Shape(int w, int h, Func<int, int, Color> at)
+        {
+            Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    Color c = at(x, y);
+                    if (QualitySettings.activeColorSpace == ColorSpace.Linear) { float al = c.a; c = c.linear; c.a = al; }
+                    t.SetPixel(x, h - 1 - y, c);
+                }
+            t.Apply(false);
             return t;
         }
 
@@ -442,6 +618,11 @@ namespace Picmap
             }
             s.border = new RectOffset(0, 0, 0, 0);
         }
+
+        /// <summary>The viewer's own flat skin, for another script drawing its parts in the Game view or a build:
+        /// between these two calls GUI.skin is that skin.</summary>
+        public void BeginGameSkin() { skinWas = GUI.skin; Textures(); UseOwnSkin(); }
+        public void EndGameSkin() { if (skinWas != null) GUI.skin = skinWas; }
 
         /// <summary>Unity's default skin outside the editor is grey and bevelled: the Game view and a player get this one.</summary>
         void UseOwnSkin()
@@ -459,6 +640,47 @@ namespace Picmap
                 ownSkin.label.normal.textColor = text;
                 ownSkin.toggle.normal.textColor = text; ownSkin.toggle.onNormal.textColor = text;
                 ownSkin.toggle.hover.textColor = Color.white; ownSkin.toggle.onHover.textColor = Color.white;
+                // sliders: a thin light track and a round handle; tick boxes: a square, filled with a tick when on -
+                // the default ones are dark on dark here, and a slider's handle read as one more tick box
+                Texture2D track = Shape(4, 12, (x, y) => y >= 5 && y <= 6 ? new Color(0.45f, 0.48f, 0.55f, 1f) : Color.clear);
+                Texture2D knob = Shape(12, 12, (x, y) => { float d = Mathf.Sqrt((x - 5.5f) * (x - 5.5f) + (y - 5.5f) * (y - 5.5f)); return new Color(0.92f, 0.93f, 0.95f, Mathf.Clamp01(5.5f - d)); });
+                // (two clear columns on the right: a style stretches what lies past its border, and that must be nothing)
+                Texture2D boxOff = Shape(16, 14, (x, y) => x >= 14 ? Color.clear : x == 0 || y == 0 || x == 13 || y == 13 ? new Color(0.55f, 0.58f, 0.65f, 1f) : new Color(0f, 0f, 0f, 0.35f));
+                Texture2D boxOn = Shape(16, 14, (x, y) =>
+                {
+                    if (x >= 14) return Color.clear;
+                    // a tick: a short stroke down to (5.5, 10), a long one up to (11, 3.5), on a blue square
+                    float d = Mathf.Min(ToStroke(x, y, 3f, 7f, 5.5f, 10f), ToStroke(x, y, 5.5f, 10f, 11f, 3.5f));
+                    return Color.Lerp(new Color(0.24f, 0.45f, 0.72f, 1f), Color.white, Mathf.Clamp01(1.5f - d));
+                });
+                boxOff.filterMode = boxOn.filterMode = FilterMode.Point;      // no smear into the clear columns
+                // the scroll bar: a thin dark track and a light rounded thumb, no arrow buttons
+                Texture2D trackV = Shape(8, 16, (x, y) => { float d = RoundedInside(x, y, 8, 16, 4f); return new Color(1f, 1f, 1f, 0.06f * Mathf.Clamp01(d + 0.5f)); });
+                Texture2D thumbV = Shape(8, 16, (x, y) => { float d = RoundedInside(x, y, 8, 16, 4f); return new Color(0.62f, 0.65f, 0.72f, Mathf.Clamp01(d + 0.5f)); });
+                Texture2D thumbVOver = Shape(8, 16, (x, y) => { float d = RoundedInside(x, y, 8, 16, 4f); return new Color(0.80f, 0.83f, 0.90f, Mathf.Clamp01(d + 0.5f)); });
+                GUIStyle vs = ownSkin.verticalScrollbar;
+                foreach (GUIStyleState st in new[] { vs.normal, vs.hover, vs.active, vs.focused }) { st.background = trackV; st.scaledBackgrounds = new Texture2D[0]; }
+                vs.border = new RectOffset(0, 0, 5, 5); vs.padding = new RectOffset(0, 0, 0, 0); vs.margin = new RectOffset(4, 2, 2, 2); vs.overflow = new RectOffset(0, 0, 0, 0); vs.fixedWidth = 8f;
+                GUIStyle vt = ownSkin.verticalScrollbarThumb;
+                foreach (GUIStyleState st in new[] { vt.normal, vt.focused }) { st.background = thumbV; st.scaledBackgrounds = new Texture2D[0]; }
+                foreach (GUIStyleState st in new[] { vt.hover, vt.active }) { st.background = thumbVOver; st.scaledBackgrounds = new Texture2D[0]; }
+                vt.border = new RectOffset(0, 0, 5, 5); vt.padding = new RectOffset(0, 0, 0, 0); vt.margin = new RectOffset(0, 0, 0, 0); vt.overflow = new RectOffset(0, 0, 0, 0); vt.fixedWidth = 8f;
+                foreach (GUIStyle b in new[] { ownSkin.verticalScrollbarUpButton, ownSkin.verticalScrollbarDownButton })
+                {
+                    b.fixedHeight = 0.001f; b.fixedWidth = 8f; b.margin = new RectOffset(0, 0, 0, 0); b.padding = new RectOffset(0, 0, 0, 0); b.border = new RectOffset(0, 0, 0, 0);
+                    foreach (GUIStyleState st in new[] { b.normal, b.hover, b.active, b.focused }) { st.background = null; st.scaledBackgrounds = new Texture2D[0]; }
+                }
+                GUIStyle sl = ownSkin.horizontalSlider;
+                foreach (GUIStyleState st in new[] { sl.normal, sl.hover, sl.active, sl.focused }) { st.background = track; st.scaledBackgrounds = new Texture2D[0]; }
+                sl.border = new RectOffset(0, 0, 0, 0); sl.padding = new RectOffset(0, 0, 0, 0); sl.overflow = new RectOffset(0, 0, 0, 0); sl.fixedHeight = 12f;
+                GUIStyle th = ownSkin.horizontalSliderThumb;
+                foreach (GUIStyleState st in new[] { th.normal, th.hover, th.active, th.focused }) { st.background = knob; st.scaledBackgrounds = new Texture2D[0]; }
+                th.border = new RectOffset(0, 0, 0, 0); th.padding = new RectOffset(0, 0, 0, 0); th.overflow = new RectOffset(0, 0, 0, 0); th.fixedWidth = 12f; th.fixedHeight = 12f;
+                GUIStyle tg = ownSkin.toggle;
+                foreach (GUIStyleState st in new[] { tg.normal, tg.hover, tg.active, tg.focused }) { st.background = boxOff; st.scaledBackgrounds = new Texture2D[0]; }
+                foreach (GUIStyleState st in new[] { tg.onNormal, tg.onHover, tg.onActive, tg.onFocused }) { st.background = boxOn; st.scaledBackgrounds = new Texture2D[0]; }
+                tg.border = new RectOffset(14, 0, 0, 0); tg.padding = new RectOffset(19, 0, 0, 0); tg.overflow = new RectOffset(0, 0, 0, 0); tg.fixedHeight = 14f;
+                tg.margin = new RectOffset(4, 4, 3, 3); tg.alignment = TextAnchor.MiddleLeft;
                 ownSkin.button.padding = new RectOffset(6, 6, 4, 4);
                 ownSkin.button.margin = new RectOffset(2, 2, 2, 2);
                 panel = null;                                    // the styles are made again, from this skin
@@ -525,6 +747,54 @@ namespace Picmap
             Touch(true);
             Later(() => { panGliding = false; zoom = Mathf.Clamp(zoom * factor, 0.02f, 8f); dirty = true; });
         }
+
+        /// <summary>Zooms by a factor (above 1: out) about a point of the view: `from` is how far that point is from
+        /// the view's middle, in shares of its height (x right, y up); what is there stays there.</summary>
+        public void ZoomBy(float factor, Vector2 from)
+        {
+            Touch(true);
+            Later(() =>
+            {
+                panGliding = false;
+                float was = zoom;
+                zoom = Mathf.Clamp(zoom * factor, 0.02f, 8f);
+                pan += from * 2f * (was - zoom);
+                dirty = true;
+            });
+        }
+
+        /// <summary>Brings the map to face the viewer (no turn, no tilt), gliding there.</summary>
+        public void FaceFront() { Touch(true); Later(() => { faceFront = true; dirty = true; }); }
+
+        /// <summary>The view brought onto the items shown, as it is turned now: they fill a room `aspect` times as
+        /// wide as it is high, with `margin` of it left all round (for their names).</summary>
+        public void FitItems(float aspect, float margin = 0.12f)
+        {
+            Touch(true);
+            Later(() =>
+            {
+                if (cur == null || cur.Length == 0) return;
+                Quaternion r = Rot();
+                float[] shown = MainScale();
+                float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue;
+                for (int i = 0; i < cur.Length; i++)
+                {
+                    if (shown != null && i < shown.Length && shown[i] <= 0f) continue;
+                    Vector3 p = r * cur[i] + turnShift;
+                    if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+                    if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+                }
+                if (x1 < x0) return;
+                panGliding = false;
+                pan = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+                float half = Mathf.Max((y1 - y0) * 0.5f, (x1 - x0) * 0.5f / Mathf.Max(0.1f, aspect));
+                zoom = Mathf.Clamp(half / Mathf.Max(0.05f, 1f - 2f * margin), 0.02f, 8f);
+                dirty = true;
+            });
+        }
+
+        /// <summary>True when the map shown is flat (2-D): there is nothing to turn it about.</summary>
+        public bool MapIsFlat { get { return ds != null && Flat(); } }
 
         /// <summary>Moves the map by a share of the view's height (x right, y up).</summary>
         public void MoveBy(Vector2 share)
@@ -612,19 +882,25 @@ namespace Picmap
         public void DrawInline(string which, float width) { DrawInline(which, width, 360f); }
 
         /// <summary>The same, the item's picture up to `pictureMost` wide (a window gives it its whole width).</summary>
-        public void DrawInline(string which, float width, float pictureMost)
+        public void DrawInline(string which, float width, float pictureMost) { DrawInline(which, width, pictureMost, true); }
+
+        /// <summary>The same; `editor` false when the caller draws in the Game view or a build (its own dropdowns,
+        /// not the editor's).</summary>
+        public void DrawInline(string which, float width, float pictureMost, bool editor)
         {
             if (cam == null) return;
-            editorUI = true;
+            editorUI = editor;
             Styles();
             pw = width;
             itemMost = pictureMost;
             if (ds == null || cur == null) { GUILayout.Label("No dataset is open.", GUILayout.Width(width)); return; }
+            if (!editor) PopupInput();                           // an open list takes the mouse before what is under it
             if (which == "settings") { computeApart = ComputeViews > 0; SettingsBody(); }
             else if (which == "compute") ComputeBody();
             else if (which == "legend") { legendScrolls = true; LegendBody(); legendScrolls = false; }
             else if (which == "selection") SelectionTab();
             else ItemTab();
+            if (!editor) { GUILayoutUtility.GetRect(1f, popupId != null ? 12 * PopupRow + 12f : 0f); PopupDraw(); }      // room under the panel's end for a list opened low
         }
 
         float itemMost = 360f;              // the widest the item's picture is drawn (DrawInline)
@@ -727,7 +1003,6 @@ namespace Picmap
                         GUI.color = Color.white;
                         if (isOpen)
                         {
-                            GUILayout.Label(e.about, small);
                             if (ds != null && ds.folder == e.folder)
                             {
                                 GUILayout.Label(ds.maps.Length + " maps, " + ds.fields.Length + " values per item" +
@@ -746,7 +1021,6 @@ namespace Picmap
         void Outreach(float W, float H)
         {
             GUI.Label(new Rect(W * 0.15f, 14f, W * 0.7f, 40f), ds.name, big);
-            GUI.Label(new Rect(W * 0.2f, 56f, W * 0.6f, 60f), ds.about, wrap);
             bool shape = ds.mode == "outreach";
             if (!shape) { if (GUI.Button(new Rect(12f, 12f, 110f, 28f), "< back")) Later(StopOutreach); }
             else if (hud != Hud.Zoo) { if (GUI.Button(new Rect(12f, 12f, 110f, 28f), "< datasets")) Later(() => { explore = false; playMorph = false; }); }
@@ -824,7 +1098,6 @@ namespace Picmap
             pw = ExplorerW - 30f;
             GUILayout.BeginArea(new Rect(0, 0, ExplorerW, H), panel);
             GUILayout.Label(ds.name, title, GUILayout.Width(pw));
-            GUILayout.Label(ds.about, small, GUILayout.Width(pw));
             GUILayout.Space(8);
             // the item held, else the one under the mouse
             int i = focus >= 0 && focus < cur.Length ? focus : hover;
@@ -1521,6 +1794,7 @@ namespace Picmap
         {
             // the item pinned by a click on the map; a click on nothing lets it go, and the panel is then empty
             bool held = focus >= 0 && focus < cur.Length;
+            if (!held && ReferenceHeld >= 0) { if (!itemHeaderApart) ItemHeader(-1, true); ReferenceItem(ReferenceHeld); return; }
             if (!held) { GUILayout.Label("Click an item on the map.", small, GUILayout.Width(pw)); return; }
             int i = focus;
             float big = Mathf.Min(pw, itemMost);
@@ -1529,8 +1803,94 @@ namespace Picmap
             // the map's colour says; and a way to let it go
             if (!itemHeaderApart) ItemHeader(i, held);
 
-            // its picture, large, on its axes when the dataset gives them
-            if (pictureAxes != null)
+            // -- its picture(s) ---------------------------------------------------------------------------
+            if (ItemSection("Picture", PictureSummary())) ItemPictures(i, held, big);
+
+            // -- its label: what the dataset says, and the one given here ----------------------------------
+            bool canLabel = ds.choices != null && ds.choices.Length > 0 && selList.Count == 0;
+            if ((HasInferredLabels || canLabel) && ItemSection("Label", HeaderLabel(i, out string from) + (from.Length > 0 ? "  -  " + from : "")))
+            {
+                float names = Mathf.Min(190f, pw * 0.45f);
+                int line = 0;
+                // the catalogue named once; the rows under it then just say "catalogue"
+                string catalogue = ReferenceTitle;
+                if (catalogue.Length > 0) TableRow(line++, "catalogue", catalogue, "the labelled collection drawn under the map, which the labels below come from", names, false);
+                for (int rank = 1; rank <= 9; rank++)
+                    for (int f = 0; f < ds.fields.Length; f++)
+                    {
+                        if (ds.fields[f].label != rank || ds.fields[f].type != "category") continue;
+                        string v = ValueOf(f, i);
+                        bool none = NoValue(v);
+                        string sure = "";
+                        string cf = ds.fields[f].confidence;
+                        if (!none && !string.IsNullOrEmpty(cf)) { string c = ValueOf(cf, i); if (!string.IsNullOrEmpty(c)) sure = "   (" + c + ")"; }
+                        TableRow(line++, ds.fields[f].Shown, none ? "none" : v + sure, ds.fields[f].about, names, none);
+                    }
+                if (canLabel)
+                {
+                    TableRow(line++, "your label", label[i] >= 0 ? ds.choices[label[i]] : "none yet (choose below, then Save)", "the label given here, by hand (kept in this dataset's labels file)", names, label[i] < 0);
+                    // one field to choose in, and a button to keep the choice
+                    if (labelPickFor != i) { labelPickFor = i; labelPick = label[i] >= 0 ? label[i] : Mathf.Max(0, Array.IndexOf(ds.choices, HeaderLabel(i, out _))); }
+                    string[] shownChoices = new string[ds.choices.Length];
+                    for (int k = 0; k < shownChoices.Length; k++) shownChoices[k] = ds.choices[k].Replace('_', ' ');
+                    GUILayout.Space(6);
+                    float buttons = 64f + (label[i] >= 0 ? 68f : 0f) + 12f;
+                    int got;
+                    GUILayout.BeginHorizontal(GUILayout.Width(pw));
+                    got = Dropdown("itemlabel", shownChoices[labelPick], shownChoices, labelPick, Mathf.Max(120f, pw - buttons));
+                    if (got >= 0) { int g = got; Later(() => labelPick = g); }
+                    bool was = GUI.enabled;
+                    GUI.enabled = was && labelPick != label[i];
+                    if (GUILayout.Button(new GUIContent("Save", "keep this label for the item"), GUILayout.Width(60), GUILayout.Height(24))) { int pick = labelPick; Later(() => SetLabel(pick, i)); }
+                    GUI.enabled = was;
+                    if (label[i] >= 0 && GUILayout.Button(new GUIContent("Clear", "take your label back"), GUILayout.Width(64))) Later(() => { SetLabel(-1, i); labelPickFor = -1; });
+                    GUILayout.EndHorizontal();
+                }
+            }
+
+            // -- its values, a line each; what a field means is its tooltip; empty ones are left out -------
+            List<int> rows = new List<int>();
+            for (int f = 0; f < ds.fields.Length; f++)
+            {
+                if ((!HasInferredLabels && f == colorBy) || ds.fields[f].label > 0 || IsLabelConfidence(f) || ds.fields[f].detail) continue;
+                string v = ValueOf(f, i);
+                if (string.IsNullOrEmpty(v) || v == "(none)" || v == "none" || v == "-") continue;
+                rows.Add(f);
+            }
+            if (rows.Count > 0 && ItemSection("Values", rows.Count.ToString()))
+            {
+                float names = Mathf.Min(190f, pw * 0.45f);
+                for (int r = 0; r < rows.Count; r++) TableRow(r, ds.fields[rows[r]].Shown, ValueOf(rows[r], i), ds.fields[rows[r]].about, names, false);
+            }
+
+            // -- its nearest neighbours: a click goes to one ----------------------------------------------
+            if (nn != null && ItemSection("Nearest", ds.k_neighbors.ToString()))
+            {
+                int k = ds.k_neighbors;
+                const int Cols = 5;
+                float side = Mathf.Floor((pw - 2f * (Cols - 1)) / Cols);
+                for (int a = 0; a < k; a += Cols)
+                {
+                    Rect row = GUILayoutUtility.GetRect(pw, side + 2f, GUILayout.Width(pw), GUILayout.Height(side + 2f));
+                    for (int j = a; j < Mathf.Min(a + Cols, k); j++)
+                    {
+                        int other = nn[i * k + j];
+                        Rect q = new Rect(row.x + (j - a) * (side + 2f), row.y, side, side);
+                        DrawItem(q, other);
+                        string name = HeaderLabel(other, out _);
+                        if (GUI.Button(q, new GUIContent("", name.Replace('_', ' ')), GUIStyle.none)) Later(() => { focus = other; Recolor(); });
+                    }
+                }
+            }
+        }
+
+        [NonSerialized] int labelPick, labelPickFor = -1;
+
+        // the pictures of the Item panel: the tile on its axes, and the full pictures when there are some
+        void ItemPictures(int i, bool held, float big)
+        {
+            if (FullReplacesTile) { }
+            else if (pictureAxes != null)
             {
                 const float Left = 46f, Under = 30f, Over = 16f;
                 Rect all = GUILayoutUtility.GetRect(big, big - Left + Under + Over, GUILayout.Width(big), GUILayout.Height(big - Left + Under + Over));
@@ -1545,80 +1905,127 @@ namespace Picmap
                 DrawItem(new Rect(pic.x, pic.yMax - to * pic.height, pic.width, (to - from) * pic.height), i, sharp, Color.white);
                 PictureAxes(pic, i, axisLo, axisHi);
             }
+            else if (HasPictureLayout) { PictureTitle(ds.picture_title); LayoutPicture(i, big); }
             else
             {
                 Rect r = GUILayoutUtility.GetRect(big, big, GUILayout.Width(big), GUILayout.Height(big));
                 DrawItem(r, i, sharp, Color.white);
             }
-            if (HasFullPictures) FullPictures(i, held, big);
-            GUILayout.Space(6);
+            if (HasFullPictures) { if (!FullReplacesTile) GUILayout.Space(8); PictureTitle(ds.full_image_title); FullPictures(i, held, big); }
+        }
 
-            // its values, a line each; what a field means is its tooltip; empty ones are left out
-            float names = Mathf.Min(170f, pw * 0.45f);
-            for (int f = 0; f < ds.fields.Length; f++)
+        string PictureSummary()
+        {
+            string what = "";
+            if (FullReplacesTile && ds.picture_layout.views.Length > 1)
             {
-                if ((!HasInferredLabels && f == colorBy) || ds.fields[f].label > 0 || IsLabelConfidence(f) || ds.fields[f].detail) continue;
-                string v = ValueOf(f, i);
-                if (string.IsNullOrEmpty(v) || v == "(none)" || v == "none" || v == "-") continue;
-                Row(ds.fields[f].Shown, v, ds.fields[f].about, names);
+                int k = layoutView >= 0 && layoutView < ds.picture_layout.views.Length ? layoutView : DefaultLayoutView();
+                what = ds.picture_layout.views[k].title ?? "";
             }
+            if (HasMix && HasFullPictures)
+            {
+                MixMask();
+                int shown = 0;
+                foreach (bool b in mixOn) if (b) shown++;
+                what += (what.Length > 0 ? ", " : "") + shown + " of " + mixOn.Length + " planes";
+            }
+            return what;
+        }
 
-            // its nearest neighbours: a click goes to one
-            if (nn != null)
+        // -- the Item panel's sections: a bar the panel's width, fold arrow, title, and what it holds on the right ---
+        static readonly HashSet<string> itemFolded = new HashSet<string>();
+
+        bool ItemSection(string name, string holds)
+        {
+            GUILayout.Space(8);
+            Rect bar = GUILayoutUtility.GetRect(pw, 22f, GUILayout.Width(pw), GUILayout.Height(22f));
+            bool open = !itemFolded.Contains(name);
+            Event e = Event.current;
+            if (e.type == EventType.Repaint)
             {
-                GUILayout.Space(6);
-                GUILayout.Label("Nearest", strong);
-                int k = ds.k_neighbors;
-                const int Cols = 5;
-                float side = Mathf.Min(pw, big) * 0.9f / Cols;
-                for (int a = 0; a < k; a += Cols)
-                {
-                    // centred under the picture
-                    GUILayout.BeginHorizontal(GUILayout.Width(pw));
-                    GUILayout.FlexibleSpace();
-                    for (int j = a; j < Mathf.Min(a + Cols, k); j++)
-                    {
-                        int other = nn[i * k + j];
-                        Rect q = GUILayoutUtility.GetRect(side, side, GUILayout.Width(side), GUILayout.Height(side));
-                        DrawItem(new Rect(q.x, q.y, side - 2, side - 2), other);
-                        string name = colorBy >= 0 && colorBy < ds.fields.Length ? ValueOf(colorBy, other) : "item " + other;
-                        if (GUI.Button(q, new GUIContent("", name), GUIStyle.none)) Later(() => { focus = other; Recolor(); });
-                    }
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-                }
+                TipStyles();
+                GUI.color = new Color(1f, 1f, 1f, bar.Contains(e.mousePosition) ? 0.13f : 0.09f);
+                GUI.DrawTexture(bar, white);
+                GUI.color = new Color(0f, 0f, 0f, 0.45f);
+                GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width, 1f), white);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(bar.x + 6f, bar.y + 4f, 14f, 14f), open ? "\u25BE" : "\u25B8", tipLeft);
+                GUI.Label(new Rect(bar.x + 22f, bar.y + 1f, bar.width * 0.5f, 20f), name, strong);
+                GUI.color = new Color(1f, 1f, 1f, 0.6f);
+                GUI.Label(new Rect(bar.x + bar.width * 0.3f, bar.y + 4f, bar.width * 0.7f - 8f, 14f), (holds ?? "").Replace('_', ' '), tipRight);
+                GUI.color = Color.white;
             }
-            if (ds.choices != null && ds.choices.Length > 0 && selList.Count == 0)
+            if (e.type == EventType.MouseDown && e.button == 0 && bar.Contains(e.mousePosition))
             {
-                GUILayout.Space(6);
-                // a label given by hand can be taken back: the inferred one (or none) shows again
-                GUILayout.BeginHorizontal(GUILayout.Width(pw));
-                GUILayout.Label("Label it", strong);
-                GUILayout.FlexibleSpace();
-                if (label[i] >= 0 && GUILayout.Button(HasInferredLabels ? "back to inferred" : "remove my label", GUILayout.Width(130))) Later(() => SetLabel(-1, i));
-                GUILayout.EndHorizontal();
-                int per = pw >= 520f ? 3 : 2;
-                for (int k = 0; k < ds.choices.Length; k += per)
-                {
-                    GUILayout.BeginHorizontal();
-                    for (int j = k; j < Mathf.Min(k + per, ds.choices.Length); j++)
-                    {
-                        int choice = j;
-                        if (GUILayout.Button(ds.choices[j].Replace('_', ' '), GUILayout.Width((pw - 4f * per) / per))) Later(() => SetLabel(choice, i));
-                    }
-                    GUILayout.EndHorizontal();
-                }
+                Later(() => { if (!itemFolded.Remove(name)) itemFolded.Add(name); });
+                e.Use();
             }
+            if (open) GUILayout.Space(4);
+            return open;
+        }
+
+        // a line of a table: every other one tinted, the name dim on the left, the value beside it
+        void TableRow(int index, string name, string value, string about, float names, bool faint)
+        {
+            Rect r = GUILayoutUtility.GetRect(pw, 20f, GUILayout.Width(pw), GUILayout.Height(20f));
+            if (Event.current.type == EventType.Repaint && index % 2 == 0)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.04f);
+                GUI.DrawTexture(r, white);
+            }
+            GUI.color = new Color(1f, 1f, 1f, 0.6f);
+            GUI.Label(new Rect(r.x + 6f, r.y, names - 6f, r.height), new GUIContent(name.Replace('_', ' '), about ?? ""), small);
+            GUI.color = new Color(1f, 1f, 1f, faint ? 0.4f : 1f);
+            GUI.Label(new Rect(r.x + names, r.y, r.width - names - 6f, r.height), new GUIContent(value.Replace('_', ' '), about ?? ""), small);
+            GUI.color = Color.white;
+        }
+
+        // "", "-", "none", or anything in brackets ("(none)", "(not in catalogue)"): the item has no value there
+        static bool NoValue(string v)
+        {
+            return string.IsNullOrEmpty(v) || v == "none" || v == "-" || (v.Length > 1 && v[0] == '(' && v[v.Length - 1] == ')');
+        }
+
+        // what the item is called at the top: its label by hand, else the dataset's first label it has, else what
+        // colours the map; `from` says which ("by hand", the label field's name and how sure)
+        string HeaderLabel(int i, out string from)
+        {
+            from = "";
+            if (label != null && i < label.Length && label[i] >= 0) { from = "by hand"; return ds.choices[label[i]]; }
+            if (HasInferredLabels)
+            {
+                for (int rank = 1; rank <= 9; rank++)
+                    for (int f = 0; f < ds.fields.Length; f++)
+                    {
+                        if (ds.fields[f].label != rank || ds.fields[f].type != "category") continue;
+                        string v = ValueOf(f, i);
+                        if (NoValue(v)) continue;
+                        from = ds.fields[f].Shown.Replace('_', ' ');
+                        string cf = ds.fields[f].confidence;
+                        if (!string.IsNullOrEmpty(cf)) { string c = ValueOf(cf, i); if (!string.IsNullOrEmpty(c)) from += " " + c; }
+                        return v;
+                    }
+                return "not labelled";
+            }
+            if (colorBy >= 0 && colorBy < ds.fields.Length)
+            {
+                string what = ValueOf(colorBy, i);
+                return string.IsNullOrEmpty(what) || what == "(none)" || what == "none" || what == "-" ? ds.fields[colorBy].Shown + ": none" : what;
+            }
+            return "item " + i;
         }
 
         /// <summary>The Item panel's top line alone, for a window that keeps it above the rest as that scrolls:
         /// the pinned item's label (by hand, else inferred, with how sure).</summary>
-        public void DrawItemHeader(float width)
+        public void DrawItemHeader(float width) { DrawItemHeader(width, true); }
+
+        public void DrawItemHeader(float width, bool editor)
         {
             if (cam == null || ds == null || cur == null) return;
-            editorUI = true;
+            editorUI = editor;
             Styles();
             pw = width;
+            if ((focus < 0 || focus >= cur.Length) && ReferenceHeld >= 0) { ItemHeader(-1, true); return; }
             if (focus < 0 || focus >= cur.Length) return;
             ItemHeader(focus, true);
         }
@@ -1628,14 +2035,8 @@ namespace Picmap
 
         void ItemHeader(int i, bool held)
         {
-            string what, source = "";
-            if (label[i] >= 0) { what = ds.choices[label[i]]; source = "by hand"; }
-            else if (HasInferredLabels)
-            {
-                if (InferredLabel(i, out string v, out string sure)) { what = v; source = "inferred" + (sure.Length > 0 ? " " + sure : ""); }
-                else what = "not labelled";
-            }
-            else what = colorBy >= 0 && colorBy < ds.fields.Length ? ValueOf(colorBy, i) : "item " + i;
+            string source;
+            string what = i < 0 && ReferenceHeld >= 0 ? RefLabel(ReferenceHeld, out source) : HeaderLabel(i, out source);
             GUILayout.BeginHorizontal(GUILayout.Width(pw));
             GUILayout.Label(what.Replace('_', ' '), strong);
             if (source.Length > 0) { Color was = GUI.color; GUI.color = new Color(1f, 1f, 1f, 0.6f); GUILayout.Label(source, small); GUI.color = was; }
@@ -1680,62 +2081,481 @@ namespace Picmap
             GUILayout.BeginHorizontal(GUILayout.Width(pw));
             Color was = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, 0.6f);
-            GUILayout.Label(new GUIContent(name, about ?? ""), small, GUILayout.Width(names));
+            GUILayout.Label(new GUIContent(name.Replace('_', ' '), about ?? ""), small, GUILayout.Width(names));
             GUI.color = was;
             GUILayout.Label(new GUIContent(value.Replace('_', ' '), about ?? ""), small);
             GUILayout.EndHorizontal();
         }
 
-        int fullView = -1;           // the full picture shown large; -1: all of them side by side
-
-        // the item's full-resolution pictures: for the item held (a click), fetched as they are asked for
+        // the item's full-resolution pictures, all of them in a grid on the axes they share; when some are grey planes
+        // added into a colour view, a legend under the grid ticks which planes are shown (and added)
         void FullPictures(int i, bool held, float big)
         {
             if (!held) { GUILayout.Label("Click it for its full pictures", small, GUILayout.Width(pw)); return; }
-            string[] views = FullViews;
-            if (fullView >= views.Length) fullView = -1;
-            if (views.Length > 1)
+            string[] all = FullViews;
+            List<string> views = new List<string>();
+            if (HasMix) MixMask();
+            foreach (string v in all)
             {
-                GUILayout.BeginHorizontal(GUILayout.Width(big));
-                if (GUILayout.Toggle(fullView < 0, "all", GUI.skin.button)) { if (fullView >= 0) Later(() => fullView = -1); }
-                for (int k = 0; k < views.Length; k++)
-                {
-                    int kk = k;
-                    if (GUILayout.Toggle(fullView == k, FullViewTitle(k), GUI.skin.button) && fullView != k) Later(() => fullView = kk);
-                }
-                GUILayout.EndHorizontal();
+                int plane = HasMix ? Array.FindIndex(ds.full_image_mix.planes, q => q.view == v) : -1;
+                if (plane < 0 || mixOn[plane]) views.Add(v);
             }
+            if (HasMix) { MixedFull(i, big); return; }
             bool failed = false;
-            if (fullView < 0 && views.Length > 1)
+            bool axes = HasFullAxes;
+            const float Gap = 8f, Over = 14f, Foot = 14f;
+            float left = axes ? 42f : 0f, under = axes ? 16f : 0f;
+            int cols = Mathf.Clamp(Mathf.FloorToInt((big - left) / 150f), 1, Mathf.Max(1, views.Count));
+            float side = (big - left - Gap * (cols - 1)) / cols;
+            float rowH = Over + side + under;
+            int rows = (views.Count + cols - 1) / cols;
+            if (views.Count > 0)
             {
-                // side by side, as many as fit across, each with its name under it
-                float side = (big - 2f * (views.Length - 1)) / views.Length;
-                Rect row = GUILayoutUtility.GetRect(big, side + 16f, GUILayout.Width(big), GUILayout.Height(side + 16f));
-                for (int k = 0; k < views.Length; k++)
+                Rect grid = GUILayoutUtility.GetRect(big, rows * rowH + (axes ? Foot : 0f), GUILayout.Width(big), GUILayout.Height(rows * rowH + (axes ? Foot : 0f)));
+                for (int k = 0; k < views.Count; k++)
                 {
-                    Rect r = new Rect(row.x + k * (side + 2f), row.y, side, side);
-                    failed |= FullPicture(r, i, views[k]);
-                    GUI.Label(new Rect(r.x, r.yMax, side, 16f), FullViewTitle(k), center);
+                    int c = k % cols, r = k / cols;
+                    Rect pic = new Rect(grid.x + left + c * (side + Gap), grid.y + r * rowH + Over, side, side);
+                    failed |= FullPicture(pic, i, views[k]);
+                    FullBox(pic, i);
+                    if (Event.current.type == EventType.Repaint) { TipStyles(); GUI.Label(new Rect(pic.x, pic.y - Over, side, 12f), FullViewTitle(Array.IndexOf(all, views[k])), tipCenter); }
+                    if (axes)
+                    {
+                        PicAxis ax = ds.full_image_axes.x, ay = ds.full_image_axes.y;
+                        AxesAround(pic, ax, ax.lo, ax.hi, ay, ay.lo, ay.hi, c == 0, false);
+                    }
                 }
-            }
-            else
-            {
-                Rect r = GUILayoutUtility.GetRect(big, big, GUILayout.Width(big), GUILayout.Height(big));
-                failed |= FullPicture(r, i, views[Mathf.Max(0, fullView)]);
+                if (axes && Event.current.type == EventType.Repaint)
+                {
+                    GUI.Label(new Rect(grid.x, grid.y, left + side, 12f), AxisName(ds.full_image_axes.y, "y"), tipLeft);
+                    GUI.Label(new Rect(grid.x + left, grid.yMax - Foot + 2f, big - left, 12f), AxisName(ds.full_image_axes.x, "x"), tipCenter);
+                }
             }
             if (failed && GUILayout.Button("ask again", GUILayout.Width(90))) Later(RetryFullPictures);
+        }
+
+        bool HasFullAxes { get { return ds.full_image_axes != null && ds.full_image_axes.Usable; } }
+
+        // the item's own extent on its full pictures (dataset.json: full_image_box), as a thin frame
+        void FullBox(Rect r, int i) { FullBox(r, i, ds.full_image_axes != null && ds.full_image_axes.x != null ? ds.full_image_axes.x.lo : 0f, ds.full_image_axes != null && ds.full_image_axes.x != null ? ds.full_image_axes.x.hi : 1f); }
+
+        // the same, r showing the stretch from..to of the level axis
+        void FullBox(Rect r, int i, float from, float to) { FullBox(r, i, from, to, ds.full_image_axes.y.lo, ds.full_image_axes.y.hi); }
+
+        void FullBox(Rect r, int i, float from, float to, float fLo, float fHi)
+        {
+            if (Event.current.type != EventType.Repaint || !HasFullAxes || ds.full_image_box == null || !ds.full_image_box.Usable || num == null) return;
+            PicImageBox b = ds.full_image_box;
+            PicAxis ax = ds.full_image_axes.x, ay = ds.full_image_axes.y;
+            float[] v = new float[4];
+            string[] names = { b.x[0], b.x[1], b.y[0], b.y[1] };
+            for (int k = 0; k < 4; k++)
+            {
+                int f = FieldIndex(names[k]);
+                if (f < 0 || num[f] == null || i >= num[f].Length || float.IsNaN(num[f][i])) return;
+                v[k] = num[f][i];
+            }
+            float x0 = Mathf.Clamp01(AxisAt(ax, from, to, v[0])), x1 = Mathf.Clamp01(AxisAt(ax, from, to, v[1]));
+            float y0 = Mathf.Clamp01(AxisAt(ay, fLo, fHi, v[2])), y1 = Mathf.Clamp01(AxisAt(ay, fLo, fHi, v[3]));
+            Rect box = Rect.MinMaxRect(r.x + Mathf.Min(x0, x1) * r.width, r.yMax - Mathf.Max(y0, y1) * r.height, r.x + Mathf.Max(x0, x1) * r.width, r.yMax - Mathf.Min(y0, y1) * r.height);
+            GUI.color = new Color(1f, 0.85f, 0.3f, 0.9f);
+            GUI.DrawTexture(new Rect(box.x, box.y, box.width, 1f), white);
+            GUI.DrawTexture(new Rect(box.x, box.yMax - 1f, box.width, 1f), white);
+            GUI.DrawTexture(new Rect(box.x, box.y, 1f, box.height), white);
+            GUI.DrawTexture(new Rect(box.xMax - 1f, box.y, 1f, box.height), white);
+            GUI.color = Color.white;
         }
 
         // one full picture in r, or why it is not there; true when it could not be had
         bool FullPicture(Rect r, int i, string view)
         {
             string state;
-            Texture2D tex = FullPicture(i, view, out state);
+            Texture2D tex = HasMix && view == ds.full_image_mix.view ? MixedPicture(i, out state) : FullPicture(i, view, out state);
             if (Event.current.type != EventType.Repaint) return state.Length > 0 && state != "loading";
             GUI.DrawTexture(r, dark);
             if (tex != null) { GUI.DrawTexture(r, tex, ScaleMode.ScaleToFit, true); return false; }
-            GUI.Label(new Rect(r.x + 4f, r.y + 4f, r.width - 8f, r.height - 8f), state == "loading" ? "loading..." : state, note);
+            GUI.Label(new Rect(r.x + 4f, r.y + 4f, r.width - 8f, r.height - 8f), state == "loading" ? "loading..." : "not in the export", note);
             return state != "loading";
+        }
+
+        // the full picture stands for the tile too: the one large picture, the lengths' slider acting on it
+        bool FullReplacesTile { get { return HasFullPictures && HasMix && HasFullAxes && HasPictureLayout && pictureAxes == null; } }
+
+        // one picture: the planes ticked added in their colours, on its axes with the item's box; under it the
+        // slider of the lengths (the stretch of time shown: nearer than the picture's own it is enlarged, wider it
+        // stands in the middle with nothing round it), then the legend
+        void MixedFull(int i, float big)
+        {
+            const float Left = 46f, Under = 30f, Over = 16f;
+            float inset = 0f;                                // flush with the section bars and the tables
+            float side = big - Left - 2f * inset, tall = Mathf.Round(side * 0.72f);
+            Rect all = GUILayoutUtility.GetRect(big, tall + Under + Over, GUILayout.Width(big), GUILayout.Height(tall + Under + Over));
+            Rect pic = new Rect(all.x + inset + Left, all.y + Over, side, tall);
+            PicAxis ax = HasFullAxes ? ds.full_image_axes.x : null, ay = HasFullAxes ? ds.full_image_axes.y : null;
+            float from = ax != null ? ax.lo : 0f, to = ax != null ? ax.hi : 1f;
+            bool lengths = FullReplacesTile && ds.picture_layout.views.Length > 1;
+            if (lengths)
+            {
+                if (layoutView < 0 || layoutView >= ds.picture_layout.views.Length) layoutView = DefaultLayoutView();
+                PicAxis chosen = ds.picture_layout.X(layoutView);
+                if (chosen != null && chosen.HasRange) { from = chosen.lo; to = chosen.hi; }
+            }
+            // the zoom inside the span: a share of the span's time, a share of the frequencies (log), both 0..1
+            ZoomInput(pic);
+            float spanFrom = from, spanTo = to;
+            from = Mathf.Lerp(spanFrom, spanTo, zoomView.xMin); to = Mathf.Lerp(spanFrom, spanTo, zoomView.xMax);
+            float fLo = ay != null ? AxisValue(ay, zoomView.yMin) : 0f, fHi = ay != null ? AxisValue(ay, zoomView.yMax) : 1f;
+            // where the whole picture lies when pic shows from..to and fLo..fHi
+            Rect whole = pic;
+            if (ax != null && to > from)
+            {
+                float a = (ax.lo - from) / (to - from), b = (ax.hi - from) / (to - from);
+                float ys = 1f / Mathf.Max(zoomView.height, 1e-4f);
+                whole = new Rect(pic.x + a * pic.width, pic.y - (1f - zoomView.yMax) * ys * pic.height, (b - a) * pic.width, ys * pic.height);
+            }
+            string state;
+            if (mixInstead.Length > 0 && !OtherFullViews().Contains(mixInstead)) mixInstead = "";
+            Texture2D tex = mixInstead.Length > 0 ? FullPicture(i, mixInstead + StateSuffix, out state) : MixedPicture(i, out state);
+            bool failed = state.Length > 0 && state != "loading";
+            if (Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(pic, dark);
+                if (tex != null)
+                {
+                    GUI.BeginGroup(pic);                 // cut at the frame
+                    GUI.DrawTexture(new Rect(whole.x - pic.x, whole.y - pic.y, whole.width, whole.height), tex, ScaleMode.StretchToFill, true);
+                    GUI.EndGroup();
+                }
+                else GUI.Label(new Rect(pic.x + 8f, pic.y + 6f, pic.width - 16f, 18f), state == "loading" ? "loading..." : MissingPicture(), note);
+            }
+            if (ax != null)
+            {
+                // over a picture only (nothing over an empty frame): the item's contour where it can be made from the
+                // planes as they are (the same in every state: what is taken out), else its box while the planes come
+                if (tex != null)
+                {
+                    // the box is the detector's outline's true extent; the contour traced here is only an estimate
+                    // (it misses what is faint in the pictures), drawn when asked for
+                    Texture2D contour = outlineEstimate ? Contour(i) : null;
+                    if (contour != null && Event.current.type == EventType.Repaint)
+                    {
+                        GUI.BeginGroup(pic);
+                        GUI.DrawTexture(new Rect(whole.x - pic.x, whole.y - pic.y, whole.width, whole.height), contour, ScaleMode.StretchToFill, true);
+                        GUI.EndGroup();
+                    }
+                    else if (contour == null && Event.current.type == EventType.Repaint) FullBox(pic, i, from, to, fLo, fHi);
+                }
+                AxesAround(pic, ax, from, to, ay, fLo, fHi, true, true);
+                ZoomOverlay(pic);
+                // zoomed: a small button in the corner puts the whole picture back (as a double click does)
+                if (Zoomed)
+                {
+                    Rect reset = new Rect(pic.xMax - 62f, pic.y + 4f, 58f, 18f);
+                    if (GUI.Button(reset, new GUIContent("reset", "the whole picture again (or double-click it)"))) { zoomView = new Rect(0f, 0f, 1f, 1f); if (Changed != null) Changed(); }
+                }
+            }
+            if (lengths) { GUILayout.Space(2); LengthSlider(big, inset + Left, side); }
+            if (HasStates) { GUILayout.Space(6); StateButtons(big, inset + Left); }
+            GUILayout.Space(10);
+            MixLegend(FullViews, big - 2f * inset, inset);
+            GUILayout.Space(8);
+            if (failed && GUILayout.Button("ask again", GUILayout.Width(90))) Later(RetryFullPictures);
+        }
+
+        // -- zooming into the picture: the wheel about the pointer, a drag moves it, a double click (or "reset") goes back
+        [NonSerialized] Rect zoomView = new Rect(0f, 0f, 1f, 1f);       // shares of the span's time (x) and of the frequencies (y, up)
+        [NonSerialized] Vector2 zoomDragFrom;
+        [NonSerialized] Rect zoomDragView;
+        bool Zoomed { get { return zoomView.width < 0.999f || zoomView.height < 0.999f; } }
+
+        // the frequency at a share t (0..1) of the axis, logarithmic when the axis is
+        static float AxisValue(PicAxis a, float t)
+        {
+            if (a.log && a.lo > 0f && a.hi > a.lo) return a.lo * Mathf.Pow(a.hi / a.lo, t);
+            return Mathf.Lerp(a.lo, a.hi, t);
+        }
+
+        [NonSerialized] int zoomFor = -1;
+        [NonSerialized] bool outlineEstimate;           // the contour traced here in place of the box
+
+        void ZoomInput(Rect pic)
+        {
+            if (zoomFor != focus) { zoomFor = focus; zoomView = new Rect(0f, 0f, 1f, 1f); }       // another item: the whole picture
+            Event e = Event.current;
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            Vector2 m = e.mousePosition;
+            switch (e.type)
+            {
+                case EventType.ScrollWheel:
+                    if (!pic.Contains(m)) return;
+                    {
+                        // the point under the pointer stays under it; at most 50 times in, never further out than the whole
+                        float f = Mathf.Exp(e.delta.y * 0.06f);
+                        float u = (m.x - pic.x) / pic.width, w = (pic.yMax - m.y) / pic.height;
+                        float px = zoomView.x + u * zoomView.width, py = zoomView.y + w * zoomView.height;
+                        float nw = Mathf.Clamp(zoomView.width * f, 0.02f, 1f), nh = Mathf.Clamp(zoomView.height * f, 0.02f, 1f);
+                        zoomView = Clamp01(new Rect(px - u * nw, py - w * nh, nw, nh));
+                    }
+                    e.Use();
+                    if (Changed != null) Changed();
+                    break;
+                case EventType.MouseDown:
+                    if (!pic.Contains(m) || e.button > 2) return;
+                    if (Zoomed && new Rect(pic.xMax - 62f, pic.y + 4f, 58f, 18f).Contains(m)) return;      // the reset button's own press
+                    if (e.button == 0 && e.clickCount >= 2) { zoomView = new Rect(0f, 0f, 1f, 1f); zoomPicking = false; e.Use(); if (Changed != null) Changed(); return; }
+                    GUIUtility.hotControl = id;
+                    zoomDragFrom = m; zoomDragTo = m; zoomDragView = zoomView;
+                    zoomMoving = e.button != 0 || e.alt;            // the right or middle button, or Option: the view moves
+                    zoomPicking = !zoomMoving;                         // the left button: a region is drawn
+                    e.Use();
+                    break;
+                case EventType.MouseDrag:
+                    if (GUIUtility.hotControl != id) return;
+                    zoomDragTo = m;
+                    if (zoomMoving)
+                    {
+                        Vector2 d = m - zoomDragFrom;
+                        zoomView = Clamp01(new Rect(zoomDragView.x - d.x / pic.width * zoomDragView.width, zoomDragView.y + d.y / pic.height * zoomDragView.height, zoomDragView.width, zoomDragView.height));
+                    }
+                    e.Use();
+                    if (Changed != null) Changed();
+                    break;
+                case EventType.MouseUp:
+                    if (GUIUtility.hotControl != id) return;
+                    GUIUtility.hotControl = 0;
+                    if (zoomPicking)
+                    {
+                        Rect r = Rect.MinMaxRect(Mathf.Min(zoomDragFrom.x, m.x), Mathf.Min(zoomDragFrom.y, m.y), Mathf.Max(zoomDragFrom.x, m.x), Mathf.Max(zoomDragFrom.y, m.y));
+                        // shares of the picture shown, then of the whole (y up)
+                        float u0 = Mathf.Clamp01((r.xMin - pic.x) / pic.width), u1 = Mathf.Clamp01((r.xMax - pic.x) / pic.width);
+                        float w0 = Mathf.Clamp01((pic.yMax - r.yMax) / pic.height), w1 = Mathf.Clamp01((pic.yMax - r.yMin) / pic.height);
+                        if (r.width > 6f && r.height > 6f)
+                        {
+                            // the region drawn becomes the view (no smaller than a fiftieth of the whole)
+                            float nw = Mathf.Max((u1 - u0) * zoomView.width, 0.02f), nh = Mathf.Max((w1 - w0) * zoomView.height, 0.02f);
+                            zoomView = Clamp01(new Rect(zoomView.x + u0 * zoomView.width, zoomView.y + w0 * zoomView.height, nw, nh));
+                        }
+                        else if (r.width <= 4f && r.height <= 4f && e.clickCount < 2)
+                        {
+                            // a click: twice as near, about the point clicked
+                            float u = (m.x - pic.x) / pic.width, w = (pic.yMax - m.y) / pic.height;
+                            float px = zoomView.x + u * zoomView.width, py = zoomView.y + w * zoomView.height;
+                            float nw = Mathf.Max(zoomView.width * 0.5f, 0.02f), nh = Mathf.Max(zoomView.height * 0.5f, 0.02f);
+                            zoomView = Clamp01(new Rect(px - 0.5f * nw, py - 0.5f * nh, nw, nh));
+                        }
+                    }
+                    zoomPicking = false;
+                    e.Use();
+                    if (Changed != null) Changed();
+                    break;
+            }
+        }
+
+        [NonSerialized] Vector2 zoomDragTo;
+        [NonSerialized] bool zoomPicking, zoomMoving;
+
+        // the region being drawn, over the picture
+        void ZoomOverlay(Rect pic)
+        {
+            if (!zoomPicking || Event.current.type != EventType.Repaint) return;
+            Rect r = Rect.MinMaxRect(Mathf.Max(pic.x, Mathf.Min(zoomDragFrom.x, zoomDragTo.x)), Mathf.Max(pic.y, Mathf.Min(zoomDragFrom.y, zoomDragTo.y)),
+                                     Mathf.Min(pic.xMax, Mathf.Max(zoomDragFrom.x, zoomDragTo.x)), Mathf.Min(pic.yMax, Mathf.Max(zoomDragFrom.y, zoomDragTo.y)));
+            if (r.width < 2f || r.height < 2f) return;
+            GUI.color = new Color(1f, 1f, 1f, 0.12f);
+            GUI.DrawTexture(r, white);
+            GUI.color = new Color(1f, 1f, 1f, 0.85f);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, 1f), white); GUI.DrawTexture(new Rect(r.x, r.yMax - 1f, r.width, 1f), white);
+            GUI.DrawTexture(new Rect(r.x, r.y, 1f, r.height), white); GUI.DrawTexture(new Rect(r.xMax - 1f, r.y, 1f, r.height), white);
+            GUI.color = Color.white;
+        }
+
+        // a window kept inside 0..1 both ways, its size kept
+        static Rect Clamp01(Rect r)
+        {
+            r.x = Mathf.Clamp(r.x, 0f, 1f - r.width);
+            r.y = Mathf.Clamp(r.y, 0f, 1f - r.height);
+            return r;
+        }
+
+        // the planes as a table under the picture: a head line whose checkbox ticks or unticks them all, then a
+        // line per plane - its checkbox (ticked = added to the picture), its colour, its name
+        void MixLegend(string[] views, float big, float left)
+        {
+            PicMixPlane[] planes = ds.full_image_mix.planes;
+            MixMask();
+            int n = planes.Length, shown = 0;
+            foreach (bool b in mixOn) if (b) shown++;
+            bool allOn = shown == n;
+            const float RowH = 19f, Check = 22f, Swatch = 20f;
+            float room = big;
+            Rect table = GUILayoutUtility.GetRect(big + left, RowH * (n + 1) + 2f, GUILayout.Width(big + left), GUILayout.Height(RowH * (n + 1) + 2f));
+            bool paint = Event.current.type == EventType.Repaint;
+            if (paint) TipStyles();
+            // head: the batch checkbox, what the lines are, how many are shown
+            Rect head = new Rect(table.x + left, table.y, room, RowH);
+            const float In = 6f;                              // text inside the table's edge
+            if (paint)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.07f); GUI.DrawTexture(head, white); GUI.color = Color.white;
+            }
+            bool wantAll = GUI.Toggle(new Rect(head.x + In, head.y + 3f, 16f, 14f), allOn, GUIContent.none);
+            if (wantAll != allOn) Later(() => { for (int q = 0; q < mixOn.Length; q++) mixOn[q] = wantAll; });
+            GUI.Label(new Rect(head.x + In + Check + Swatch, head.y, room * 0.5f, RowH), "Plane", small);
+            if (paint)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.6f);
+                GUI.Label(new Rect(head.x, head.y + 3f, room - In, 14f), shown + " of " + n + " shown", tipRight);
+                GUI.color = Color.white;
+            }
+            for (int k = 0; k < n; k++)
+            {
+                int kk = k;
+                Rect line = new Rect(table.x + left, table.y + RowH * (k + 1), room, RowH);
+                bool on = GUI.Toggle(new Rect(line.x + In, line.y + 3f, 16f, 14f), mixOn[k], GUIContent.none);
+                if (on != mixOn[k]) Later(() => { mixOn[kk] = on; });
+                if (paint)
+                {
+                    if (k % 2 == 0) { GUI.color = new Color(1f, 1f, 1f, 0.04f); GUI.DrawTexture(line, white); }
+                    GUI.color = MixColour(k);
+                    GUI.DrawTexture(new Rect(line.x + In + Check + 2f, line.y + 5f, 10f, 10f), white);
+                    GUI.color = new Color(1f, 1f, 1f, mixOn[k] ? 1f : 0.45f);
+                }
+                int at = Array.IndexOf(views, planes[k].view);
+                GUI.Label(new Rect(line.x + In + Check + Swatch, line.y, room - Check - Swatch - In, RowH), at >= 0 ? FullViewTitle(at) : planes[k].view, small);
+                GUI.color = Color.white;
+            }
+            // the dataset's other pictures of the item (one made another way, to compare with): ticked, it is shown
+            // in the planes' place
+            List<string> others = OtherFullViews();
+            for (int o = 0; o < others.Count; o++)
+            {
+                string view = others[o];
+                Rect line = GUILayoutUtility.GetRect(big + left, RowH, GUILayout.Width(big + left), GUILayout.Height(RowH));
+                line = new Rect(line.x + left, line.y, room, RowH);
+                if (paint && (n + o) % 2 == 0) { GUI.color = new Color(1f, 1f, 1f, 0.04f); GUI.DrawTexture(line, white); GUI.color = Color.white; }
+                bool shownInstead = mixInstead == view;
+                // asked for once, to know whether this item has one (a missing file is said so, not offered)
+                FullPicture(focus >= 0 ? focus : 0, view, out string have);
+                bool missing = have.Length > 0 && have != "loading";
+                if (missing && shownInstead) { Later(() => mixInstead = ""); shownInstead = false; }
+                bool enabledWas = GUI.enabled;
+                GUI.enabled = enabledWas && !missing;
+                bool want = GUI.Toggle(new Rect(line.x + 6f, line.y + 3f, 16f, 14f), shownInstead, GUIContent.none);
+                GUI.enabled = enabledWas;
+                if (want != shownInstead && !missing) Later(() => mixInstead = want ? view : "");
+                int at = Array.IndexOf(views, view);
+                GUI.Label(new Rect(line.x + 6f + Check + Swatch, line.y, room * 0.6f, RowH), at >= 0 ? FullViewTitle(at) : view, small);
+                if (paint)
+                {
+                    TipStyles();
+                    GUI.color = new Color(1f, 1f, 1f, 0.6f);
+                    GUI.Label(new Rect(line.x, line.y + 3f, room - 6f, 14f), missing ? "none for this item" : shownInstead ? "shown in the planes' place" : "in their place", tipRight);
+                    GUI.color = Color.white;
+                }
+            }
+            // how they are coloured: each its own hue, turned round the wheel by the cursor; or one colour for all
+            // (the brightest of the ticked planes on one scale), the cursor choosing it. The rows below share one
+            // column of names, their controls starting at the same place, all on lines of the same height.
+            GUILayout.Space(4);
+            OptionName("hue", big, left, small);
+            // as long as the row of three buttons under it: it ends where they end
+            float trackW = OptionButtonW * MixScales.Length;
+            Rect track = GUILayoutUtility.GetRect(trackW, OptionH, GUILayout.Width(trackW), GUILayout.Height(OptionH));
+            track.xMax -= 2f;
+            float mid = Mathf.Round(track.center.y);
+            if (paint)
+            {
+                // the wheel is the slider's own track: the cursor rides on it
+                for (int q = 0; q < 48; q++)
+                {
+                    GUI.color = Color.HSVToRGB(q / 48f, 0.85f, 1f);
+                    GUI.DrawTexture(new Rect(track.x + 6f + (track.width - 12f) * q / 48f, mid - 2f, (track.width - 12f) / 48f + 0.5f, 4f), white);
+                }
+                GUI.color = Color.white;
+            }
+            if (bareTrack == null) bareTrack = new GUIStyle { fixedHeight = 12f };
+            float hue = GUI.HorizontalSlider(new Rect(track.x, mid - 6f, track.width, 12f), mixHue, 0f, 1f, bareTrack, GUI.skin.horizontalSliderThumb);
+            if (!Mathf.Approximately(hue, mixHue)) Later(() => mixHue = hue);
+            OptionEnd();
+            // the item's outline on the picture: its box (exact extent) or the contour estimated here
+            OptionName("outline", big, left, small);
+            if (OptionButton(!outlineEstimate, "box", "the extremes of the outline the dataset gives: its true extent") && outlineEstimate) Later(() => outlineEstimate = false);
+            if (OptionButton(outlineEstimate, "estimate", "a contour traced here on the pictures (significance 9.2 and up): it misses what is faint, so it is not the outline that is removed") && !outlineEstimate) Later(() => outlineEstimate = true);
+            OptionEnd();
+            // the colour range: the rainbow (each plane its hue), two colours, or white - one choice
+            OptionName("colours", big, left, small);
+            for (int c = 0; c < MixScales.Length; c++)
+            {
+                int scaleNow = c;
+                string tip = c == 0 ? "each plane in its own hue, added" : c == 1 ? "the ticked planes combined, from black through the hue's colour to its opposite" : "the ticked planes combined, from black to white";
+                if (OptionButton(mixScale == c, MixScales[c], tip) && mixScale != c) Later(() => mixScale = scaleNow);
+            }
+            OptionEnd();
+            if (mixCommon)
+            {
+                // how the planes are combined into the one picture
+                OptionName("combined as", big, left, small);
+                for (int w2 = 0; w2 < MixWays.Length; w2++)
+                {
+                    int way = w2;
+                    if (OptionButton(mixHow == w2, MixWays[w2], w2 == 0 ? "at each point, the brightest of the ticked planes" : w2 == 1 ? "the ticked planes added (clipped at white)" : "the ticked planes' average") && mixHow != w2) Later(() => mixHow = way);
+                }
+                OptionEnd();
+            }
+        }
+
+        // the legend's option rows: a name in a column of its own, then the controls, each row as high as a button
+        const float OptionH = 24f, OptionNameW = 84f, OptionButtonW = 84f;
+        GUIStyle bareTrack, optionName;
+
+        void OptionName(string name, float big, float left, GUIStyle small)
+        {
+            if (optionName == null || optionName.font != small.font || optionName.fontSize != small.fontSize)
+                optionName = new GUIStyle(small) { alignment = TextAnchor.MiddleLeft, fixedHeight = OptionH, margin = new RectOffset(0, 0, 0, 0), padding = new RectOffset(0, 0, 0, 0) };
+            GUILayout.BeginHorizontal(GUILayout.Width(big + left), GUILayout.Height(OptionH));
+            GUILayout.Space(left + 6f);
+            GUI.color = new Color(1f, 1f, 1f, 0.6f);
+            GUILayout.Label(name, optionName, GUILayout.Width(OptionNameW), GUILayout.Height(OptionH));
+            GUI.color = Color.white;
+        }
+
+        static bool OptionButton(bool on, string text, string tip)
+        {
+            Rect r = GUILayoutUtility.GetRect(OptionButtonW, OptionH, GUILayout.Width(OptionButtonW), GUILayout.Height(OptionH));
+            r.xMax -= 2f;          // a hairline between neighbours, the same everywhere
+            return GUI.Toggle(r, on, new GUIContent(text, tip), GUI.skin.button);
+        }
+
+        static void OptionEnd()
+        {
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(3f);
+        }
+
+        // what is said where a picture is not in the export (never the server's own words)
+        string MissingPicture()
+        {
+            string what = mixInstead.Length > 0 ? FullViewTitle(Array.IndexOf(FullViews, mixInstead)) : "picture";
+            if (HasStates && fullState > 0 && fullState < ds.full_image_states.Length)
+                what += ", " + (ds.full_image_states[fullState].title ?? ds.full_image_states[fullState].suffix);
+            return "No " + what + " for this item in the export.";
+        }
+
+        // the states of the picture shown (before, after removal, zeros filled...): one button each
+        void StateButtons(float big, float left)
+        {
+            PicImageState[] states = ds.full_image_states;
+            if (fullState >= states.Length) fullState = 0;
+            GUILayout.BeginHorizontal(GUILayout.Width(big));
+            GUILayout.Space(left + 6f);
+            for (int k = 0; k < states.Length; k++)
+            {
+                int kk = k;
+                string title = string.IsNullOrEmpty(states[k].title) ? (string.IsNullOrEmpty(states[k].suffix) ? "as it is" : states[k].suffix.Trim('_')) : states[k].title;
+                if (GUILayout.Toggle(fullState == k, title, GUI.skin.button, GUILayout.Width(Mathf.Min(110f, (big - left - 12f) / states.Length - 4f))) && fullState != k) Later(() => fullState = kk);
+            }
+            GUILayout.EndHorizontal();
         }
 
         static string Short(float v)
@@ -1748,10 +2568,15 @@ namespace Picmap
         /// frequency...), so the values are this picture's, not the dataset's.</summary>
         void PictureAxes(Rect pic, int i, float axisLo, float axisHi)
         {
+            AxesAround(pic, ds.picture_axes.x, pictureAxes[4 * i], pictureAxes[4 * i + 1], ds.picture_axes.y, axisLo, axisHi, true, true);
+        }
+
+        /// <summary>Axes round a picture that covers x0..x1 along ax and y0..y1 along ay: the upright one's values on
+        /// its left when `left`, the names of both when `titles`.</summary>
+        void AxesAround(Rect pic, PicAxis ax, float x0, float x1, PicAxis ay, float y0, float y1, bool left, bool titles)
+        {
             if (Event.current.type != EventType.Repaint) return;
             TipStyles();
-            float x0 = pictureAxes[4 * i], x1 = pictureAxes[4 * i + 1], y0 = pictureAxes[4 * i + 2], y1 = pictureAxes[4 * i + 3];
-            PicAxis ax = ds.picture_axes.x, ay = ds.picture_axes.y;
             Color lineCol = new Color(0.6f, 0.63f, 0.7f);
             GUI.color = lineCol;
             GUI.DrawTexture(new Rect(pic.x - 1f, pic.y, 1f, pic.height + 1f), white);
@@ -1759,8 +2584,9 @@ namespace Picmap
             GUI.color = Color.white;
             for (int axis = 0; axis < 2; axis++)
             {
+                if (axis == 1 && !left) break;
                 PicAxis a = axis == 0 ? ax : ay;
-                float lo = axis == 0 ? x0 : axisLo, hi = axis == 0 ? x1 : axisHi;
+                float lo = axis == 0 ? x0 : y0, hi = axis == 0 ? x1 : y1;
                 bool log = a != null && a.log && lo > 0f && hi > lo;
                 List<float> ticks = new List<float>();
                 if (log)
@@ -1804,11 +2630,107 @@ namespace Picmap
                 }
                 GUI.color = Color.white;
             }
-            string xt = (ax != null ? ax.title : "x") + (ax != null && !string.IsNullOrEmpty(ax.unit) ? " (" + ax.unit + ")" : "");
-            string yt = (ay != null ? ay.title : "y") + (ay != null && !string.IsNullOrEmpty(ay.unit) ? " (" + ay.unit + ")" : "") + "";
-            GUI.Label(new Rect(pic.x, pic.yMax + 16f, pic.width, 12f), xt, tipCenter);
+            if (!titles) return;
+            GUI.Label(new Rect(pic.x, pic.yMax + 16f, pic.width, 12f), AxisName(ax, "x"), tipCenter);
             // the upright axis' name lies level above it: turned, a panel this narrow would cut it
-            GUI.Label(new Rect(pic.x - 44f, pic.y - 15f, pic.width + 44f, 12f), yt, tipLeft);
+            GUI.Label(new Rect(pic.x - 44f, pic.y - 15f, pic.width + 44f, 12f), AxisName(ay, "y"), tipLeft);
+        }
+
+        // what a picture is, on a line above it, when the dataset says
+        void PictureTitle(string title)
+        {
+            // not written out: Marco found the sentence above each picture noise (20 Nov). The dataset keeps it
+            // (picture_title, full_image_title) for whoever reads the files.
+            if (title == null || title.Length >= 0) return;
+            Color was = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.6f);
+            GUILayout.Label(new GUIContent(title, title), small, GUILayout.Width(pw));
+            GUI.color = was;
+        }
+
+        static string AxisName(PicAxis a, string none)
+        {
+            return (a != null && !string.IsNullOrEmpty(a.title) ? a.title : none) + (a != null && !string.IsNullOrEmpty(a.unit) ? " (" + a.unit + ")" : "");
+        }
+
+        // where v lies along an axis from lo to hi (0 to 1), logarithmically when the axis is
+        static float AxisAt(PicAxis a, float lo, float hi, float v)
+        {
+            if (a != null && a.log && lo > 0f && hi > lo) return v > 0f ? Mathf.Log(v / lo) / Mathf.Log(hi / lo) : -1f;
+            return (v - lo) / Mathf.Max(hi - lo, 1e-9f);
+        }
+
+        // -- an item's tile made of several views (dataset.json: picture_layout), each drawn apart on its axes ---------
+        bool HasPictureLayout { get { return ds.picture_layout != null && ds.picture_layout.Usable; } }
+
+        [NonSerialized] int layoutView = -1;          // the view of the tile shown (-1: the one of the full pictures' window)
+
+        void LayoutPicture(int i, float big)
+        {
+            PicPictureLayout lay = ds.picture_layout;
+            int cols = lay.Columns, rows = lay.Rows, n = lay.views.Length;
+            if (layoutView < 0 || layoutView >= n) layoutView = DefaultLayoutView();
+            int k = layoutView;
+            const float Left = 46f, Under = 30f, Over = 16f;
+            float side = big - Left;
+            Rect all = GUILayoutUtility.GetRect(big, side + Under + Over, GUILayout.Width(big), GUILayout.Height(side + Under + Over));
+            Rect pic = new Rect(all.x + Left, all.y + Over, side, side);
+            if (Event.current.type == EventType.Repaint)
+            {
+                TipStyles();
+                GUI.DrawTexture(pic, dark);
+                if (Tile(i, out Texture2D tex, out Rect uv, out int a, out int inside))
+                {
+                    // the view's part of the tile: rows counted from the top, the texture's from the bottom
+                    int c = k % cols, r = k / cols;
+                    Rect part = new Rect(uv.x + c * uv.width / cols, uv.y + (rows - 1 - r) * uv.height / rows, uv.width / cols, uv.height / rows);
+                    FilterMode was = tex.filterMode;
+                    if (sharp) tex.filterMode = FilterMode.Point;
+                    GUI.DrawTextureWithTexCoords(pic, tex, part);
+                    tex.filterMode = was;
+                }
+                PicAxis ax = lay.X(k), ay = lay.Y(k);
+                AxesAround(pic, ax, ax != null ? ax.lo : 0f, ax != null ? ax.hi : 1f, ay, ay != null ? ay.lo : 0f, ay != null ? ay.hi : 1f, true, true);
+            }
+            if (n >= 2) LengthSlider(big, Left, side);
+        }
+
+        // the lengths: a slider that snaps to each, its names under it (a click on one goes there too)
+        void LengthSlider(float big, float Left, float side)
+        {
+            PicPictureLayout lay = layoutFor ?? ds.picture_layout;
+            int n = lay.views.Length, k = Mathf.Clamp(layoutView, 0, n - 1);
+            Rect row = GUILayoutUtility.GetRect(big, 32f, GUILayout.Width(big), GUILayout.Height(32f));
+            Rect bar = new Rect(row.x + Left + 6f, row.y + 2f, side - 12f, 14f);
+            if (Event.current.type == EventType.Repaint) { TipStyles(); GUI.Label(new Rect(row.x, row.y + 1f, Left - 6f, 14f), "span", tipRight); }
+            int snapped = Mathf.Clamp(Mathf.RoundToInt(GUI.HorizontalSlider(bar, k, 0f, n - 1)), 0, n - 1);
+            for (int j = 0; j < n; j++)
+            {
+                float x = bar.x + bar.width * j / (n - 1);
+                Rect name = new Rect(Mathf.Clamp(x - 30f, row.x + Left, row.x + Left + side - 60f), bar.yMax + 2f, 60f, 14f);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    TipStyles();
+                    GUI.color = j == k ? Color.white : new Color(1f, 1f, 1f, 0.55f);
+                    GUI.Label(name, lay.views[j].title ?? "", j == 0 ? tipLeft : j == n - 1 ? tipRight : tipCenter);
+                    GUI.color = Color.white;
+                }
+                else if (GUI.Button(name, GUIContent.none, GUIStyle.none)) snapped = j;
+            }
+            if (snapped != k) { layoutView = snapped; if (Changed != null) Changed(); }
+        }
+
+        // the view covering the same stretch as the full pictures, else the first
+        int DefaultLayoutView()
+        {
+            PicPictureLayout lay = ds.picture_layout;
+            if (HasFullAxes)
+                for (int j = 0; j < lay.views.Length; j++)
+                {
+                    PicAxis x = lay.X(j);
+                    if (x != null && Mathf.Approximately(x.lo, ds.full_image_axes.x.lo) && Mathf.Approximately(x.hi, ds.full_image_axes.x.hi)) return j;
+                }
+            return 0;
         }
 
         // An item's picture is a small tile shown large: drawn smoothed it is a blur, which reads as a
@@ -1976,6 +2898,36 @@ namespace Picmap
         bool dragMoves;
         int dragClicks;
 
+        bool flatSlides;      // a flat map slides under a plain drag (a host that keeps it facing the screen)
+
+        /// <summary>
+        /// The map's own mouse, for a host that shows the map in a room of its own (a panel of a game's screen): to
+        /// be called from its OnGUI with `room` where the map is drawn, in the units the events are in. Everything
+        /// the viewer's own view does, the same way: the wheel zooms about the pointer, a drag turns (Option or
+        /// another button: slides), a click holds the item there, a double click goes to it, Shift + drag selects a
+        /// rectangle, and the lasso and rectangle tools select; the outline being drawn is given to `line`.
+        /// A flat map slides under a plain drag when `flatSlides` is set.
+        /// </summary>
+        public void MapEventsIn(Rect room, bool flatSlides, Action<Vector2, Vector2, Color> line)
+        {
+            if (ds == null || cur == null || room.width < 2f || room.height < 2f) return;
+            view = room;                 // (kept: what a press starts is finished a moment later, in the same room)
+            this.flatSlides = flatSlides;
+            try { MapEvents(false, false); }
+            finally { this.flatSlides = false; }
+            if (Event.current.type == EventType.Repaint && line != null && lasso.Count > 1)
+            {
+                Color cyan = new Color(0.3f, 0.9f, 1f, 1f);
+                for (int i = 0; i < lasso.Count; i++) line(lasso[i], lasso[(i + 1) % lasso.Count], cyan);
+            }
+        }
+
+        /// <summary>What a plain drag on the map does: 0 turns or slides it, 1 draws a lasso, 2 a rectangle.</summary>
+        public int MapTool { get { return tool; } set { int t = Mathf.Clamp(value, 0, 2); Later(() => tool = t); } }
+
+        /// <summary>How many items are selected.</summary>
+        public int SelectedCount { get { return selList != null ? selList.Count : 0; } }
+
         // viewOnly: no selecting (outreach, the home screen); noClicks: no holding an item either (the home screen)
         void MapEvents(bool viewOnly, bool noClicks)
         {
@@ -2009,7 +2961,7 @@ namespace Picmap
                 panGliding = false;                              // a hand on the view stops it gliding to an item
                 dragClicks = e.clickCount;
                 dragYaw = yaw; dragPitch = pitch; dragPan = pan;
-                dragMoves = e.alt || e.button != 0;              // Option, or another button: the view moves instead of turning
+                dragMoves = e.alt || e.button != 0 || (flatSlides && Flat());      // Option, or another button: the view moves instead of turning
                 GUIUtility.hotControl = control;
                 // 0: move / turn, 1: lasso, 2: rectangle. Shift + drag with "move / turn" is a rectangle that adds.
                 dragTool = viewOnly || e.button != 0 ? 0 : tool == 0 && e.shift ? 2 : tool;

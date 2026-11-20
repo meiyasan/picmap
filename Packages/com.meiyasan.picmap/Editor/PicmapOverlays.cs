@@ -17,8 +17,13 @@ namespace Picmap
         protected virtual bool Computes { get { return false; } }
         bool counted;
 
+        /// <summary>The icon the overlay has in the view's overlay bar and when collapsed: one of Picmap's own
+        /// (without one Unity writes its name's initials, which read as noise).</summary>
+        protected virtual Texture2D OverlayIcon { get { return PicmapIcons.Map; } }
+
         public override void OnCreated()
         {
+            collapsedIcon = OverlayIcon;
             PicmapViewer.Changed += Repaint;
             displayedChanged += Count;
             Count(displayed);
@@ -71,35 +76,18 @@ namespace Picmap
     {
         protected override string Panel { get { return "item"; } }
         protected override bool ShowsItem { get { return true; } }
+        protected override Texture2D OverlayIcon { get { return PicmapIcons.Item; } }
     }
 
-    [Overlay(typeof(SceneView), "picmap-settings", "Picmap Settings")]
-    public class PicmapSettingsSceneOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "settings"; } }
-        protected override float Width { get { return 260f; } }
-    }
-
-
-
-    [Overlay(typeof(SceneView), "picmap-legend", "Picmap Legend")]
-    public class PicmapLegendSceneOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "legend"; } }
-    }
-
-    [Overlay(typeof(SceneView), "picmap-selection", "Picmap Selection")]
-    public class PicmapSelectionSceneOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "selection"; } }
-        protected override float Width { get { return 320f; } }
-    }
+    // The settings, the legend and the selection are sections of the Picmap window (its Viewer tab): they are not
+    // Scene view overlays as well - one place for each, and fewer buttons in the view's overlay bar.
 
     [Overlay(typeof(PicmapWindow), "picmap-map-item", "Item", defaultDisplay = true)]
     public class PicmapItemMapOverlay : PicmapOverlay
     {
         protected override string Panel { get { return "item"; } }
         protected override bool ShowsItem { get { return true; } }
+        protected override Texture2D OverlayIcon { get { return PicmapIcons.Item; } }
     }
 
     [Overlay(typeof(PicmapWindow), "picmap-map-settings", "Settings")]

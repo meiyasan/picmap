@@ -110,12 +110,25 @@ namespace Picmap
             PicmapViewer v = Viewer();
             if (v == null) { GUILayout.Label("The open scene has no Picmap Viewer.", EditorStyles.boldLabel); return; }
             // its label stays at the top while the rest scrolls
-            float w = Mathf.Max(200f, position.width - 22f);
+            // the same margin on both sides, for the label above and all that scrolls under it
+            const float Pad = 12f;
+            float w = Mathf.Max(200f, position.width - 16f - 2f * Pad);
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
+            GUILayout.Space(Pad + 4f);          // the scrolled column's own inset
             v.DrawItemHeader(w);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4);
             itemScroll = EditorGUILayout.BeginScrollView(itemScroll, GUIStyle.none, GUI.skin.verticalScrollbar);
+            GUILayout.BeginHorizontal();
+            GUILayout.Space(Pad);
+            GUILayout.BeginVertical(GUILayout.Width(w));
             v.itemHeaderApart = true;
             try { v.DrawInline("item", w, Mathf.Min(w, Mathf.Max(240f, position.height - 160f))); }
             finally { v.itemHeaderApart = false; }
+            GUILayout.Space(Pad);
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
             EditorGUILayout.EndScrollView();
         }
         Vector2 itemScroll;

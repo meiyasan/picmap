@@ -29,6 +29,9 @@ namespace Picmap
         [Tooltip("The row choosing the mapping and 2-D or 3-D, in the panel's top-left corner.")]
         public bool controls = true;
 
+        /// <summary>Drawn again at the next tick (an option here was changed from outside).</summary>
+        public void Redraw() { due = true; }
+
         RawImage image;
         RenderTexture rt;
         readonly PicmapDraw draw = new PicmapDraw();
@@ -114,16 +117,18 @@ namespace Picmap
             // the names placed for this view, while the camera still draws into it, and the work under way on the
             // map (a refit, a map being computed) as a bar along its bottom: written over the map
             bool busy = v.Busy(out string what, out float progress);
-            if (names || busy || controls)
+            bool arriving = v.LiveArriving;
+            if (names || busy || controls || arriving)
             {
                 PicmapDrawTexture.Prepare(draw);
                 draw.Clear();
                 if (names) v.NamesInto(draw, cam, pixels, r.width, r.height);
+                if (arriving) v.ArrivalsInto(draw, cam, pixels, r.width, r.height);
                 if (busy) draw.Progress(new Rect(12f, r.height - 30f, r.width - 24f, 18f), what + (progress >= 0f ? "  ·  " + Mathf.RoundToInt(100f * progress) + " %" : ""), progress, now);
                 if (controls) Controls(v, r.width);
                 PicmapDrawTexture.Draw(draw, rt, r.width, r.height, false, Color.clear);
             }
-            if (busy) due = true;               // the bar moves: drawn again at the next tick
+            if (busy || arriving) due = true;   // the bar moves, a ring bounces: drawn again at the next tick
             cam.targetTexture = target;
             cam.rect = was;
             cam.ResetAspect();
@@ -174,9 +179,17 @@ namespace Picmap
             k = PicmapDraw.ChoiceAt(dimsRow, dimsOffered.Length, p);
             if (k >= 0) { v.ShowDimensions(dimsOffered[k]); due = true; return; }
             dragFrom = p;
-            dragMoves = e.button != PointerEventData.InputButton.Left;
+            pressAt = p;
+            pressMoved = 0f;
+            // a flat map has nothing to be turned about: any drag moves it; a 3-D one turns with the left button
+            dragMoves = e.button != PointerEventData.InputButton.Left || v.MapIsFlat;
             dragTurns = !dragMoves;
+            pressLeft = e.button == PointerEventData.InputButton.Left;
         }
+
+        Vector2 pressAt;
+        float pressMoved;
+        bool pressLeft;
 
         public void OnDrag(PointerEventData e)
         {
@@ -184,20 +197,40 @@ namespace Picmap
             if (v == null || !(dragTurns || dragMoves) || !Local(e, out Vector2 p)) return;
             Vector2 d = p - dragFrom;
             dragFrom = p;
+            pressMoved += d.magnitude;
             float h = Mathf.Max(1f, ((RectTransform)transform).rect.height);
             if (dragTurns) v.Turn(d.x * 0.4f, d.y * 0.4f);
             else v.MoveBy(new Vector2(d.x / h, -d.y / h));
             due = true;
         }
 
-        public void OnPointerUp(PointerEventData e) { dragTurns = dragMoves = false; }
+        public void OnPointerUp(PointerEventData e)
+        {
+            // a press let go where it began: the item there is held (a press on nothing lets go)
+            PicmapViewer v = Viewer;
+            if (v != null && pressLeft && pressMoved < 5f && e.button == PointerEventData.InputButton.Left)
+            {
+                Rect r = ((RectTransform)transform).rect;
+                v.PressOnPicture(new Vector2(pressAt.x / Mathf.Max(1f, r.width), 1f - pressAt.y / Mathf.Max(1f, r.height)), r.width, r.height);
+                due = true;
+            }
+            dragTurns = dragMoves = false;
+        }
 
         // the Input System gives about 6 a notch, up positive: up zooms in
         public void OnScroll(PointerEventData e)
         {
             PicmapViewer v = Viewer;
             if (v == null) return;
-            v.ZoomBy(Mathf.Exp(-e.scrollDelta.y * 0.04f));
+            // about what is under the pointer: it stays under the pointer
+            float f = Mathf.Exp(-e.scrollDelta.y * 0.04f);
+            if (Local(e, out Vector2 p))
+            {
+                Rect r = ((RectTransform)transform).rect;
+                float h = Mathf.Max(1f, r.height);
+                v.ZoomBy(f, new Vector2((p.x - 0.5f * r.width) / h, (0.5f * r.height - p.y) / h));
+            }
+            else v.ZoomBy(f);
             due = true;
         }
     }

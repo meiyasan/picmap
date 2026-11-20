@@ -237,6 +237,61 @@ namespace Picmap
             return item.map == mapName && !PlanesLinked && !Presenting && !NoPlaneOn;
         }
 
+        [Tooltip("Seconds a ring bounces round an item just added, where it lands on the map (0: none).")]
+        [Range(0f, 4f)] public float liveArrival = 1.6f;
+
+        /// <summary>True while an item just added still has its ring: whoever shows the map draws it again each frame.</summary>
+        public bool LiveArriving
+        {
+            get
+            {
+                if (liveArrival <= 0f) return false;
+                float now = Time.realtimeSinceStartup;
+                for (int i = liveItems.Count - 1; i >= 0; i--)
+                {
+                    if (now - liveItems[i].born >= liveArrival) break;      // oldest first: the rest are older still
+                    if (LiveOnMap(liveItems[i])) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>The rings of the items just added, drawn over the map: each lands where its item is, large at
+        /// first, bouncing down to the point's size as a dropped ball settles, and fading as it does. `place`
+        /// gives a point of the turned map its place in the drawing.</summary>
+        public void ArrivalsInto(PicmapDraw d, Func<Vector3, Vector2> place, Rect area)
+        {
+            if (liveArrival <= 0f || liveItems.Count == 0 || ds == null) return;
+            float now = Time.realtimeSinceStartup;
+            Quaternion rot = Rot();
+            bool any = false;
+            for (int i = liveItems.Count - 1; i >= 0; i--)
+            {
+                LiveItem item = liveItems[i];
+                float u = (now - item.born) / liveArrival;
+                if (u >= 1f) break;
+                if (u < 0f || !LiveOnMap(item)) continue;
+                Vector2 at = place(rot * item.at);
+                if (!area.Contains(at)) continue;
+                if (!any) { d.BeginLines(area); any = true; }
+                // a ball dropped: each bounce lower than the last
+                float bounce = Mathf.Abs(Mathf.Cos(u * Mathf.PI * 3.5f)) * (1f - u) * (1f - u);
+                float radius = 7f + 46f * bounce;
+                Color c = item.novel ? new Color(1f, 0.55f, 0.4f) : Color.white;
+                c.a = Mathf.Clamp01(1.4f * (1f - u));
+                const int Sides = 28;
+                Vector2 from = at - new Vector2(area.x, area.y) + new Vector2(radius, 0f);
+                for (int k = 1; k <= Sides; k++)
+                {
+                    float a = k * 2f * Mathf.PI / Sides;
+                    Vector2 to = at - new Vector2(area.x, area.y) + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                    d.Line(from.x, from.y, to.x, to.y, c);
+                    from = to;
+                }
+            }
+            if (any) d.EndLines();
+        }
+
         /// <summary>True while a new item still stands out: the map is drawn again each frame till then.</summary>
         bool LiveFading()
         {

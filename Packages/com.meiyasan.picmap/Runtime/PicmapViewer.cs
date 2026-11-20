@@ -22,7 +22,7 @@ namespace Picmap
         [Serializable] public class TextEvent : UnityEvent<string> { }
         [Serializable] public class ItemEvent : UnityEvent<int> { }
 
-        [Tooltip("Folder (or web address) holding index.json. Empty: StreamingAssets/Picmap.")]
+        [Tooltip("Folder (or web address) holding index.json. Empty: StreamingAssets/Picmap. Without its whole path: a folder of the project, beside Assets.")]
         public string dataRoot = "";
         [Tooltip("Folder name of the dataset to open (e.g. mnist). Empty: the list of datasets.")]
         [FormerlySerializedAs("openAtStart")]
@@ -1271,6 +1271,10 @@ namespace Picmap
             error = "";
             rootRead = dataRoot ?? "";
             string root = string.IsNullOrEmpty(dataRoot) ? Application.streamingAssetsPath + "/Picmap" : dataRoot;
+            // a folder given without its whole path is the project's own (beside Assets): a scene then opens the
+            // same on another machine
+            if (!string.IsNullOrEmpty(dataRoot) && !dataRoot.Contains("://") && !System.IO.Path.IsPathRooted(dataRoot))
+                root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), dataRoot)).Replace('\\', '/');
             src = new PicmapSource(root);
             if (!Application.isPlaying && !src.Local)
             {
@@ -1316,6 +1320,7 @@ namespace Picmap
             cloud.Clear();
             ForgetLive();
             ForgetFull();
+            ForgetReference();
             axes.Clear();
             spinAxis.Clear();
             variances.Clear();
@@ -1588,6 +1593,7 @@ namespace Picmap
             }
             onDatasetOpened.Invoke(ds.folder);
             onMapChanged.Invoke(mapName);
+            yield return OpenReference(ds);         // a collection to draw under it, if it names one
         }
 
         IEnumerator LoadMap(string folder, PicDataset d, string name, Action<Vector3[]> ok, Action<string> err)
@@ -3655,7 +3661,9 @@ namespace Picmap
 
         Quaternion Rot()
         {
-            Quaternion r = Quaternion.Euler(pitch, yaw, 0f);
+            // as a camera orbiting the map shows it (Forge Toolkit's orbit, decoupled): the map turns round its own
+            // vertical, then tilts about the screen's horizontal, so a drag up or down always tilts it toward the eye
+            Quaternion r = OrbitView.ModelRotation(-yaw, -pitch);
             // The map turns about the item held (else the middle of the items selected): when one is chosen, the
             // place it is drawn at is kept (anchor), and the turned map is always placed so that it is drawn there -
             // in the scene and in every view, whatever their cameras do. Once let go, the map turns on about where it
@@ -4389,12 +4397,28 @@ namespace Picmap
                         e.Use();
                         return;
                     }
+                    // an item of the reference collection drawn under the map, when no item of the map is under the mouse
+                    if (hit < 0)
+                    {
+                        Ray refRay = UnityEditor.HandleUtility.GUIPointToWorldRay(e.mousePosition);
+                        int refHit = PickReference(refRay, transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(rot), out float refOff, out Vector3 refAt);
+                        float refReach = refHit >= 0 ? UnityEditor.HandleUtility.GetHandleSize(refAt) * 0.17f : 0f;
+                        if (refHit >= 0 && refOff <= refReach * refReach)
+                        {
+                            Later(() => HoldReference(refHit));
+                            sceneDragging = false;
+                            e.Use();
+                            sv.Repaint();
+                            return;
+                        }
+                    }
                     if (hit >= 0)
                     {
                         // the view glides to the item clicked, which becomes what it turns about
                         if (centreOnClick && sceneClicks >= 2) CentreScene(sv, e.mousePosition, hit, rot);
                         Later(() =>
                         {
+                            refFocus = -1; refColouredFor = int.MinValue;
                             focus = hit;
                             LiveHeld = null;                 // one thing held on the map at a time
                             tab = 1;
@@ -4408,7 +4432,7 @@ namespace Picmap
                         // as a click on nothing does for any object of the scene
                         if (centreOnClick && sceneClicks >= 2) CentreScene(sv, e.mousePosition, -1, rot);     // a double click on nothing: the view is centred there
                         else if (FocusingClick) sceneSaid = "the click that brought Unity to the front: nothing let go";
-                        else if (focus >= 0) { sceneSaid = "click on nothing: the item held is let go"; Later(() => { focus = -1; Recolor(); }); }
+                        else if (focus >= 0 || refFocus >= 0) { sceneSaid = "click on nothing: the item held is let go"; Later(() => { focus = -1; HoldReference(-1); }); }
                         else if (OverFrame(sv, e.mousePosition, rot)) sceneSaid = "click on the map's ground: nothing to do";     // only a click outside the map lets go of the object
                         else { sceneSaid = "click on nothing: the object is deselected"; UnityEditor.Selection.activeGameObject = null; sceneLetGoAt = UnityEditor.EditorApplication.timeSinceStartup; }
                     }
@@ -4603,6 +4627,7 @@ namespace Picmap
             FollowViewer();
             if (StandDown()) return 0;
             FollowFull();
+            FollowReferenceMap();
             float now = Time.realtimeSinceStartup;
             float dt = Mathf.Clamp(now - lastTick, 0f, 0.1f);
             lastTick = now;
@@ -4742,6 +4767,7 @@ namespace Picmap
                 facingHalf = drawnHalf;
                 cloud.Draw(cur, Rot(), drawnRight, drawnUp, drawnHalf, MainColours(), MainScale());
                 DrawSides(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
+                DrawReference(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
                 DrawLive(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
                 axes.Shown = showAxes && (!outreach || focus >= 0) && !(PlanesLinked && !PlanesSuperimposed);
                 axes.Draw(Rot());
@@ -4799,6 +4825,7 @@ namespace Picmap
             drawnUp = up;
             cloud.Draw(cur, Rot(), right, up, half, MainColours(), MainScale(), eye, perUnit);      // as the viewer's own view: hidden inside, no plane on...
             DrawSides(Rot(), right, up, half, eye, perUnit);
+            if (refCloud.Root != null) DrawReference(Rot(), right, up, half, eye, perUnit);
             if (liveCloud.Root != null && liveItems.Count <= liveBuilt) DrawLive(Rot(), right, up, half, eye, perUnit);     // built by the tick, not while a camera draws
         }
 
