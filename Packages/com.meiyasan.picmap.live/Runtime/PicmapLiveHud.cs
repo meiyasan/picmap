@@ -32,6 +32,8 @@ namespace Picmap.Live
         [Range(0.15f, 1f)] public float mapShare = 0.5f;
         [Tooltip("The map alone, over everything under the top line.")]
         public bool mapOnly;
+        [Tooltip("The bar's last button, the map alone or with the panels. Off: not shown (the handles between the blocks hide them, taken to an edge).")]
+        public bool panelsButton = false;
         [Tooltip("The left side shows every detector's running time series (0), the source's Q-transform of the detector shown (1), or every detector's wavelet picture in place of its series (2).")]
         [Range(0, 2)] public int pane;
         [Tooltip("How large the interface is drawn; 0: by the screen's height (1 at 1080 lines, 2 at 2160).")]
@@ -567,6 +569,15 @@ namespace Picmap.Live
             ifoTabs.style.left = tabsRect.x + 330f; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
             Put(card, cardRect, cardIn);
             bar.style.left = barRect.x; bar.style.top = barRect.y;
+            // the panels' button and the line before it: shown only when asked for in the Inspector
+            var panelsOne = UIE.UQueryExtensions.Q<UIE.Button>(bar, "hud");
+            if (panelsOne != null)
+            {
+                var show = panelsButton ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+                panelsOne.style.display = show;
+                int at = bar.IndexOf(panelsOne);
+                if (at > 0 && !(bar[at - 1] is UIE.Button)) bar[at - 1].style.display = show;
+            }
         }
 
         void LateUpdate()
