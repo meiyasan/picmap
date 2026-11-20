@@ -350,6 +350,14 @@ namespace Picmap.Live
                 () => { mapOnly = !mapOnly; MapChanged(); },
                 () => PicmapLive.Current != null).Bare();      // (no frame: like the tabs and switches on its line)
             screen.Add(bar);
+            // live or not, said in colour beside the player; pressed: back to the newest data, following it
+            liveButton = new UIE.Button(() => { PicmapLive l = PicmapLive.Current; if (l != null && !l.Following) l.Follow(); Again(); }) { tooltip = "Green: following the live stream. Orange: following a replay. Red: held at an earlier time; press to go back to the newest data" };
+            liveButton.AddToClassList("live-btn");
+            screen.Add(liveButton);
+            // the time at the cursor, at the top right: pressed, the next zone (or GPS)
+            clock = new UIE.Button(() => { clockShows++; clockFor = null; Again(); }) { tooltip = "The time at the cursor. Press: the next time zone, then GPS" };
+            clock.AddToClassList("clock");
+            screen.Add(clock);
 
         }
 
@@ -466,7 +474,7 @@ namespace Picmap.Live
 
         float BarWidth { get { float w = bar != null ? bar.layout.width : float.NaN; return float.IsNaN(w) || w < 20f ? 212f : w; } }
 
-        const float TitleH = 40f;
+        const float TitleH = 62f;        // the title line, with air above and under it
         const float LeftLeast = 240f;     // the time panes need this much width, or are left out
         // the strip grows with the instruments shown: a lane each, never thinner than its name
         float TimelineH { get { PicmapLive l = PicmapLive.Current; int n = l != null ? Mathf.Max(1, l.Detectors.Count - hiddenIfos.Count) : 2; return 34f + 16f * Mathf.Max(2, n); } }
@@ -501,7 +509,7 @@ namespace Picmap.Live
             if (!listIn) { cardIn = false; mapH = room; }
             mapRect = new Rect(rx, H - Margin - mapH, rightW, mapH);
             listRect = new Rect(rx, top, rightW, Mathf.Max(0f, listH));
-            cardRect = new Rect(rx, listRect.yMax + 2f, rightW, TitleH - 2f);
+            cardRect = new Rect(rx + 10f, listRect.yMax + 10f, rightW - 20f, TitleH - 18f);
             mainIn = leftIn;
             if (mapOnly)
             {
@@ -513,10 +521,7 @@ namespace Picmap.Live
 
         // where the map itself is drawn: under its row of switches (on the top line when the map stands alone), so
         // no name of the map is ever under a button
-        Rect MapRoom { get { Rect r = Inset(mapRect, 1f); if (!ToolsOnTop) { r.yMin += 46f; } return r; } }
-
-        // the map's switches on the top line: the map alone, or nothing else left on that line's side
-        bool ToolsOnTop { get { return mapOnly || (!mainIn && !listIn); } }
+        Rect MapRoom { get { Rect r = Inset(mapRect, 1f); r.yMax -= 50f; return r; } }
 
         // inside a frame's line, rounded corners left clear
         static Rect Inset(Rect r, float by) { return new Rect(r.x + by, r.y + by, r.width - 2f * by, r.height - 2f * by); }
@@ -566,7 +571,8 @@ namespace Picmap.Live
             ifoTabs.style.display = UIE.DisplayStyle.Flex;
             foreach (UIE.Button b in channelButtons) b.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
             // the map's switches: on its corner; the map alone, on the top line where the tabs were, level with the bar
-            Rect toolsRect = ToolsOnTop ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f);
+            // (under the map, along its foot: its switches at the left, the player at the right, the clock between)
+            Rect toolsRect = new Rect(mapRect.x + 8f, mapRect.yMax - 8f - 34f, 520f, 34f);
             Put(mapTools, toolsRect, true);
             paneTabs.Refresh(); mapTools.Refresh();
             // (the time panes left out: the handle stays at the page's left edge, to bring them back)
@@ -574,10 +580,16 @@ namespace Picmap.Live
             handleLevel.Place(new Rect(mapRect.x, mapRect.y - Gap, mapRect.width, Gap), !mapOnly);
             IfoSwitches();
             // after the pane tabs; the panes left out, after the map's switches when they are on the top line, else first
-            float ifoX = mainIn ? tabsRect.x + 330f : ToolsOnTop ? toolsRect.xMax + 16f : Margin;
+            float ifoX = mainIn ? tabsRect.x + 330f : Margin;
             ifoTabs.style.left = ifoX; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
             // the player beside the map's switches, at the right end of their line
-            barRect = new Rect(ToolsOnTop ? W - Margin - barRect.width : mapRect.xMax - 8f - barRect.width, toolsRect.y + (34f - BarH) * 0.5f, barRect.width, BarH);
+            barRect = new Rect(mapRect.xMax - 8f - barRect.width, toolsRect.y + (34f - BarH) * 0.5f, barRect.width, BarH);
+            // the live button just left of the player
+            Rect liveRect = new Rect(barRect.x - 8f - LiveW, toolsRect.y + (34f - BarH) * 0.5f, LiveW, BarH);
+            Put(liveButton, liveRect, PicmapLive.Current != null);
+            // the clock at the top right, on the tabs' line (by its right edge: its width is its text's)
+            clock.style.display = UIE.DisplayStyle.Flex;
+            clock.style.left = UIE.StyleKeyword.Auto; clock.style.right = Margin; clock.style.top = tabsRect.y; clock.style.height = tabsRect.height;
             MapDetectors();
             Put(card, cardRect, cardIn);
             // (placed by its right edge: its own width is known only once it is laid out)
@@ -685,6 +697,70 @@ namespace Picmap.Live
             string waiting = live == null ? "no live source" : double.IsNaN(live.store != null ? live.store.Newest : double.NaN) ? "waiting for data" : "";
             mainNote.text = waiting;
             FillCard(live);
+            if (liveButton != null && live != null)
+            {
+                string state = LiveState(live);
+                if (state != liveFor)
+                {
+                    liveFor = state;
+                    liveButton.text = state == "behind" ? "GO LIVE" : state == "replay" ? "REPLAY" : "LIVE";
+                    liveButton.EnableInClassList("behind", state == "behind");
+                    liveButton.EnableInClassList("replay", state == "replay");
+                    liveButton.EnableInClassList("live", state == "live");
+                }
+            }
+            if (clock != null)
+            {
+                string text = ClockText(live);
+                if (text != clockFor) { clockFor = text; clock.text = text; }
+            }
+        }
+
+        const float LiveW = 84f;
+        UIE.Button liveButton;
+        string liveFor;
+
+        /// <summary>What the live button says: "live" (following a live stream), "replay" (following a replayed
+        /// one), "behind" (held at an earlier time, or playing through it).</summary>
+        public static string LiveState(PicmapLive live)
+        {
+            if (!live.Following) return "behind";
+            return live.Mode == "replay" || live.Mode == "archive" ? "replay" : "live";
+        }
+
+        UIE.Button clock;
+        string clockFor;
+        [Header("Clock")]
+        [Tooltip("The time zones the clock shows beside UTC, one at a time (IANA names: Asia/Tokyo, America/Los_Angeles, Europe/Rome). Pressing the clock goes to the next, then to GPS. Empty: the computer's own zone.")]
+        public List<string> timeZones = new List<string>();
+        [Tooltip("Which of them the clock shows now (after the last: GPS seconds).")]
+        [Min(0)] public int clockShows;
+
+        const double GpsToUnix = 315964800.0, LeapSeconds = 18.0;      // GPS began 1980-01-06; 18 leap seconds since (2017 on)
+
+        /// <summary>The clock's text for the time at the cursor: UTC and one zone, or GPS seconds.</summary>
+        public string ClockText(PicmapLive live)
+        {
+            if (live == null || live.store == null) return "";
+            double gps = double.IsNaN(live.Cursor) ? live.store.Newest : live.Cursor;
+            if (double.IsNaN(gps)) return "";
+            int zones = Mathf.Max(1, timeZones != null ? timeZones.Count : 0);
+            int shows = ((clockShows % (zones + 1)) + (zones + 1)) % (zones + 1);
+            if (shows == zones) return "GPS " + gps.ToString("0", Inv);
+            DateTime utc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(gps + GpsToUnix - LeapSeconds);
+            string id = timeZones != null && shows < timeZones.Count ? (timeZones[shows] ?? "").Trim() : "";
+            TimeZoneInfo zone = TimeZoneInfo.Local;
+            string name = "local";
+            if (id.Length > 0)
+            {
+                try { zone = TimeZoneInfo.FindSystemTimeZoneById(id); name = id.Substring(id.LastIndexOf('/') + 1).Replace('_', ' '); }
+                catch (Exception) { name = id + "?"; }
+            }
+            DateTime there = TimeZoneInfo.ConvertTimeFromUtc(utc, zone);
+            TimeSpan off = zone.GetUtcOffset(utc);
+            string offset = "UTC" + (off < TimeSpan.Zero ? "-" : "+") + Math.Abs(off.Hours) + (off.Minutes != 0 ? ":" + Math.Abs(off.Minutes).ToString("00") : "");
+            string day = there.Date != utc.Date ? there.ToString("MMM d ", Inv) : "";
+            return utc.ToString("yyyy-MM-dd  HH:mm:ss", Inv) + " UTC   ·   " + day + there.ToString("HH:mm:ss", Inv) + " " + name + " (" + offset + ")";
         }
 
         static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;

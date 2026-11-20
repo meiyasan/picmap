@@ -90,3 +90,14 @@
 /* the settings drawer: over everything, nothing showing through */
 .drawer { background-color: rgb(16, 18, 24); }
 .drawer-title { font-size: 15px; -unity-font-style: bold; margin-bottom: 8px; flex-shrink: 0; }
+
+/* the clock at the top right: plain text, pressed for the next zone */
+.clock { position: absolute; margin: 0; padding: 0 6px 0 6px; border-width: 0; background-color: rgba(0,0,0,0); color: var(--muted); font-size: 14px; -unity-text-align: middle-right; white-space: nowrap; }
+.clock:hover { color: #e6e8ee; }
+
+/* live or not, beside the player: green following the live stream, orange following a replay, red when held behind */
+.live-btn { position: absolute; margin: 0; padding: 0; border-width: 0; border-radius: 9px; font-size: 12px; -unity-font-style: bold; letter-spacing: 1px; color: #ffffff; background-color: #3a3f4a; -unity-text-align: middle-center; }
+.live-btn.live { background-color: #2f9e57; }
+.live-btn.replay { background-color: #d98a2b; color: #1b1205; }
+.live-btn.behind { background-color: #d0483a; }
+.live-btn:hover { opacity: 0.85; }

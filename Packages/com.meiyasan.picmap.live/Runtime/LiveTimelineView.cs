@@ -27,6 +27,8 @@ namespace Picmap.Live
         [NonSerialized] Rect track;
         [NonSerialized] double from, to;
         [NonSerialized] bool built, dragging;
+        /// <summary>Seconds veiled as not observing when last drawn, all lanes together (for tests).</summary>
+        [NonSerialized] public double NotObserving;
         [NonSerialized] Rect backLive;                 // the "back to live" button, shown while a time is held
 
         /// <summary>The "back to live" button as last drawn (no width while the newest data is followed).</summary>
@@ -58,6 +60,36 @@ namespace Picmap.Live
             {
                 float x0 = Mathf.Max(track.x, X(a)), x1 = Mathf.Min(track.xMax, X(b));
                 if (x1 > x0) d.Rect(new Rect(x0, track.y, Mathf.Max(2f, x1 - x0), track.height), new Color(1f, 1f, 1f, 0.10f));
+            }
+            // where a detector was not observing (its observing bit not set): a faint veil over its lane
+            NotObserving = 0;
+            for (int k = 0; k < groups.Count; k++)
+            {
+                LiveBit bit = live.ObservingBit(groups[k]);
+                if (bit == null) continue;
+                uint mask = 1u << (bit.bit & 31);
+                double off = double.NaN;
+                float ly = track.y + k * laneH;
+                void Veil(double until)
+                {
+                    float x0 = Mathf.Max(track.x, X(off)), x1 = Mathf.Min(track.xMax, X(until));
+                    if (x1 > x0) { d.Rect(new Rect(x0, ly, Mathf.Max(1f, x1 - x0), laneH), new Color(0.95f, 0.3f, 0.2f, 0.22f)); NotObserving += until - off; }
+                    off = double.NaN;
+                }
+                for (double sec = Math.Floor(from); sec < to; sec += 1.0)
+                {
+                    LiveSecond ls = s.At(groups[k], sec + 0.5);
+                    if (ls == null || ls.flags == null) { if (!double.IsNaN(off)) Veil(sec); continue; }
+                    int count = ls.FlagCount;
+                    double dt = ls.flagsDt > 0 ? ls.flagsDt : 1.0 / Math.Max(1, count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        bool on = (ls.Flag(i) & mask) != 0;
+                        if (!on && double.IsNaN(off)) off = ls.t0 + i * dt;
+                        else if (on && !double.IsNaN(off)) Veil(ls.t0 + i * dt);
+                    }
+                }
+                if (!double.IsNaN(off)) Veil(to);
             }
             d.BeginLines(track);
             for (int k = 0; k < groups.Count; k++)

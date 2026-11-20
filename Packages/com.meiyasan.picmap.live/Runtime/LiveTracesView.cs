@@ -254,8 +254,20 @@ namespace Picmap.Live
                         d.Text(new Rect(lx, l.rect.y + 1, w + 4, 18), l.ifo, PicmapFont.Title, l.ifo == live.detector ? Color.white : new Color(0.62f, 0.66f, 0.72f));
                         lx += w + 14;
                     }
-                    before = l.ifo;
                 }
+                // observing or not at the cursor, beside the detector's name (its first lane)
+                if (l.ifo != before)
+                {
+                    bool? obs = live.ObservingAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+                    if (obs.HasValue)
+                    {
+                        string say = obs.Value ? "Observation mode" : "Not observing";
+                        float w = d.Size(say, PicmapFont.Small).x;
+                        d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), say, PicmapFont.Small, obs.Value ? new Color(0.3f, 0.85f, 0.45f) : new Color(0.95f, 0.4f, 0.3f));
+                        lx += w + 14;
+                    }
+                }
+                before = l.ifo;
                 if (!l.picture) for (int j = l.series.Length - 1; j >= 0; j--)
                 {
                     int k = l.series[j];
@@ -403,8 +415,6 @@ namespace Picmap.Live
                             if (was) d.Rect(new Rect(x0, y + 2f, Mathf.Max(1f, x1 - x0), FlagRow - 5f), b.good ? good : bad);
                             else if (b.good) d.Rect(new Rect(x0, y + FlagRow - 4f, x1 - x0, 1f), bad);
                         }
-                        // observation mode: along the time axis
-                        if (b == observing && was) d.Rect(new Rect(x0, plot.yMax, x1 - x0, 3f), good);
                     }
                     from = double.NaN;
                 }
@@ -433,24 +443,8 @@ namespace Picmap.Live
                     d.Text(new Rect(plot.x + 5f, y - 1f, w + 4f, 14f), text, PicmapFont.Small, name);
                 }
             }
-            if (observing != null)
-            {
-                // at the cursor: observation mode or not, said at the right end of the time axis
-                double at = double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor;
-                LiveSecond sec = live.store.At(live.detector, at);
-                if (sec != null && sec.flags != null && sec.FlagCount > 0)
-                {
-                    double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / sec.FlagCount;
-                    int k = Mathf.Clamp((int)((at - sec.t0) / dt), 0, sec.FlagCount - 1);
-                    bool on = (sec.Flag(k) & (1u << (observing.bit & 31))) != 0;
-                    ObservationMode = on;
-                    string text = on ? "Observation mode" : "Not observing";
-                    float w = d.Size(text, PicmapFont.Small).x;
-                    Rect say = new Rect(plot.xMax - w - 10f, flagsRect.y - 17f, w + 8f, 15f);
-                    d.Rect(say, new Color(0.05f, 0.06f, 0.08f, 0.8f));
-                    d.Text(new Rect(say.x + 4f, say.y, w + 4f, 14f), text, PicmapFont.Small, on ? good : bad);
-                }
-            }
+            bool? obsNow = live.ObservingAt(live.detector, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+            ObservationMode = obsNow ?? false;
         }
 
         /// <summary>Whether the detector shown was observing at the cursor when last drawn.</summary>

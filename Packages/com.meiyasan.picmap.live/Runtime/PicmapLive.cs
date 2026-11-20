@@ -231,6 +231,19 @@ namespace Picmap.Live
             return null;
         }
 
+        /// <summary>Whether a group was observing at a time, by its observing bit: null when there is no such bit or
+        /// no state vector for that time.</summary>
+        public bool? ObservingAt(string ifo, double t)
+        {
+            LiveBit b = ObservingBit(ifo);
+            if (b == null || double.IsNaN(t)) return null;
+            LiveSecond sec = store.At(ifo, t);
+            if (sec == null || sec.flags == null || sec.FlagCount == 0) return null;
+            double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / sec.FlagCount;
+            int k = Mathf.Clamp((int)((t - sec.t0) / dt), 0, sec.FlagCount - 1);
+            return (sec.Flag(k) & (1u << (b.bit & 31))) != 0;
+        }
+
         public bool StateKnown(string ifo) { return observing.ContainsKey(ifo); }
         /// <summary>Seconds since a stream last brought something ("strain:H1", "bands:H1", "cwt:H1", "triggers",
         /// "events"); below 0: never since connecting.</summary>
