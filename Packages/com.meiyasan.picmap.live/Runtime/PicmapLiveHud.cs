@@ -41,7 +41,7 @@ namespace Picmap.Live
         // (by the screen's height, a third larger than one unit a 1080th: read from across a room)
         float Scale { get { return scale > 0.01f ? scale : Mathf.Clamp(Mathf.Round(Screen.height / 1080f * 1.3f * 4f) / 4f, 1f, 4f); } }
 
-        const float Margin = 14f, Gap = 8f, Pad = 12f, BarH = 48f;      // the bar's own height: the top line's
+        const float Margin = 14f, Gap = 8f, Pad = 12f, BarH = 34f;      // the bar's own height: the top line's
         static readonly Color Ground = new Color(0.063f, 0.071f, 0.094f, 1f);
 
         GameObject canvasObject;
@@ -344,7 +344,7 @@ namespace Picmap.Live
                 () => { if (PicmapLive.Current != null) PicmapLive.Current.StepTrigger(1); Again(); },
                 () => !mapOnly,
                 () => { mapOnly = !mapOnly; MapChanged(); },
-                () => PicmapLive.Current != null);
+                () => PicmapLive.Current != null).Bare();      // (no frame: like the tabs and switches on its line)
             screen.Add(bar);
 
         }
@@ -508,7 +508,10 @@ namespace Picmap.Live
 
         // where the map itself is drawn: under its row of switches (on the top line when the map stands alone), so
         // no name of the map is ever under a button
-        Rect MapRoom { get { Rect r = Inset(mapRect, 1f); if (!mapOnly) { r.yMin += 46f; } return r; } }
+        Rect MapRoom { get { Rect r = Inset(mapRect, 1f); if (!ToolsOnTop) { r.yMin += 46f; } return r; } }
+
+        // the map's switches on the top line: the map alone, or nothing else left on that line's side
+        bool ToolsOnTop { get { return mapOnly || (!mainIn && !listIn); } }
 
         // inside a frame's line, rounded corners left clear
         static Rect Inset(Rect r, float by) { return new Rect(r.x + by, r.y + by, r.width - 2f * by, r.height - 2f * by); }
@@ -555,7 +558,7 @@ namespace Picmap.Live
             Put(paneTabs, tabsRect, mainIn);
             ifoTabs.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
             // the map's switches: on its corner; the map alone, on the top line where the tabs were, level with the bar
-            Put(mapTools, mapOnly ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f), true);
+            Put(mapTools, ToolsOnTop ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f), true);
             paneTabs.Refresh(); mapTools.Refresh();
             // (the time panes left out: the handle stays at the page's left edge, to bring them back)
             handleUpright.Place(mainIn ? new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height) : new Rect(Mathf.Max(0f, Margin - Gap), mainRect.y, Gap, mainRect.height), !mapOnly);

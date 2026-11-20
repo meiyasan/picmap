@@ -68,6 +68,23 @@ namespace Picmap.Live
         }
 
         bool wasPlaying, wasShown, wasBack, first = true;
+        Color idle = Idle, lit = Lit;
+
+        /// <summary>The bar without a frame of its own: its buttons alone, as tall and of the same colours as a row of
+        /// <see cref="HudSwitches"/>, for a HUD whose other controls stand free on the same line.</summary>
+        public HudBar Bare()
+        {
+            var s = style;
+            s.paddingLeft = s.paddingRight = s.paddingTop = s.paddingBottom = 0;
+            s.backgroundColor = Color.clear;
+            s.borderLeftWidth = s.borderRightWidth = s.borderTopWidth = s.borderBottomWidth = 0;
+            idle = HudSwitches.Idle; lit = HudSwitches.Lit;
+            foreach (VisualElement c in Children())
+                if (c is Button b) { b.style.backgroundColor = idle; b.style.marginLeft = 2; b.style.marginRight = 2; }
+            first = true;
+            Refresh();
+            return this;
+        }
 
         /// <summary>The buttons shown again as the game is now (call it each frame, or when something changed: only
         /// what changed is drawn again).</summary>
@@ -89,7 +106,7 @@ namespace Picmap.Live
             wasPlaying = isPlaying; wasShown = isShown; wasBack = mayBack; first = false;
         }
 
-        static void Tint(Button b, bool on) { b.style.backgroundColor = on ? Lit : Idle; }
+        void Tint(Button b, bool on) { b.style.backgroundColor = on ? lit : idle; }
 
         static Button Icon(string name, string tip, Action click, Action<Painter2D, Rect> draw)
         {
