@@ -28,6 +28,9 @@ namespace Picmap.Live
         [NonSerialized] string onlyKind;
         [NonSerialized] List<KeyValuePair<Rect, string>> classRows, tileRects, groupRows;
         const float GroupRow = 20f;
+        [NonSerialized] float groupScroll;
+        [NonSerialized] Rect groupRect;
+        [NonSerialized] int groupRowsAll, groupRowsShown;
         /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
         [NonSerialized] public Action GroupsChanged;
 
@@ -186,25 +189,44 @@ namespace Picmap.Live
             groupRows.Clear();
             var perGroup = new Dictionary<string, int>();
             foreach (LiveTrigger t in s.Triggers) perGroup[t.ifo] = perGroup.TryGetValue(t.ifo, out int had) ? had + 1 : 1;
-            foreach (string ifo in live.Detectors)
+            // two columns, filled down then across; more than the room holds scroll with the wheel
+            int cols = w >= 380f ? 2 : 1, count = live.Detectors.Count;
+            int rowsAll = (count + cols - 1) / cols;
+            int rowsShown = Mathf.Clamp(rowsAll, 1, 4);
+            groupScroll = Mathf.Clamp(groupScroll, 0f, Mathf.Max(0, rowsAll - rowsShown));
+            int firstRow = Mathf.FloorToInt(groupScroll);
+            float colW = (w - (cols - 1) * 16f) / cols;
+            groupRect = new Rect(x - 4f, y, w + 8f, rowsShown * GroupRow);
+            groupRowsAll = rowsAll; groupRowsShown = rowsShown;
+            for (int k = 0; k < count; k++)
             {
+                int row = k / cols, col = k % cols;
+                if (row < firstRow || row >= firstRow + rowsShown) continue;
+                string ifo = live.Detectors[k];
+                float gx = x + col * (colW + 16f), gy = y + (row - firstRow) * GroupRow;
                 float age = live.Age("strain:" + ifo);
                 bool data = age >= 0f && age < 5f, observing = live.Observing(ifo), off = hide != null && hide.Contains(ifo);
                 string word = off ? "left out" : !data ? "no data" : !live.StateKnown(ifo) ? "receiving" : observing ? "observing" : "not observing";
                 Color c = off || !data ? Off : observing ? Good : Bad;
-                Rect line = new Rect(x - 4f, y, w + 8f, GroupRow);
-                bool over = pointer.HasValue && line.Contains(pointer.Value);
-                if (over) d.Rect(line, new Color(1f, 1f, 1f, 0.06f));
-                d.Rect(new Rect(x, y + 5f, 10f, 10f), c);
-                d.Text(new Rect(x + 18f, y, 60f, GroupRow), ifo, PicmapFont.Title, off ? Off : Ink);
-                d.Text(new Rect(x + 78f, y + 2f, 130f, GroupRow), word, PicmapFont.Small, off ? Off : c);
+                Rect line = new Rect(gx - 4f, gy, colW + 8f, GroupRow);
+                if (pointer.HasValue && line.Contains(pointer.Value)) d.Rect(line, new Color(1f, 1f, 1f, 0.06f));
+                d.Rect(new Rect(gx, gy + 5f, 10f, 10f), c);
+                d.Text(new Rect(gx + 16f, gy, 44f, GroupRow), ifo, PicmapFont.Title, off ? Off : Ink);
+                d.Text(new Rect(gx + 60f, gy + 2f, 100f, GroupRow), word, PicmapFont.Small, off ? Off : c);
                 perGroup.TryGetValue(ifo, out int n);
-                d.Text(new Rect(x + 210f, y + 2f, 130f, GroupRow), n + " found", PicmapFont.Small, off ? Off : Dim);
                 double lag = live.Lag(ifo);
-                if (!off && !double.IsNaN(lag)) d.Text(new Rect(x + w - 150f, y + 2f, 150f, GroupRow), lag.ToString("0.0") + " s behind", PicmapFont.SmallTopRight, Dim);
+                string tail = n + " found" + (!off && !double.IsNaN(lag) ? "  ·  " + lag.ToString("0.0") + " s behind" : "");
+                d.Text(new Rect(gx + 160f, gy + 2f, colW - 160f, GroupRow), tail, PicmapFont.SmallTopRight, off ? Off : Dim);
                 groupRows.Add(new KeyValuePair<Rect, string>(line, ifo));
-                y += GroupRow;
             }
+            if (rowsAll > rowsShown)
+            {
+                Rect track = new Rect(x + w + 1f, y, 3f, rowsShown * GroupRow);
+                d.Rect(track, new Color(1f, 1f, 1f, 0.07f));
+                float hh = Mathf.Max(8f, track.height * rowsShown / rowsAll);
+                d.Rect(new Rect(track.x, track.y + (track.height - hh) * groupScroll / Mathf.Max(1, rowsAll - rowsShown), track.width, hh), new Color(1f, 1f, 1f, 0.35f));
+            }
+            y += rowsShown * GroupRow;
             y += 8f;
             // the list, and beside it the classes when there is room for both
             bool both = w >= 420f;
@@ -316,6 +338,7 @@ namespace Picmap.Live
 
         public override bool Scroll(PicmapLive live, Vector2 p, float by)
         {
+            if (compact && groupRect.Contains(p) && groupRowsAll > groupRowsShown) { groupScroll = Mathf.Clamp(groupScroll + by, 0f, groupRowsAll - groupRowsShown); return true; }
             if (compact && classRect.Contains(p) && classCount > classShown) { classScroll = Mathf.Clamp(classScroll + by, 0f, classCount - classShown); return true; }
             if (!listRect.Contains(p) || listCount <= listShown) return false;
             scroll = Mathf.Clamp(scroll + by, 0f, listCount - listShown);

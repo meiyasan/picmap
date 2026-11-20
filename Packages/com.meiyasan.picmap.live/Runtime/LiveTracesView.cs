@@ -62,6 +62,27 @@ namespace Picmap.Live
         struct Lane { public Rect rect; public string ifo; public int[] series; public float scale; public bool picture; }
         [NonSerialized] List<Lane> laid = new List<Lane>();
 
+        // what the wheel on the y axis set: the series' amplitude (1: as drawn at first; 2: twice as tall), and the
+        // pictures' band of frequencies (NaN: the whole band)
+        [NonSerialized] float ampZoom = 1f;
+        [NonSerialized] double bandLo = double.NaN, bandHi = double.NaN;
+
+        // the band a picture lane shows, within the whole band lo..hi
+        void Shown(double lo, double hi, out double a, out double b)
+        {
+            a = double.IsNaN(bandLo) ? lo : Math.Max(lo, bandLo);
+            b = double.IsNaN(bandHi) ? hi : Math.Min(hi, bandHi);
+            if (!(b > a * 1.0001)) { a = lo; b = hi; }
+        }
+
+        // the part of a picture (its uv, rows going up from the lowest frequency) that band a..b is
+        static Rect BandUv(Rect uv, double lo, double hi, double a, double b)
+        {
+            double span = Math.Log(hi / lo);
+            float y0 = (float)(Math.Log(a / lo) / span), y1 = (float)(Math.Log(b / lo) / span);
+            return new Rect(uv.x, uv.y + y0 * uv.height, uv.width, (y1 - y0) * uv.height);
+        }
+
         // A detector's series: the strain (0), then as many channels as its source sends - three, six, any number.
         // Their names are the source's own (its manifest), their colours red, green, blue for three and round the
         // wheel for more.
@@ -142,7 +163,9 @@ namespace Picmap.Live
                 for (int k = 0; k < planes.Length; k++)
                 {
                     Texture2D pic = own[k].Build(live, l.ifo, start, end, on, null, out Rect uv, split ? apart[k] : -1);
-                    d.Picture(planes[k], pic, uv, false);
+                    live.Band(l.ifo, out double wLo, out double wHi);
+                    Shown(wLo, wHi, out double sLo, out double sHi);
+                    d.Picture(planes[k], pic, BandUv(uv, wLo, wHi, sLo, sHi), false);
                 }
             }
             Shade(live, d, start, end, X);
@@ -170,7 +193,8 @@ namespace Picmap.Live
                     for (int x = 0; x < columns; x++)
                     {
                         if (!has[x]) continue;
-                        float a = mid - Mathf.Clamp(hi[x] / l.scale, -1f, 1f) * half, b = mid - Mathf.Clamp(lo[x] / l.scale, -1f, 1f) * half;
+                        float sc = l.scale / ampZoom;
+                        float a = mid - Mathf.Clamp(hi[x] / sc, -1f, 1f) * half, b = mid - Mathf.Clamp(lo[x] / sc, -1f, 1f) * half;
                         d.Line(x + 0.5f, a, x + 0.5f, b + 1f, c);
                     }
                 }
@@ -196,6 +220,7 @@ namespace Picmap.Live
                     LiveSecond here = live.store.At(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
                     if (here == null || here.cwt == null)
                         d.Text(new Rect(l.rect.x + 60, l.rect.y + l.rect.height * 0.5f - 9, l.rect.width - 120, 18), "loading the picture...", PicmapFont.Small, new Color(0.75f, 0.77f, 0.8f));
+                    Shown(bLo, bHi, out bLo, out bHi);
                     if (!split) LiveAxes.Frequency(d, l.rect, bLo, bHi);
                     else
                     {
@@ -211,7 +236,7 @@ namespace Picmap.Live
                         }
                     }
                 }
-                else LiveAxes.Values(d, l.rect, l.scale, "σ");
+                else LiveAxes.Values(d, l.rect, l.scale / ampZoom, "σ");
                 if (several || l.picture)
                 {
                     // the detector's name, once, at its first lane: bright for the one whose picture is shown
@@ -270,7 +295,8 @@ namespace Picmap.Live
                     {
                         Rect at = l.rect;
                         foreach (Rect r in LiveCwtPicture.Planes(l.rect, live.cwtSplit && !noSwitch ? PlanesApart(live.store.Planes(l.ifo)).Count : 1)) if (mouse.y >= r.y && mouse.y < r.yMax + 3f) at = r;
-                        double f = LiveAxes.FrequencyAt(at, mouse.y, fLo, fHi);
+                        Shown(fLo, fHi, out double vLo, out double vHi);
+                        double f = LiveAxes.FrequencyAt(at, mouse.y, vLo, vHi);
                         text += "\n" + f.ToString(f >= 100 ? "0" : "0.0") + " Hz" + LiveAxes.SignificanceAt(live, l.ifo, at, t, mouse.y);
                     }
                 }
@@ -364,16 +390,44 @@ namespace Picmap.Live
             return null;
         }
 
-        // the wheel: paused, the span of time drawn in (or out) about the time under the pointer
+        // The wheel (or two fingers on a trackpad) where it is: on the y axis of a series lane, the amplitude; on the
+        // y axis of a picture lane, the band of frequencies, about the frequency under the pointer; on the plot or
+        // the time axis under it, the span of time, about the time under the pointer (and paused).
         public override bool Scroll(PicmapLive live, Vector2 p, float rows)
         {
-            if (!built || !plot.Contains(p)) return false;
+            if (!built) return false;
+            float f = Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f);        // above 1: out
+            if (p.x < plot.x && laid != null)
+            {
+                foreach (Lane l in laid)
+                {
+                    if (p.y < l.rect.y || p.y > l.rect.yMax) continue;
+                    if (!l.picture) { ampZoom = Mathf.Clamp(ampZoom / f, 0.25f, 64f); return true; }
+                    live.Band(l.ifo, out double lo, out double hi);
+                    Shown(lo, hi, out double a, out double b);
+                    // the frequency under the pointer stays where it is
+                    double at = LiveAxes.FrequencyAt(l.rect, p.y, a, b);
+                    double la = Math.Log(at), lspanA = Math.Log(at / a) * f, lspanB = Math.Log(b / at) * f;
+                    double na = Math.Exp(la - lspanA), nb = Math.Exp(la + lspanB);
+                    if (na < lo) { nb *= lo / na; na = lo; }
+                    if (nb > hi) { na *= hi / nb; nb = hi; }
+                    bandLo = Math.Max(lo, na); bandHi = Math.Min(hi, nb);
+                    if (bandHi / bandLo < 1.5) { double c = Math.Sqrt(bandLo * bandHi); bandLo = c / 1.2247; bandHi = c * 1.2247; }
+                    if (bandLo <= lo * 1.0001 && bandHi >= hi * 0.9999) bandLo = bandHi = double.NaN;
+                    return true;
+                }
+                return false;
+            }
+            if (p.x < plot.x || p.x > plot.xMax || p.y < plot.y || p.y > plot.yMax + Under) return false;
             live.Span(out double start, out double end);
             if (double.IsNaN(end)) return false;
-            float at = Mathf.Clamp01((p.x - plot.x) / plot.width);
-            live.ZoomSpan(start + at * (end - start), at, Mathf.Exp(Mathf.Clamp(rows, -4f, 4f) * 0.18f));
+            float t = Mathf.Clamp01((p.x - plot.x) / plot.width);
+            live.ZoomSpan(start + t * (end - start), t, f);
             return true;
         }
+
+        /// <summary>The amplitude and the band back as they were (a double click on an axis).</summary>
+        public void ResetAxes() { ampZoom = 1f; bandLo = bandHi = double.NaN; }
 
         public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
         {

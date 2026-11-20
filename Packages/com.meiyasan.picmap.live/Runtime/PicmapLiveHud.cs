@@ -684,7 +684,7 @@ namespace Picmap.Live
                 if (fed.Count > 0 && v != null && e.type == EventType.Repaint)
                 {
                     // events fed for a test: each one handled as the Game view's own would be
-                    while (fed.Count > 0) { Event.current = fed.Dequeue(); MapMouse(v); }
+                    while (fed.Count > 0) { Event f = fed.Dequeue(); Event.current = f; if (!TimeMouse(f)) MapMouse(v); }
                     Event.current = e;
                 }
                 if (Dividers(e, Screen.width / S, Screen.height / S)) return;
