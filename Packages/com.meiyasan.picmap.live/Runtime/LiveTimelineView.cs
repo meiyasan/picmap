@@ -27,6 +27,10 @@ namespace Picmap.Live
         [NonSerialized] Rect track;
         [NonSerialized] double from, to;
         [NonSerialized] bool built, dragging;
+        [NonSerialized] Rect backLive;                 // the "back to live" button, shown while a time is held
+
+        /// <summary>The "back to live" button as last drawn (no width while the newest data is followed).</summary>
+        public Rect BackLive { get { return backLive; } }
 
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
@@ -84,7 +88,18 @@ namespace Picmap.Live
             }
             double kept = to - from;
             d.Text(new Rect(track.x, track.yMax + 1f, 160f, 14f), kept >= 90 ? "-" + (kept / 60.0).ToString("0") + " min" : "-" + kept.ToString("0") + " s", PicmapFont.Small, Dim);
-            d.Text(new Rect(track.xMax - 160f, track.yMax + 1f, 160f, 14f), "now", PicmapFont.SmallTopRight, Dim);
+            // following: "now"; held at a time: a button back to the newest data, saying how far behind it is
+            backLive = default(Rect);
+            if (live.Following || double.IsNaN(live.Cursor)) d.Text(new Rect(track.xMax - 160f, track.yMax + 1f, 160f, 14f), "now", PicmapFont.SmallTopRight, Dim);
+            else
+            {
+                double behind = Math.Max(0.0, to - live.Cursor);
+                string back = (behind >= 90 ? (behind / 60.0).ToString("0.0") + " min" : behind.ToString("0") + " s") + " behind  ·  back to live";
+                float bw = d.Size(back, PicmapFont.Small).x + 12f;
+                backLive = new Rect(track.xMax - bw, track.yMax + 1f, bw, 15f);
+                d.Rect(backLive, LiveAxes.Cursor);
+                d.Text(new Rect(backLive.x + 6f, backLive.y, bw - 6f, 14f), back, PicmapFont.Small, Color.black);
+            }
             // under the pointer: how long ago
             if (pointer.HasValue && track.Contains(pointer.Value))
             {
@@ -92,7 +107,7 @@ namespace Picmap.Live
                 d.Rect(new Rect(pointer.Value.x, track.y, 1f, track.height), new Color(1f, 1f, 1f, 0.35f));
                 string ago = (to - t) >= 90 ? ((to - t) / 60.0).ToString("0.0") + " min ago" : (to - t).ToString("0") + " s ago";
                 float w = d.Size(ago, PicmapFont.Small).x;
-                d.Text(new Rect(Mathf.Clamp(pointer.Value.x - w * 0.5f, track.x + 170f, track.xMax - 170f - w), track.yMax + 1f, w + 4f, 14f), ago, PicmapFont.Small, Ink);
+                d.Text(new Rect(Mathf.Clamp(pointer.Value.x - w * 0.5f, track.x + 170f, track.xMax - Mathf.Max(170f, backLive.width + 8f) - w), track.yMax + 1f, w + 4f, 14f), ago, PicmapFont.Small, Ink);
             }
         }
 
@@ -101,6 +116,7 @@ namespace Picmap.Live
             if (!built || button != 0) return false;
             if (kind == LivePointer.Down)
             {
+                if (backLive.width > 0f && backLive.Contains(p)) { live.Follow(); return true; }
                 if (!track.Contains(p)) return false;
                 // the right end is "now": live again, whatever mark stands there
                 if (p.x >= track.xMax - 6f) { live.Follow(); return true; }
