@@ -272,9 +272,9 @@ MonoBehaviour:
   rightShare: 0.5
   mapShare: 0.6
   mapOnly: 0
-  pane: 2
+  pane: 0
   scale: 0
-  zoomedOn: 
+  zoomedOn: H1-1437300500.9640
   spanWas: 8
   wasFollowing: 1
   zoomFill: 0.25
