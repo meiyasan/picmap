@@ -22,6 +22,7 @@ namespace Picmap
             public readonly Dictionary<string, string> classes = new Dictionary<string, string>();    // category values, by field name
             public readonly Dictionary<string, float> numbers = new Dictionary<string, float>();      // number values, by field name
             public bool novel;                    // stays marked, however old
+            public int[] near;                    // the dataset's items most like it (by number): its place on any other map
             public float born;
         }
 
@@ -113,7 +114,7 @@ namespace Picmap
             {
                 LiveItem item = liveItems[i];
                 if (!LiveOnMap(item) || (i < liveKept.Length && !liveKept[i])) continue;
-                float d = (place(r * item.at) - at).sqrMagnitude;
+                float d = (place(r * LiveAt(item)) - at).sqrMagnitude;
                 if (d < d2) { d2 = d; best = item.id; }
             }
             return best;
@@ -125,7 +126,7 @@ namespace Picmap
             if (liveItems.Count == 0) return;
             Quaternion r = Rot();
             int k;
-            if (LiveHeld != null && liveIndex.TryGetValue(LiveHeld, out k) && LiveOnMap(liveItems[k])) Marker(place(r * liveItems[k].at));
+            if (LiveHeld != null && liveIndex.TryGetValue(LiveHeld, out k) && LiveOnMap(liveItems[k])) Marker(place(r * LiveAt(liveItems[k])));
             liveHover = mouseOverMap && hover < 0 ? PickLive(place, mouse, 9f, out float _) : null;
             if (liveHover == null || !liveIndex.TryGetValue(liveHover, out k)) return;
             LiveItem item = liveItems[k];
@@ -210,9 +211,22 @@ namespace Picmap
             LiveKeptCount = passing;
         }
 
+        /// <summary>Whoever adds items while running may keep some off the map by their id (a detector left out,
+        /// say); false: not shown. Call <see cref="RefilterLive"/> when its answer changes.</summary>
+        public Predicate<string> liveItemShown;
+
+        /// <summary>The items added while running sorted again through the filters and <see cref="liveItemShown"/>.</summary>
+        public void RefilterLive()
+        {
+            liveRecount = true;
+            dirty = true;
+            if (Changed != null) Changed();
+        }
+
         // the dataset's filters, on an added item's values: a number missing fails, a class missing passes
         bool LivePasses(LiveItem item)
         {
+            if (liveItemShown != null && item.id != null && !liveItemShown(item.id)) return false;
             foreach (PicFilter f in filters)
             {
                 int k = f != null ? FieldIndex(f.field) : -1;
@@ -234,7 +248,28 @@ namespace Picmap
         // an item is shown on its own map, laid out alone (not on the walls of the RGB cube, not in a show)
         bool LiveOnMap(LiveItem item)
         {
-            return item.map == mapName && !PlanesLinked && !Presenting && !NoPlaneOn;
+            return (item.map == mapName || (item.near != null && item.near.Length > 0)) && !PlanesLinked && !Presenting && !NoPlaneOn;
+        }
+
+        /// <summary>The dataset's items most like an item added while running (their ids in ids.json): on a map other
+        /// than the one it was placed on, it stands in the middle of them.</summary>
+        public void LiveNear(string id, IList<string> itemIds)
+        {
+            if (id == null || itemIds == null || !liveIndex.TryGetValue(id, out int k)) return;
+            var found = new List<int>(itemIds.Count);
+            foreach (string each in itemIds) { int i = ItemIndex(each); if (i >= 0) found.Add(i); }
+            liveItems[k].near = found.ToArray();
+            dirty = true;
+        }
+
+        // where an item added while running is on the map shown: its own place on the map it was placed on, else
+        // the middle of the dataset's items most like it
+        Vector3 LiveAt(LiveItem item)
+        {
+            if (item.map == mapName || item.near == null || item.near.Length == 0 || cur == null) return item.at;
+            Vector3 sum = Vector3.zero; int n = 0;
+            foreach (int i in item.near) if (i >= 0 && i < cur.Length) { sum += cur[i]; n++; }
+            return n > 0 ? sum / n : item.at;
         }
 
         [Tooltip("Seconds a ring bounces round an item just added, where it lands on the map (0: none).")]
@@ -271,7 +306,7 @@ namespace Picmap
                 float u = (now - item.born) / liveArrival;
                 if (u >= 1f) break;
                 if (u < 0f || !LiveOnMap(item)) continue;
-                Vector2 at = place(rot * item.at);
+                Vector2 at = place(rot * LiveAt(item));
                 if (!area.Contains(at)) continue;
                 if (!any) { d.BeginLines(area); any = true; }
                 // a ball dropped: each bounce lower than the last
@@ -325,7 +360,7 @@ namespace Picmap
             {
                 if (i >= n) { liveScale[i] = 0f; continue; }
                 LiveItem item = liveItems[i];
-                livePos[i] = item.at;
+                livePos[i] = LiveAt(item);
                 if (!liveKept[i] || !LiveOnMap(item)) { liveScale[i] = 0f; continue; }
                 Color32 c = grey;
                 bool hide = false;
@@ -419,7 +454,7 @@ namespace Picmap
                 if (a >= liveScale.Length || b >= liveScale.Length || liveScale[a] <= 0f || liveScale[b] <= 0f) continue;   // not shown here
                 bool held = liveItems[a].id == LiveHeld || liveItems[b].id == LiveHeld;
                 Color32 c = PicmapCloud.Shown(held ? new Color32(255, 255, 255, 255) : new Color32(235, 238, 245, 150));
-                linkAt.Add(rot * liveItems[a].at); linkAt.Add(rot * liveItems[b].at);
+                linkAt.Add(rot * LiveAt(liveItems[a])); linkAt.Add(rot * LiveAt(liveItems[b]));
                 linkColour.Add(c); linkColour.Add(c);
             }
             LiveLinksDrawn = linkAt.Count / 2;

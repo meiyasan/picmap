@@ -43,6 +43,15 @@ namespace Picmap.Live
         public string detector = "H1";
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
         [Range(0.1f, 64f)] public float window = 8f;
+        [Header("Zoom")]
+        [Tooltip("The shortest span of time the wheel can zoom in to (seconds).")]
+        [Min(0.01f)] public float shortestSpan = 0.25f;
+        [Tooltip("The longest span of time the wheel can zoom out to (seconds).")]
+        [Min(0.1f)] public float longestSpan = 64f;
+        [Tooltip("The lowest frequency shown (Hz); 0: the source's own (its pictures' band).")]
+        [Min(0f)] public float lowestFrequency = 0f;
+        [Tooltip("The highest frequency shown (Hz); 0: the source's own, half its sampling rate. Lower to leave out the top of the band.")]
+        [Min(0f)] public float highestFrequency = 0f;
         [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
         [Range(0f, 1f)] public float cursorAt = 0.2f;
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
@@ -84,13 +93,31 @@ namespace Picmap.Live
 
         /// <summary>The band a group's wavelet pictures cover, low and high (1 Hz to fs/2 for a detector's whole
         /// band): its tiles stream's axis in the manifest, else live:meta's `cwt` (f_lo, f_hi), else 1 to 8192 Hz.</summary>
-        public void Band(string group, out double lo, out double hi)
+        public void SourceBand(string group, out double lo, out double hi)
         {
             lo = 1.0; hi = 8192.0;
             Dictionary<string, object> axis = Manifest.Axis(Manifest.StreamOf("tiles", group));
-            if (axis != null && axis.Num("to") > axis.Num("from", 0) && axis.Num("from", 0) > 0) { lo = axis.Num("from"); hi = axis.Num("to"); return; }
-            if (LiveJson.Parse(Meta("cwt", "")) is Dictionary<string, object> cwt && cwt.Num("f_hi") > cwt.Num("f_lo", 0) && cwt.Num("f_lo", 0) > 0) { lo = cwt.Num("f_lo"); hi = cwt.Num("f_hi"); }
+            if (axis != null && axis.Num("to") > axis.Num("from", 0) && axis.Num("from", 0) > 0) { lo = axis.Num("from"); hi = axis.Num("to"); }
+            else if (LiveJson.Parse(Meta("cwt", "")) is Dictionary<string, object> cwt && cwt.Num("f_hi") > cwt.Num("f_lo", 0) && cwt.Num("f_lo", 0) > 0) { lo = cwt.Num("f_lo"); hi = cwt.Num("f_hi"); }
         }
+
+        /// <summary>The band shown for a group: its pictures' (<see cref="SourceBand"/>) within the lowest and highest
+        /// frequencies the Inspector allows.</summary>
+        public void Band(string group, out double lo, out double hi)
+        {
+            SourceBand(group, out lo, out hi);
+            Cap(ref lo, ref hi);
+        }
+
+        // the band within what the Inspector allows (never narrower than half an octave)
+        void Cap(ref double lo, ref double hi)
+        {
+            double a = lowestFrequency > 0f ? Math.Max(lo, lowestFrequency) : lo;
+            double b = highestFrequency > 0f ? Math.Min(hi, highestFrequency) : hi;
+            if (b > a * 1.4) { lo = a; hi = b; }
+        }
+
+        float CapSpan(float s) { float a = Mathf.Max(0.01f, shortestSpan), b = Mathf.Max(a, longestSpan); return Mathf.Clamp(s, a, b); }
 
         /// <summary>Something shown changed (a setting changed from a panel): every panel is drawn again.</summary>
         public void Touched() { if (Changed != null) Changed(); }
@@ -717,6 +744,7 @@ namespace Picmap.Live
             v.AddLive(t.id, referenceMap, t.xyz,
                 new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
                 new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
+            if (t.neighbors.Count > 0) v.LiveNear(t.id, t.neighbors);              // its place on the dataset's other maps
             foreach (string other in t.coinc) v.LinkLive(t.id, other);             // the same glitch in another detector
         }
 
@@ -1064,7 +1092,7 @@ namespace Picmap.Live
             shuttleFrom = -1f;
             // the span is drawn in (or out) over a moment, not at once: what is shown stretches or tightens about
             // the time under the pointer
-            windowAim = Mathf.Clamp((windowAim > 0f ? windowAim : window) * factor, 0.1f, 64f);
+            windowAim = CapSpan((windowAim > 0f ? windowAim : window) * factor);
             aimAbout = about; aimAt = at;
             if (Changed != null) Changed();
         }
@@ -1073,7 +1101,7 @@ namespace Picmap.Live
         /// the cursor stays where it is).</summary>
         public void WindowTo(float seconds)
         {
-            windowAim = Mathf.Clamp(seconds, 0.1f, 64f);
+            windowAim = CapSpan(seconds);
             aimAbout = double.NaN;
         }
 

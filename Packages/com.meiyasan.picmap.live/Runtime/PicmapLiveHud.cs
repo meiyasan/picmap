@@ -69,6 +69,8 @@ namespace Picmap.Live
         HudSwitches paneTabs, ifoTabs, mapTools;
         HudHandle handleUpright, handleLevel;
         readonly Dictionary<string, UIE.Button> ifoButtons = new Dictionary<string, UIE.Button>();
+        readonly List<UIE.Button> channelButtons = new List<UIE.Button>();
+        string mapHiddenFor;                // the detectors left out when the map was last told
         string ifoTabsFor = "";
         readonly List<string> hiddenIfos = new List<string>();
         readonly List<int> hiddenChannels = new List<int>();        // channels left out, by their place
@@ -373,6 +375,7 @@ namespace Picmap.Live
                 ifoTabsFor = key;
                 ifoTabs.Empty();
                 ifoButtons.Clear();
+                channelButtons.Clear();
                 hiddenChannels.RemoveAll(k => k >= planes);
                 if (live != null)
                 {
@@ -392,12 +395,12 @@ namespace Picmap.Live
                     {
                         int at = k, count = planes;
                         string name = LiveCwtPicture.PlaneNameOf(live, first, k);
-                        ifoTabs.Add(name, () => !hiddenChannels.Contains(at), () =>
+                        channelButtons.Add(ifoTabs.Add(name, () => !hiddenChannels.Contains(at), () =>
                         {
                             if (hiddenChannels.Contains(at)) hiddenChannels.Remove(at);
                             else if (hiddenChannels.Count < count - 1) hiddenChannels.Add(at);
                             Redrawn();
-                        }, "Show or leave out " + name, LiveCwtPicture.Hue(k, planes), k == 0 ? 12f : 0f);
+                        }, "Show or leave out " + name, LiveCwtPicture.Hue(k, planes), k == 0 ? 12f : 0f));
                     }
                 }
             }
@@ -558,17 +561,27 @@ namespace Picmap.Live
             Put(timeFrame, timelineRect, mainIn);
             Put(mapFrame, mapRect, false);          // the map stands free: no line round it
             Put(paneTabs, tabsRect, mainIn);
-            ifoTabs.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            // the detectors' switches stay without the time panes (they choose the detections on the map too); the
+            // channels' only go with the panes they change
+            ifoTabs.style.display = UIE.DisplayStyle.Flex;
+            foreach (UIE.Button b in channelButtons) b.style.display = mainIn ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
             // the map's switches: on its corner; the map alone, on the top line where the tabs were, level with the bar
-            Put(mapTools, ToolsOnTop ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f), true);
+            Rect toolsRect = ToolsOnTop ? new Rect(Margin, Margin + (BarH - 34f) * 0.5f, 520f, 34f) : new Rect(mapRect.x + 8f, mapRect.y + 8f, 520f, 34f);
+            Put(mapTools, toolsRect, true);
             paneTabs.Refresh(); mapTools.Refresh();
             // (the time panes left out: the handle stays at the page's left edge, to bring them back)
             handleUpright.Place(mainIn ? new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height) : new Rect(Mathf.Max(0f, Margin - Gap), mainRect.y, Gap, mainRect.height), !mapOnly);
             handleLevel.Place(new Rect(mapRect.x, mapRect.y - Gap, mapRect.width, Gap), !mapOnly);
             IfoSwitches();
-            ifoTabs.style.left = tabsRect.x + 330f; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
+            // after the pane tabs; the panes left out, after the map's switches when they are on the top line, else first
+            float ifoX = mainIn ? tabsRect.x + 330f : ToolsOnTop ? toolsRect.xMax + 16f : Margin;
+            ifoTabs.style.left = ifoX; ifoTabs.style.top = tabsRect.y; ifoTabs.style.height = tabsRect.height;
+            // the player beside the map's switches, at the right end of their line
+            barRect = new Rect(ToolsOnTop ? W - Margin - barRect.width : mapRect.xMax - 8f - barRect.width, toolsRect.y + (34f - BarH) * 0.5f, barRect.width, BarH);
+            MapDetectors();
             Put(card, cardRect, cardIn);
-            bar.style.left = barRect.x; bar.style.top = barRect.y;
+            // (placed by its right edge: its own width is known only once it is laid out)
+            bar.style.left = UIE.StyleKeyword.Auto; bar.style.right = W - barRect.xMax; bar.style.top = barRect.y;
             // the panels' button and the line before it: shown only when asked for in the Inspector
             var panelsOne = UIE.UQueryExtensions.Q<UIE.Button>(bar, "hud");
             if (panelsOne != null)
@@ -578,6 +591,20 @@ namespace Picmap.Live
                 int at = bar.IndexOf(panelsOne);
                 if (at > 0 && !(bar[at - 1] is UIE.Button)) bar[at - 1].style.display = show;
             }
+        }
+
+        // the detections of the detectors left out are left off the map too
+        void MapDetectors()
+        {
+            PicmapViewer v = PicmapViewer.Showing;
+            PicmapLive live = PicmapLive.Current;
+            if (v == null || live == null) return;
+            if (v.liveItemShown == null)
+                v.liveItemShown = id => { PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null; return t == null || !hiddenIfos.Contains(t.ifo); };
+            string key = string.Join(",", hiddenIfos);
+            if (key == mapHiddenFor) return;
+            mapHiddenFor = key;
+            v.RefilterLive();
         }
 
         void LateUpdate()

@@ -85,7 +85,7 @@ namespace Picmap.Live
                 Texture2D pic = picture[i].Build(live, live.detector, start, end, on, gain, out Rect uv, ks[i]);
                 d.Picture(planes[i], pic, uv, false);
             }
-            live.Band(live.detector, out double lo, out double hi);            // the pictures' band: 1 Hz to fs/2
+            live.SourceBand(live.detector, out double lo, out double hi);            // the pictures' band: 1 Hz to fs/2
             for (int i = 0; i < ks.Length; i++) { LiveAxes.Frequency(d, planes[i], lo, hi); if (ks[i] >= 0) LiveCwtPicture.PlaneName(d, planes[i], ks[i]); }
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
             Rect pl0 = plot;
@@ -175,7 +175,7 @@ namespace Picmap.Live
             for (int j = 0; j < ks.Length; j++)
             {
                 float y = plot.y + j * (side + 6f);
-                live.Band(live.detector, out double lo, out double hi);
+                live.SourceBand(live.detector, out double lo, out double hi);
                 LiveAxes.Frequency(d, new Rect(plot.x, y, side, side), lo, hi);
                 for (int k = 0; k < Views.Length; k++)
                 {

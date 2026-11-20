@@ -3006,9 +3006,10 @@ namespace Picmap
                     {
                         lasso.Clear();
                         int hit = Pick(at, 12f);
-                        // an item added while running, when it is nearer than the dataset's own
+                        // an item added while running, first: it is what is followed (it sits beside the known items
+                        // most like it, so one of theirs was nearly always nearer and the click went to it)
                         string liveHit = PickLive(ToGui, at, 12f, out float liveD);
-                        if (liveHit != null && (hit < 0 || liveD < (ToGui(Rot() * cur[hit]) - at).sqrMagnitude)) { PickedLive(liveHit); return; }
+                        if (liveHit != null) { PickedLive(liveHit); return; }
                         if (hit < 0 && LiveHeld != null && !twice) { PickedLive(null); }
                         if (hit < 0)
                         {

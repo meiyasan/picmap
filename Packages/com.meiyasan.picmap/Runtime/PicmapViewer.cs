@@ -4388,9 +4388,9 @@ namespace Picmap
                 else if (!sceneDragging)
                 {
                     int hit = PickScene(e.mousePosition);
-                    // an item added while running, when it is nearer on the screen than the dataset's own
+                    // an item added while running, first (it sits beside the known items most like it)
                     string liveHit = PickLive(q => UnityEditor.HandleUtility.WorldToGUIPoint(MapToWorld(q)), e.mousePosition, 12f, out float liveD);
-                    if (liveHit != null && (hit < 0 || liveD < (UnityEditor.HandleUtility.WorldToGUIPoint(MapToWorld(rot * cur[hit])) - e.mousePosition).sqrMagnitude))
+                    if (liveHit != null)
                     {
                         Later(() => PickedLive(liveHit));
                         sceneDragging = false;

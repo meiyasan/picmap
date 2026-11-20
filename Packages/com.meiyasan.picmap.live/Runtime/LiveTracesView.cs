@@ -163,8 +163,9 @@ namespace Picmap.Live
                 for (int k = 0; k < planes.Length; k++)
                 {
                     Texture2D pic = own[k].Build(live, l.ifo, start, end, on, null, out Rect uv, split ? apart[k] : -1);
-                    live.Band(l.ifo, out double wLo, out double wHi);
-                    Shown(wLo, wHi, out double sLo, out double sHi);
+                    live.SourceBand(l.ifo, out double wLo, out double wHi);
+                    live.Band(l.ifo, out double cLo, out double cHi);
+                    Shown(cLo, cHi, out double sLo, out double sHi);
                     d.Picture(planes[k], pic, BandUv(uv, wLo, wHi, sLo, sHi), false);
                 }
             }
