@@ -285,21 +285,37 @@ namespace Picmap.Live
                     d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), name, PicmapFont.Small, Colour(k, n));
                     lx += w + 12;
                 }
-                // each mark's name and confidence along the lane's top, a row lower when the one before is in the way
-                float[] rowEnd = { float.MinValue, float.MinValue, float.MinValue };
-                foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
-                {
-                    float mx = X(t.gps);
-                    string text = t.Label + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (live.store.Also(t).Length > 0 ? "  also " + live.store.Also(t) : "");
-                    float w = d.Size(text, PicmapFont.Small).x;
-                    int r = 0;
-                    while (r < rowEnd.Length - 1 && rowEnd[r] > mx) r++;
-                    rowEnd[r] = mx + w + 6f;
-                    if (17 + 14 * r + 16 > l.rect.height) continue;             // no room in a thin lane
-                    // (near the plot's right edge - where the newest stand, live - the name goes to the left of its mark)
-                    float tx = mx + 3 + w > plot.xMax ? mx - w - 5 : mx + 3;
-                    d.Text(new Rect(tx, l.rect.y + 17 + 14 * r, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
-                }
+                // Each mark's name and confidence under the lane's top: at the right of its mark (at its left near
+                // the plot's right edge), in the first row where it meets no other name; as many rows as the lane
+                // has room for, and none when every row is taken: names never overlap (the mark stays, and the
+                // list and the pointer say what it is). The one selected is placed first.
+                int rows = Mathf.Clamp((int)((l.rect.height - 17f - ScalarFoot) / 14f), 0, 12);
+                if (placed == null) placed = new List<Rect>();
+                placed.Clear();
+                NamesLeftOut = 0;
+                for (int pass = 0; pass < 2 && rows > 0; pass++)
+                    foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
+                    {
+                        if ((t.id == live.Selected) != (pass == 0)) continue;
+                        float mx = X(t.gps);
+                        string also = live.store.Also(t);
+                        string text = t.Label + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (also.Length > 0 ? "  also " + also : "");
+                        float w = d.Size(text, PicmapFont.Small).x;
+                        float tx = mx + 3 + w > plot.xMax ? mx - w - 5 : mx + 3;
+                        if (tx < plot.x) { NamesLeftOut++; continue; }
+                        bool put = false;
+                        for (int r = 0; r < rows && !put; r++)
+                        {
+                            Rect at = new Rect(tx - 4f, l.rect.y + 17 + 14 * r, w + 10f, 14f);
+                            bool free = true;
+                            foreach (Rect o in placed) if (o.Overlaps(at)) { free = false; break; }
+                            if (!free) continue;
+                            placed.Add(at);
+                            d.Text(new Rect(tx, at.y, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
+                            put = true;
+                        }
+                        if (!put) NamesLeftOut++;
+                    }
             }
             LiveAxes.CursorLine(d, plot, start, end, live.Cursor, live.Following, live.store.Newest);
             // under the pointer: the time, and the values there
@@ -368,7 +384,11 @@ namespace Picmap.Live
                 foreach (LiveBit b in bits) if ((stateMask & (1u << (b.bit & 31))) == 0) others.Add(b);
                 float top = float.MaxValue, foot = float.MinValue;
                 foreach (Lane l in lanes) if (l.ifo == ifo) { top = Mathf.Min(top, l.rect.y); foot = Mathf.Max(foot, l.rect.yMax); }
-                float labelEnd = plot.x + 6f;
+                // a stretch's words stand at the lane's top, in the row of the detector's name, and slide toward it
+                // with the time: clear of the name and of the state at the cursor written after it
+                LiveState atCursor = live.StateAt(ifo, cursorAt);
+                float labelEnd = plot.x + 8f + d.Size(ifo, PicmapFont.Title).x + 14f
+                               + (atCursor != LiveState.Unknown ? d.Size(live.StateWords(ifo, atCursor), PicmapFont.Small).x + 18f : 0f);
                 double from = double.NaN;
                 LiveState was = LiveState.Unknown;
                 string wasWhy = "";
@@ -395,15 +415,15 @@ namespace Picmap.Live
                             d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(flagged.r, flagged.g, flagged.b, 0.10f));
                             d.Rect(new Rect(x0, top + 2f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
                         }
-                        // at the foot: the lanes' names are at the top
+                        // at the lane's top, after the detector's name
                         float tx = Mathf.Max(x0 + 3f, labelEnd), w = x1 - 3f - tx;
                         if (say.Length > 0 && w > d.Size(say, PicmapFont.Small).x + 4f)
                         {
                             float sw = d.Size(say, PicmapFont.Small).x;
-                            d.Text(new Rect(tx, foot - 19f, w, 14f), say, PicmapFont.Small, PicmapLive.StateColour(was));
+                            d.Text(new Rect(tx, top + 3f, w, 14f), say, PicmapFont.Small, PicmapLive.StateColour(was));
                             tx += sw + 12f; w -= sw + 12f;
                         }
-                        if (wasWhy.Length > 0 && w > 60f) d.Text(new Rect(tx, foot - 19f, w, 14f), wasWhy, PicmapFont.Small, flagged);
+                        if (wasWhy.Length > 0 && w > 60f) d.Text(new Rect(tx, top + 3f, w, 14f), wasWhy, PicmapFont.Small, flagged);
                     }
                     from = double.NaN;
                 }
@@ -428,6 +448,10 @@ namespace Picmap.Live
                 if (!double.IsNaN(from)) Close(end);
             }
         }
+
+        [NonSerialized] List<Rect> placed = new List<Rect>();
+        /// <summary>How many marks' names found no room in the last lane drawn (for tests).</summary>
+        [NonSerialized] public int NamesLeftOut;
 
         static readonly Color ScalarInk = new Color(0.45f, 0.85f, 1f);
         const float ScalarAxisW = 44f;       // room at the plot's right for the scalar's axis

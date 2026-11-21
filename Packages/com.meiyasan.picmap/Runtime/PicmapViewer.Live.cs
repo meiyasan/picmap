@@ -224,6 +224,10 @@ namespace Picmap
         }
 
         // the dataset's filters, on an added item's values: a number missing fails, a class missing passes
+        /// <summary>A field whose filter the items added while running are not held to: whoever gives
+        /// <see cref="liveItemShown"/> decides for them (their names for a class may not be the dataset's).</summary>
+        public string liveFilterExempt;
+
         bool LivePasses(LiveItem item)
         {
             if (liveItemShown != null && item.id != null && !liveItemShown(item.id)) return false;
@@ -231,6 +235,7 @@ namespace Picmap
             {
                 int k = f != null ? FieldIndex(f.field) : -1;
                 if (k < 0) continue;
+                if (liveFilterExempt != null && f.field == liveFilterExempt) continue;       // (liveItemShown says it for them)
                 if (ds.fields[k].type == "number")
                 {
                     float v;

@@ -498,14 +498,22 @@ namespace Picmap.Live
             ICollection<string> only = listPart.view.OnlyClasses;
             string field = live.classField;
             v.RemoveFilter(field);
-            if (only != null && only.Count > 0 && v.Dataset.fields != null)
+            // (a class is the same under either spelling: the dataset writes Low_Frequency_Blip, the list Low Frequency Blip)
+            var named = new HashSet<string>();
+            if (only != null) foreach (string c in only) named.Add(SameName(c));
+            if (named.Count > 0 && v.Dataset.fields != null)
                 foreach (PicField f in v.Dataset.fields)
                 {
                     if (f == null || f.name != field || f.categories == null) continue;
-                    foreach (string c in f.categories) if (!only.Contains(c)) v.FilterClass(field, c, false);
+                    foreach (string c in f.categories) if (!named.Contains(SameName(c))) v.FilterClass(field, c, false);
                 }
+            // the detections follow the list's own choice (its words for a class are not all the dataset's)
+            v.liveFilterExempt = field;
+            v.RefilterLive();
             lastAgain = 0; Again();
         }
+
+        static string SameName(string c) { return (c ?? "").Replace('_', ' ').Trim().ToLowerInvariant(); }
 
         static UIE.Label Note(UIE.VisualElement into)
         {
@@ -662,7 +670,13 @@ namespace Picmap.Live
             PicmapLive live = PicmapLive.Current;
             if (v == null || live == null) return;
             if (v.liveItemShown == null)
-                v.liveItemShown = id => { PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null; return t == null || !hiddenIfos.Contains(t.ifo); };
+                v.liveItemShown = id =>
+                {
+                    // (its detector shown, and its class and kind among those chosen in the list)
+                    PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null;
+                    if (t == null) return true;
+                    return listPart != null ? listPart.view.Passes(t) : !hiddenIfos.Contains(t.ifo);
+                };
             string key = string.Join(",", hiddenIfos);
             if (key == mapHiddenFor) return;
             mapHiddenFor = key;
