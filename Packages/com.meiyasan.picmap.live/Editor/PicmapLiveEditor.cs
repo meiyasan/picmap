@@ -26,7 +26,7 @@ namespace Picmap.Live
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("detector"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("window"), new GUIContent("Traces (s)"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("cursorAt"), new GUIContent("Cursor At", "Where the cursor stands while live: 0 the left edge, 1 the right. Short of the right edge it runs that much of the traces behind the newest data, so what is coming shows ahead of it."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("cursorMargin"), new GUIContent("Cursor Margin (s)", "Seconds between the live cursor and the right edge of the traces: the newest second just received shows to its right. 0: the cursor at the edge."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("keptMinutes"), new GUIContent("Kept (min)"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("keptPictureMinutes"), new GUIContent("Pictures Kept (min)"));
                 EditorGUILayout.BeginHorizontal();
@@ -34,6 +34,28 @@ namespace Picmap.Live
                 if (GUILayout.Button("Traces")) PicmapLiveTracesWindow.Open();
                 if (GUILayout.Button("All")) PicmapLiveMenu.All();
                 EditorGUILayout.EndHorizontal();
+                PicmapStyle.End();
+            }
+            // what the wheel may zoom to, and the scales
+            string zoom = l.shortestSpan.ToString("0.##") + " - " + l.longestSpan.ToString("0.##") + " s"
+                        + (l.lowestFrequency > 0f || l.highestFrequency > 0f ? " · " + (l.lowestFrequency > 0f ? l.lowestFrequency.ToString("0.#") : "source") + " - " + (l.highestFrequency > 0f ? l.highestFrequency.ToString("0.#") : "source") + " Hz" : "");
+            if (PicmapStyle.Section("live.scales", "Zoom and scales", zoom, "The spans of time and the band of frequency the wheel may zoom to, the range line's scale, the wavelet pictures' brightness."))
+            {
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("shortestSpan"), new GUIContent("Shortest Span (s)"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("longestSpan"), new GUIContent("Longest Span (s)"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("lowestFrequency"), new GUIContent("Lowest Frequency (Hz)", "0: the source's own."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("highestFrequency"), new GUIContent("Highest Frequency (Hz)", "0: the source's own, half its sampling rate."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("scalarTop"), new GUIContent("Range Scale Top", "The top of the range line's scale, in the stream's units (Mpc). 0: by itself, from the largest value shown."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("pictureGain"), new GUIContent("Picture Gain", "How bright the wavelet pictures are drawn: 1, as sent."));
+                PicmapStyle.End();
+            }
+            // the state vector: which bits make the detector's state, and the bits themselves when the source names none
+            int listed = l.stateBits != null ? l.stateBits.Count : 0;
+            if (PicmapStyle.Section("live.state", "State vector", listed > 0 ? listed + " bits listed here" : "the source's own bits", "Green where an observing bit is set, orange where a locked bit is set and it is not observing, red where neither is."))
+            {
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("observingBit"), new GUIContent("Observing Bits", "Names of the bits that mean observing, separated by commas."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("lockedBit"), new GUIContent("Locked Bits", "Names of the bits that mean locked, separated by commas."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("stateBits"), new GUIContent("Bits", "Place, name, good when set. Empty: the bits the source declares."), true);
                 PicmapStyle.End();
             }
             PicmapViewer v = l.Viewer;

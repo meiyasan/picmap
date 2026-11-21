@@ -63,8 +63,10 @@ namespace Picmap.Live
         public string observingBit = "observing";
         [Tooltip("The names of the bits that say the detector is locked: orange where one is set and it is not observing yet (getting ready); red where neither is set (not locked, an error).")]
         public string lockedBit = "locked";
-        [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
-        [Range(0f, 1f)] public float cursorAt = 1f;
+        [Tooltip("Seconds between the live cursor and the right edge of the traces: the cursor runs that much behind, and the newest second just received shows to its right. 0: the cursor at the edge.")]
+        [Min(0f)] public float cursorMargin = 1f;
+        /// <summary>Where the live cursor stands in the span shown: 1 the right edge, less by the margin.</summary>
+        public float CursorAt { get { return 1f - Mathf.Clamp01(cursorMargin / Mathf.Max(0.01f, window)); } }
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
         [SerializeField] bool splitBetas;
         [Tooltip("Detectors the encoder was trained on; the others' clusters are marked as from a new detector.")]
@@ -1115,7 +1117,7 @@ namespace Picmap.Live
 
         /// <summary>How far behind the newest data the cursor runs while live: `Lead`, and the part of the window
         /// shown ahead of it.</summary>
-        public double Behind { get { return Lead + (1.0 - cursorAt) * window; } }
+        public double Behind { get { return Lead + (1.0 - CursorAt) * window; } }
 
         // the play-head one step on: with the clock, eased toward `Lead` behind the newest data; true when it moved
         bool Glide(float dt)
@@ -1143,7 +1145,7 @@ namespace Picmap.Live
         // the cursor's place in the span eased toward its aim: the right edge live, the middle otherwise
         bool Ease(float dt)
         {
-            float aim = Following ? cursorAt : 0.5f;
+            float aim = Following ? CursorAt : 0.5f;
             if (Mathf.Abs(placed - aim) < 1e-3f) { placed = aim; return false; }
             placed += (aim - placed) * (1f - Mathf.Exp(-dt * 5f));          // the same slide at any frame rate
             return true;
@@ -1172,7 +1174,7 @@ namespace Picmap.Live
             return true;
         }
 
-        /// <summary>The span of time the plots show, `window` seconds: live, the cursor where `cursorAt` puts it,
+        /// <summary>The span of time the plots show, `window` seconds: live, the cursor `cursorMargin` seconds from the right edge,
         /// what is coming ahead of it; browsing, the cursor in the middle. Between the two the cursor's place slides.</summary>
         public void Span(out double start, out double end)
         {

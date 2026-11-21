@@ -306,6 +306,7 @@ namespace Picmap.Live
             mapTools.Add("Tags", () => mapPart != null && mapPart.names,
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "The groups' names on the map, shown or not", null, 10f);
             mapTools.Add("Fit", () => false, FitMap, "The map's points brought to fill the room");
+            mapTools.Add("Clear", () => false, ClearMap, "The detections taken off the map: the reference glitches stay, new detections are placed as they come");
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
             mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "A drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f);
             mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "A drag draws round the points to select");
@@ -435,6 +436,18 @@ namespace Picmap.Live
             PicmapViewer v = PicmapViewer.Showing;
             Rect room = MapRoom;
             if (v != null && room.height > 1f) v.FitItems(room.width / room.height);
+            MapChanged();
+        }
+
+        /// <summary>How many times the map was cleared of its detections (for tests).</summary>
+        public int MapClears { get; private set; }
+
+        // the live points taken off the map; the fitted reference stays, and what comes next is placed as before
+        public void ClearMap()
+        {
+            PicmapViewer v = PicmapViewer.Showing;
+            if (v != null) v.ClearLive();
+            MapClears++;
             MapChanged();
         }
 
