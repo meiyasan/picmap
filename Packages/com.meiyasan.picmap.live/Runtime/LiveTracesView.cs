@@ -256,18 +256,6 @@ namespace Picmap.Live
                         lx += w + 14;
                     }
                 }
-                // observing or not at the cursor, beside the detector's name (its first lane)
-                if (l.ifo != before)
-                {
-                    LiveState st = live.StateAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
-                    if (st != LiveState.Unknown)
-                    {
-                        string say = live.StateWords(l.ifo, st);
-                        float w = d.Size(say, PicmapFont.Small).x;
-                        d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), say, PicmapFont.Small, PicmapLive.StateColour(st));
-                        lx += w + 14;
-                    }
-                }
                 before = l.ifo;
                 if (!l.picture) for (int j = l.series.Length - 1; j >= 0; j--)
                 {
@@ -356,6 +344,11 @@ namespace Picmap.Live
                 foreach (LiveBit b in bits) if ((stateMask & (1u << (b.bit & 31))) == 0) others.Add(b);
                 float top = float.MaxValue, foot = float.MinValue;
                 foreach (Lane l in lanes) if (l.ifo == ifo) { top = Mathf.Min(top, l.rect.y); foot = Mathf.Max(foot, l.rect.yMax); }
+                // the state at the cursor, in words at the foot's left (the stretches' own words stand clear of it)
+                double cursorAt = double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor;
+                LiveState now = live.StateAt(ifo, cursorAt);
+                string nowSay = now != LiveState.Unknown ? live.StateWords(ifo, now) : "";
+                float labelEnd = nowSay.Length > 0 ? plot.x + 6f + d.Size(nowSay, PicmapFont.Small).x + 14f : plot.x;
                 double from = double.NaN;
                 LiveState was = LiveState.Unknown;
                 string wasWhy = "";
@@ -370,30 +363,29 @@ namespace Picmap.Live
                         if (was != LiveState.Unknown)
                         {
                             Color c = PicmapLive.StateColour(was);
-                            d.Rect(new Rect(x0, top, x1 - x0, 2f), new Color(c.r, c.g, c.b, was == LiveState.Observing ? 0.55f : 0.9f));
+                            d.Rect(new Rect(x0, foot - 2f, x1 - x0, 2f), new Color(c.r, c.g, c.b, was == LiveState.Observing ? 0.55f : 0.9f));
                             if (was != LiveState.Observing)
                             {
                                 d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(c.r, c.g, c.b, 0.12f));
-                                // (said beside the detector's name already when the cursor stands in this stretch)
-                                double at = double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor;
-                                if (!(at >= from && at < to)) say = live.StateWords(ifo, was);
+                                // (said at the lane's foot already when the cursor stands in this stretch)
+                                if (!(cursorAt >= from && cursorAt < to)) say = live.StateWords(ifo, was);
                             }
                         }
                         if (wasWhy.Length > 0)
                         {
                             FlaggedSeconds += seconds;
                             d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(flagged.r, flagged.g, flagged.b, 0.12f));
-                            d.Rect(new Rect(x0, top + 2f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
+                            d.Rect(new Rect(x0, foot - 4f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
                         }
                         // at the foot: the lanes' names are at the top
-                        float w = x1 - x0 - 6f, tx = x0 + 3f;
+                        float tx = Mathf.Max(x0 + 3f, labelEnd), w = x1 - 3f - tx;
                         if (say.Length > 0 && w > 60f)
                         {
                             float sw = d.Size(say, PicmapFont.Small).x;
-                            d.Text(new Rect(tx, foot - 17f, w, 14f), say, PicmapFont.Small, PicmapLive.StateColour(was));
+                            d.Text(new Rect(tx, foot - 19f, w, 14f), say, PicmapFont.Small, PicmapLive.StateColour(was));
                             tx += sw + 12f; w -= sw + 12f;
                         }
-                        if (wasWhy.Length > 0 && w > 60f) d.Text(new Rect(tx, foot - 17f, w, 14f), wasWhy, PicmapFont.Small, flagged);
+                        if (wasWhy.Length > 0 && w > 60f) d.Text(new Rect(tx, foot - 19f, w, 14f), wasWhy, PicmapFont.Small, flagged);
                     }
                     from = double.NaN;
                 }
@@ -416,6 +408,7 @@ namespace Picmap.Live
                     if (!double.IsNaN(from) && sec.t0 + count * dt < s + 1.0 - 1e-6) Close(sec.t0 + count * dt);
                 }
                 if (!double.IsNaN(from)) Close(end);
+                if (nowSay.Length > 0) d.Text(new Rect(plot.x + 6f, foot - 19f, labelEnd - plot.x, 14f), nowSay, PicmapFont.Small, PicmapLive.StateColour(now));
             }
         }
 
