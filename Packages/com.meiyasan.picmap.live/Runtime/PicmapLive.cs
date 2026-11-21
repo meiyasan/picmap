@@ -64,7 +64,7 @@ namespace Picmap.Live
         [Tooltip("The names of the bits that say the detector is locked: orange where one is set and it is not observing yet (getting ready); red where neither is set (not locked, an error).")]
         public string lockedBit = "locked";
         [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
-        [Range(0f, 1f)] public float cursorAt = 0.2f;
+        [Range(0f, 1f)] public float cursorAt = 1f;
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
         [SerializeField] bool splitBetas;
         [Tooltip("Detectors the encoder was trained on; the others' clusters are marked as from a new detector.")]
@@ -732,7 +732,8 @@ namespace Picmap.Live
                 // one number over time (a range), or a spectrum, of its group
                 Dictionary<string, object> h = new Dictionary<string, object>
                 {
-                    { "type", Manifest.Kind(s) }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0) }, { "history", e.history }
+                    { "type", Manifest.Kind(s) }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0) }, { "history", e.history },
+                    { "bytes", e.Num("bytes", 4) }
                 };
                 store.Take(new LiveMessage { header = h, payload = e.Bytes("values") });
             }

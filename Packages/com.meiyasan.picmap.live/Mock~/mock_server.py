@@ -596,7 +596,7 @@ class Mock(MiniRedis):
             man["state:" + ifo] = json.dumps(dict(kind="flags", group=ifo, label="state vector", bits=[dict(name="observing", good=True), dict(name="hardware injection", good=False), dict(name="locked", good=True)]))
             # a number over time and a spectrum: the detector's range and its noise spectrum (weber: planned)
             man["range:" + ifo] = json.dumps(dict(kind="scalar", group=ifo, label="range", units="Mpc"))
-            man["psd:" + ifo] = json.dumps(dict(kind="spectrum", group=ifo, label="noise spectrum (ASD)", units="1/sqrt(Hz)",
+            man["psd:" + ifo] = json.dumps(dict(kind="spectrum", group=ifo, label="PSD", units="1/Hz",
                                                 axis=dict(label="frequency", units="Hz", scale="log", **{"from": 10, "to": 4096})))
         self.hashes["picmap:manifest"] = man
         # each detector's made-up reach: how far it sees (Mpc), wandering slowly
@@ -617,7 +617,7 @@ class Mock(MiniRedis):
         return self.reach[ifo] * (1.0 + self.wander[ifo])
 
     def spectrum_of(self, ifo, n=256):
-        """A made-up noise spectrum (amplitude, 1/sqrt(Hz)) on n points, log-spaced 10 Hz to 4096 Hz: a seismic
+        """A made-up noise spectrum (the power, 1/Hz, as float64: 1e-46 is below a float32) on n points, log-spaced 10 Hz to 4096 Hz: a seismic
         wall, a thermal slope, shot noise rising, a few lines; lower as the detector reaches further."""
         floor = 4e-24 * 160.0 / max(1.0, self.reach[ifo]) * (1.0 - self.wander[ifo])
         out = []
@@ -626,8 +626,8 @@ class Mock(MiniRedis):
             v = floor * math.sqrt((30.0 / f) ** 16 + (60.0 / f) ** 4 + 1.0 + (f / 400.0) ** 2)
             for line, width, height in ((60.0, 0.6, 30.0), (120.0, 0.8, 8.0), (505.0, 3.0, 60.0), (1010.0, 5.0, 25.0)):
                 v *= 1.0 + height * math.exp(-0.5 * ((f - line) / width) ** 2)
-            out.append(v * math.exp(random.gauss(0, 0.04)))
-        return struct.pack("<%df" % n, *out)
+            out.append((v * math.exp(random.gauss(0, 0.04))) ** 2)      # the power: the amplitude squared
+        return struct.pack("<%dd" % n, *out)
 
     def flags(self, ifo, t0):
         if t0 >= self.next_outage[ifo]:
@@ -976,7 +976,7 @@ class Mock(MiniRedis):
                 kinds.append(("state", dict(t0=t0, dt=1 / 16, n=16, bits=self.flags(ifo, t0))))
                 kinds.append(("range", dict(t0=t0, dt=1, n=1, values=struct.pack("<f", self.range_of(ifo, t0)))))
                 if int(t0) % 4 == 0:
-                    kinds.append(("psd", dict(t0=t0, n=256, values=self.spectrum_of(ifo))))
+                    kinds.append(("psd", dict(t0=t0, n=256, bytes=8, values=self.spectrum_of(ifo))))
                 for kind, fields in kinds:
                     sid = await self.xadd(kind + ":" + ifo, fields, STREAM_LEN)
                     self.zadd("index:%s:%s" % (kind, ifo), t0, sid)

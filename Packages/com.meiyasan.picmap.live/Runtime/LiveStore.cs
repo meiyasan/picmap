@@ -145,7 +145,16 @@ namespace Picmap.Live
                 // a spectrum stands for the time from its t0 until the next one: kept apart from the seconds
                 SortedList<double, float[]> sp;
                 if (!spectra.TryGetValue(ifo, out sp)) spectra[ifo] = sp = new SortedList<double, float[]>();
-                sp[t0] = Floats(m.payload);
+                // (kept as log10: a strain PSD, 1e-46 and less, is below what a float holds; sent as float64 then)
+                bool wide = (int)m.header.Num("bytes", 4) == 8;
+                int count = m.payload.Length / (wide ? 8 : 4);
+                float[] logs = new float[count];
+                for (int i = 0; i < count; i++)
+                {
+                    double v = wide ? BitConverter.ToDouble(m.payload, i * 8) : BitConverter.ToSingle(m.payload, i * 4);
+                    logs[i] = v > 0 ? (float)Math.Log10(v) : float.NegativeInfinity;
+                }
+                sp[t0] = logs;
                 return;
             }
             LiveSecond s = Second(ifo, t0);
@@ -243,8 +252,8 @@ namespace Picmap.Live
 
         readonly Dictionary<string, SortedList<double, float[]>> spectra = new Dictionary<string, SortedList<double, float[]>>();
 
-        /// <summary>The newest spectrum of a group at or before t (its values along the stream's axis), and when it
-        /// was taken; null when there is none.</summary>
+        /// <summary>The newest spectrum of a group at or before t (the log10 of its values along the stream's axis;
+        /// minus infinity where a value is not above 0), and when it was taken; null when there is none.</summary>
         public float[] SpectrumAt(string ifo, double t, out double at)
         {
             at = double.NaN;

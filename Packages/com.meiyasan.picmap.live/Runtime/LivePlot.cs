@@ -296,7 +296,7 @@ namespace Picmap.Live
         public static void CursorLine(PicmapDraw d, Rect plot, double start, double end, double cursor, bool live, double newest)
         {
             if (double.IsNaN(cursor) || cursor < start || cursor > end) return;
-            float x = plot.x + (float)((cursor - start) / (end - start)) * plot.width;
+            float x = Mathf.Min(plot.xMax - 1f, plot.x + (float)((cursor - start) / (end - start)) * plot.width);      // (at the right edge: whole)
             d.Rect(new Rect(x - 1, plot.y, 2, plot.height), Cursor);
             string text = live ? "live  ·  GPS " + cursor.ToString("0.00") : "cursor  ·  GPS " + cursor.ToString("0.00") + "  ·  " + (cursor - newest).ToString("0.0") + " s";
             float w = d.Size(text, PicmapFont.BoldCentre).x + 10f;

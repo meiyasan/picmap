@@ -8,7 +8,7 @@ namespace Picmap.Live
     /// `label`, `units`, `channels`, `axis` ({label, units, scale, from, to}), and for flags `bits` ([{name, good, bit}]:
     /// good true, the bit set is good; false, the bit set is bad; bit, its place in the word, else the order listed).
     /// A scalar entry holds `values` (float32, n of them, dt apart from t0): one number over time, a detector's range.
-    /// A spectrum entry holds `values` (float32) spaced evenly along its `axis` (log or linear, from - to) and stands
+    /// A spectrum entry holds `values` (float32, or float64 when the entry says `bytes` 8) spaced evenly along its `axis` (log or linear, from - to) and stands
     /// from its t0 until the next one.
     /// A flags entry holds one word a sample in `bits`, of `bytes` bytes (1, 2 or 4, low byte first; 1 when not said). The field "_" says the rest: `noun` and `nouns`,
     /// the words for what is found ("glitch", "glitches"), `group` and `groups` for what streams belong to

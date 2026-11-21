@@ -75,7 +75,7 @@ namespace Picmap.Live
             Func<double, double> FAt = u => log ? f0 * Math.Pow(f1 / f0, u) : f0 + (f1 - f0) * u;
             Func<double, double> UOf = f => log ? Math.Log(f / f0) / Math.Log(f1 / f0) : (f - f0) / (f1 - f0);
             double lo = double.MaxValue, hi = double.MinValue;
-            foreach (float[] v in curves) foreach (float x in v) if (x > 0f) { double l = Math.Log10(x); if (l < lo) lo = l; if (l > hi) hi = l; }
+            foreach (float[] v in curves) foreach (float x in v) if (!float.IsInfinity(x) && !float.IsNaN(x)) { if (x < lo) lo = x; if (x > hi) hi = x; }
             if (lo > hi) { lo = -1; hi = 0; }
             lo = Math.Floor(lo); hi = Math.Ceiling(hi);
             if (hi - lo < 1) hi = lo + 1;
@@ -123,8 +123,8 @@ namespace Picmap.Live
                     bool had = false;
                     for (int i = 0; i < v.Length; i++)
                     {
-                        if (!(v[i] > 0f)) { had = false; continue; }
-                        float x = plot.width * i / (v.Length - 1), y = Y(Math.Log10(v[i])) - plot.y;
+                        if (float.IsInfinity(v[i]) || float.IsNaN(v[i])) { had = false; continue; }
+                        float x = plot.width * i / (v.Length - 1), y = Y(v[i]) - plot.y;
                         if (had) { d.Line(px, py, x, y, col); if (shown) d.Line(px, py + 1f, x, y + 1f, col); }
                         px = x; py = y; had = true;
                     }
@@ -150,7 +150,7 @@ namespace Picmap.Live
                 {
                     float[] v = curves[c];
                     float x = v[Mathf.Clamp(Mathf.RoundToInt((float)u * (v.Length - 1)), 0, v.Length - 1)];
-                    text += "\n" + names[c] + "  " + x.ToString("0.00e0");
+                    text += "\n" + names[c] + "  " + (float.IsInfinity(x) || float.IsNaN(x) ? "-" : Math.Pow(10.0, x).ToString("0.00e0"));
                 }
                 LiveAxes.Readout(d, plot, pointer.Value, text);
             }

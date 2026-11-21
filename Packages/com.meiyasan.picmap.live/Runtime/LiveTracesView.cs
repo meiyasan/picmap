@@ -127,6 +127,10 @@ namespace Picmap.Live
             if (dragFrom == 0) dragFrom = double.NaN;
             if (laid == null) laid = new List<Lane>();
             plot = PlotOf(area);
+            // room at the right for the scalar's own axis (the range, in its units), when a group sends one
+            bool scalarAxis = false;
+            if (showScalar && !pictures) foreach (string g in live.Detectors) if (live.Manifest.StreamOf("scalar", g) != null) scalarAxis = true;
+            if (scalarAxis) plot.width -= ScalarAxisW;
             built = true;
             hasPicture = false;
             d.Rect(plot, Color.black);
@@ -276,7 +280,9 @@ namespace Picmap.Live
                     while (r < rowEnd.Length - 1 && rowEnd[r] > mx) r++;
                     rowEnd[r] = mx + w + 6f;
                     if (17 + 14 * r + 16 > l.rect.height) continue;             // no room in a thin lane
-                    d.Text(new Rect(mx + 3, l.rect.y + 17 + 14 * r, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
+                    // (near the plot's right edge - where the newest stand, live - the name goes to the left of its mark)
+                    float tx = mx + 3 + w > plot.xMax ? mx - w - 5 : mx + 3;
+                    d.Text(new Rect(tx, l.rect.y + 17 + 14 * r, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
                 }
             }
             LiveAxes.CursorLine(d, plot, start, end, live.Cursor, live.Following, live.store.Newest);
@@ -413,6 +419,7 @@ namespace Picmap.Live
         }
 
         static readonly Color ScalarInk = new Color(0.45f, 0.85f, 1f);
+        const float ScalarAxisW = 44f;       // room at the plot's right for the scalar's axis
         const float ScalarFoot = 24f;        // room kept at a lane's foot for the state's line and words
         /// <summary>The top of the scalar's scale when last drawn (0: none drawn), for tests.</summary>
         [NonSerialized] public float ScalarTop;
@@ -471,6 +478,21 @@ namespace Picmap.Live
                 }
             }
             d.EndLines();
+            // its axis at the right of each lane: 0, half, the top, and the units at the top
+            foreach (Lane l in first)
+            {
+                string units = live.Manifest.Units(live.Manifest.StreamOf("scalar", l.ifo));
+                float y0 = l.rect.yMax - ScalarFoot, h = Mathf.Max(8f, l.rect.height - ScalarFoot - 22f);
+                Color ink = new Color(ScalarInk.r, ScalarInk.g, ScalarInk.b, 0.8f);
+                for (int k = 0; k <= 2; k++)
+                {
+                    float y = y0 - h * k / 2f;
+                    d.Rect(new Rect(plot.xMax, y, 4f, 1f), ink);
+                    if (k == 1 && h < 60f) continue;
+                    string label = (top * k / 2f).ToString("0.##") + (k == 2 && units.Length > 0 ? " " + units : "");
+                    d.Text(new Rect(plot.xMax + 6f, y - 7f, ScalarAxisW + 20f, 14f), label, PicmapFont.Small, ink);
+                }
+            }
             foreach (Lane l in first)
             {
                 string stream = live.Manifest.StreamOf("scalar", l.ifo);
