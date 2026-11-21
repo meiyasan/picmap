@@ -23,6 +23,8 @@ namespace Picmap.Live
         public byte[] cwt;            // rows x cols x planes, row 0 the highest frequency
         public int planes = 3;        // how many planes a pixel of `cwt` holds (three unless the payload holds more)
         public byte[] reference;      // the reference picture of this second, as sent (a PNG), from a `reference` stream
+        public float[] scalar;        // one value a sample, from a `scalar` stream (a detector's range, say)
+        public double scalarDt;
         public byte[] flags;          // one byte a sample, each bit a flag, from a `flags` stream (see LiveManifest)
         public double flagsDt;
         public int flagsBytes = 1;    // bytes a sample (1, 2 or 4, low byte first): a state vector of up to 32 bits
@@ -108,6 +110,7 @@ namespace Picmap.Live
         public void Clear()
         {
             seconds.Clear();
+            spectra.Clear();
             triggers.Clear();
             byId.Clear();
             Newest = double.NaN;
@@ -137,6 +140,14 @@ namespace Picmap.Live
             string ifo = m.header.Str("ifo");
             double t0 = m.header.Num("t0");
             if (m.payload == null || ifo.Length == 0) return;
+            if (m.Type == "spectrum")
+            {
+                // a spectrum stands for the time from its t0 until the next one: kept apart from the seconds
+                SortedList<double, float[]> sp;
+                if (!spectra.TryGetValue(ifo, out sp)) spectra[ifo] = sp = new SortedList<double, float[]>();
+                sp[t0] = Floats(m.payload);
+                return;
+            }
             LiveSecond s = Second(ifo, t0);
             s.history |= m.header.Bool("history");
             switch (m.Type)
@@ -152,6 +163,7 @@ namespace Picmap.Live
                     if (s.rows > 0 && s.cols > 0) s.planes = Math.Max(1, s.cwt.Length / (s.rows * s.cols));
                     break;
                 case "reference": s.reference = m.payload; return;                      // these never set the newest time
+                case "scalar": s.scalar = Floats(m.payload); s.scalarDt = m.header.Num("dt", 1.0); return;
                 case "flags":
                     s.flags = m.payload; s.flagsDt = m.header.Num("dt", 1.0 / 16);
                     { int w = (int)m.header.Num("bytes", 1); s.flagsBytes = w == 2 || w == 4 ? w : 1; }
@@ -229,6 +241,31 @@ namespace Picmap.Live
             return string.Join(" + ", names);
         }
 
+        readonly Dictionary<string, SortedList<double, float[]>> spectra = new Dictionary<string, SortedList<double, float[]>>();
+
+        /// <summary>The newest spectrum of a group at or before t (its values along the stream's axis), and when it
+        /// was taken; null when there is none.</summary>
+        public float[] SpectrumAt(string ifo, double t, out double at)
+        {
+            at = double.NaN;
+            SortedList<double, float[]> sp;
+            if (!spectra.TryGetValue(ifo, out sp) || sp.Count == 0) return null;
+            int lo = 0, hi = sp.Count - 1, found = -1;
+            while (lo <= hi) { int mid = (lo + hi) / 2; if (sp.Keys[mid] <= t) { found = mid; lo = mid + 1; } else hi = mid - 1; }
+            if (found < 0) return null;
+            at = sp.Keys[found];
+            return sp.Values[found];
+        }
+
+        /// <summary>A group's scalar value at t (its range, say); NaN when there is none.</summary>
+        public float ScalarAt(string ifo, double t)
+        {
+            LiveSecond s = At(ifo, t);
+            if (s == null || s.scalar == null || s.scalar.Length == 0) return float.NaN;
+            double dt = s.scalarDt > 0 ? s.scalarDt : 1.0 / s.scalar.Length;
+            return s.scalar[Mathf.Clamp((int)((t - s.t0) / dt), 0, s.scalar.Length - 1)];
+        }
+
         /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`,
         /// but for those within `around` seconds of `near` (the time looked at: its pictures stay).</summary>
         public List<LiveTrigger> Trim(double keep, double keepPictures, double near = double.NaN, double around = 0)
@@ -244,6 +281,7 @@ namespace Picmap.Live
                     l.Values[k].cwt = null; l.Values[k].reference = null;
                 }
             }
+            foreach (var sp in spectra.Values) while (sp.Count > 1 && sp.Keys[0] < Newest - keep) sp.RemoveAt(0);
             while (triggers.Count > 0 && triggers[0].gps < Newest - keep)
             {
                 gone.Add(triggers[0]);

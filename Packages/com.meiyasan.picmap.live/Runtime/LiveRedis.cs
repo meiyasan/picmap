@@ -201,7 +201,7 @@ namespace Picmap.Live
             foreach (string s in given) yield return s;
             LiveManifest m = LiveManifest.From(manifest);
             foreach (string s in m.Names)
-                if (!given.Contains(s) && (m.Kind(s) == "reference" || m.Kind(s) == "flags")) yield return s;
+                if (!given.Contains(s) && (m.Kind(s) == "reference" || m.Kind(s) == "flags" || m.Kind(s) == "scalar" || m.Kind(s) == "spectrum")) yield return s;
         }
 
         // the last minutes of each stream, oldest first; the id to read on from, per stream

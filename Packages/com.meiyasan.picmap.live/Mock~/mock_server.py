@@ -594,11 +594,40 @@ class Mock(MiniRedis):
             man["cwt:" + ifo] = json.dumps(dict(kind="tiles", group=ifo, label="CWT", channels=channel_names(args.channels)[1], axis=log_axis))
             man["qscan:" + ifo] = json.dumps(dict(kind="reference", group=ifo, label="Q-transform (made up)", format="png", axis=log_axis))
             man["state:" + ifo] = json.dumps(dict(kind="flags", group=ifo, label="state vector", bits=[dict(name="observing", good=True), dict(name="hardware injection", good=False)]))
+            # a number over time and a spectrum: the detector's range and its noise spectrum (weber: planned)
+            man["range:" + ifo] = json.dumps(dict(kind="scalar", group=ifo, label="range", units="Mpc"))
+            man["psd:" + ifo] = json.dumps(dict(kind="spectrum", group=ifo, label="noise spectrum (ASD)", units="1/sqrt(Hz)",
+                                                axis=dict(label="frequency", units="Hz", scale="log", **{"from": 10, "to": 4096})))
         self.hashes["picmap:manifest"] = man
+        # each detector's made-up reach: how far it sees (Mpc), wandering slowly
+        self.reach = {ifo: r for ifo, r in zip(self.ifos, [155.0, 165.0, 55.0, 10.0, 1.2, 80.0, 80.0, 80.0])}
+        self.wander = {ifo: 0.0 for ifo in self.ifos}
         # the state vector's made-up history: an outage now and then, a hardware injection more rarely
         self.next_outage = {ifo: args.gps + random.uniform(20, 90) for ifo in self.ifos}
         self.next_injection = {ifo: args.gps + random.uniform(60, 240) for ifo in self.ifos}
         self.outage, self.injection = {}, {}
+
+    def range_of(self, ifo, t0):
+        """The detector's range this second (Mpc): its reach, wandering by a few percent, 0 while it is not
+        observing."""
+        self.wander[ifo] = 0.97 * self.wander[ifo] + random.gauss(0, 0.01)
+        o = self.outage.get(ifo, (0, 0))
+        if o[0] <= t0 + 0.5 < o[1]:
+            return 0.0
+        return self.reach[ifo] * (1.0 + self.wander[ifo])
+
+    def spectrum_of(self, ifo, n=256):
+        """A made-up noise spectrum (amplitude, 1/sqrt(Hz)) on n points, log-spaced 10 Hz to 4096 Hz: a seismic
+        wall, a thermal slope, shot noise rising, a few lines; lower as the detector reaches further."""
+        floor = 4e-24 * 160.0 / max(1.0, self.reach[ifo]) * (1.0 - self.wander[ifo])
+        out = []
+        for i in range(n):
+            f = 10.0 * (4096.0 / 10.0) ** (i / (n - 1))
+            v = floor * math.sqrt((30.0 / f) ** 16 + (60.0 / f) ** 4 + 1.0 + (f / 400.0) ** 2)
+            for line, width, height in ((60.0, 0.6, 30.0), (120.0, 0.8, 8.0), (505.0, 3.0, 60.0), (1010.0, 5.0, 25.0)):
+                v *= 1.0 + height * math.exp(-0.5 * ((f - line) / width) ** 2)
+            out.append(v * math.exp(random.gauss(0, 0.04)))
+        return struct.pack("<%df" % n, *out)
 
     def flags(self, ifo, t0):
         if t0 >= self.next_outage[ifo]:
@@ -944,6 +973,9 @@ class Mock(MiniRedis):
                     kinds[-2] = ("bands", dict(t0=t0, dt=0.001, n=1000, minmax=struct.pack("<%df" % len(wide), *wide))) if not self.args.plain else kinds[-2]
                 kinds.append(("cwt", dict(t0=t0, t1=t0 + 1, rows=ROWS, cols=COLS, rgb=tile)))
                 kinds.append(("state", dict(t0=t0, dt=1 / 16, n=16, bits=self.flags(ifo, t0))))
+                kinds.append(("range", dict(t0=t0, dt=1, n=1, values=struct.pack("<f", self.range_of(ifo, t0)))))
+                if int(t0) % 4 == 0:
+                    kinds.append(("psd", dict(t0=t0, n=256, values=self.spectrum_of(ifo))))
                 for kind, fields in kinds:
                     sid = await self.xadd(kind + ":" + ifo, fields, STREAM_LEN)
                     self.zadd("index:%s:%s" % (kind, ifo), t0, sid)

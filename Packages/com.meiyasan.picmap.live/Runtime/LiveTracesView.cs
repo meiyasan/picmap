@@ -27,6 +27,8 @@ namespace Picmap.Live
         public bool separate;
         [Tooltip("The state vector's bits, each a row of its own under the series (those marked shown in Picmap Live's State Vector).")]
         public bool showFlags = true;
+        [Tooltip("A detector's scalar stream (its range) drawn as a line over its time series, from 0 at the lane's foot.")]
+        public bool showScalar = true;
         [Tooltip("Every detector of the source, one under the other on the same time axis, with what they found in common marked across them; off: the detector shown alone.")]
         public bool everyDetector;
         /// <summary>Channels left out, by their place (0 the first), of the series and of the pictures alike (shared
@@ -175,6 +177,7 @@ namespace Picmap.Live
                     d.Picture(planes[k], pic, BandUv(uv, wLo, wHi, sLo, sHi), false);
                 }
             }
+            Scalars(live, d, lanes, start, end);
             Shade(live, d, start, end, X);
             Flags(live, d, rows, start, end, X);
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
@@ -364,6 +367,74 @@ namespace Picmap.Live
                 }
             }
             if (!double.IsNaN(from)) Close(end);
+        }
+
+        static readonly Color ScalarInk = new Color(0.45f, 0.85f, 1f);
+        /// <summary>The top of the scalar's scale when last drawn (0: none drawn), for tests.</summary>
+        [NonSerialized] public float ScalarTop;
+
+        // A detector's scalar (its range, in the stream's units) over its first series lane: a line from 0 at the
+        // lane's foot to the scale's top at its head - one scale for every detector, so the lanes compare - with
+        // its value at the cursor said at the lane's right.
+        void Scalars(PicmapLive live, PicmapDraw d, List<Lane> lanes, double start, double end)
+        {
+            ScalarTop = 0f;
+            if (!showScalar) return;
+            // the scale: the largest value in the span, any detector's, rounded up
+            float max = 0f;
+            var first = new List<Lane>();
+            string before = null;
+            foreach (Lane l in lanes)
+            {
+                if (l.picture || l.ifo == before) continue;
+                before = l.ifo;
+                if (live.Manifest.StreamOf("scalar", l.ifo) == null) continue;
+                first.Add(l);
+                for (double s = Math.Floor(start); s < end; s += 1.0)
+                {
+                    LiveSecond sec = live.store.At(l.ifo, s + 0.5);
+                    if (sec != null && sec.scalar != null) foreach (float v in sec.scalar) if (v > max) max = v;
+                }
+            }
+            if (first.Count == 0 || !(max > 0f)) return;
+            double mag = Math.Pow(10, Math.Floor(Math.Log10(max)));
+            float top = (float)(Math.Ceiling(max / mag * 2.0) / 2.0 * mag);      // 1, 1.5, 2, ... times a power of ten
+            ScalarTop = top;
+            double span = end - start;
+            d.BeginLines(plot);
+            foreach (Lane l in first)
+            {
+                float y0 = l.rect.yMax - plot.y - 2f, h = l.rect.height - 4f;
+                float px = float.NaN, py = 0f;
+                for (double s = Math.Floor(start); s < end; s += 1.0)
+                {
+                    LiveSecond sec = live.store.At(l.ifo, s + 0.5);
+                    if (sec == null || sec.scalar == null || sec.scalar.Length == 0) { px = float.NaN; continue; }
+                    double dt = sec.scalarDt > 0 ? sec.scalarDt : 1.0 / sec.scalar.Length;
+                    for (int k = 0; k < sec.scalar.Length; k++)
+                    {
+                        // a value holds for its dt: a step
+                        float xa = (float)((sec.t0 + k * dt - start) / span) * plot.width, xb = (float)((sec.t0 + (k + 1) * dt - start) / span) * plot.width;
+                        if (xb <= 0f || xa >= plot.width) { px = float.NaN; continue; }      // (outside the span shown)
+                        xa = Mathf.Max(0f, xa); xb = Mathf.Min(plot.width, xb);
+                        float y = y0 - Mathf.Clamp01(sec.scalar[k] / top) * h;
+                        if (!float.IsNaN(px)) d.Line(px, py, xa, y, ScalarInk);
+                        d.Line(xa, y, xb, y, ScalarInk);
+                        px = xb; py = y;
+                    }
+                }
+            }
+            d.EndLines();
+            foreach (Lane l in first)
+            {
+                string stream = live.Manifest.StreamOf("scalar", l.ifo);
+                float now = live.store.ScalarAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+                string units = live.Manifest.Units(stream);
+                string text = live.Manifest.Label(stream, "value") + " " + (float.IsNaN(now) ? "-" : now.ToString(now >= 100 ? "0" : "0.0")) + (units.Length > 0 ? " " + units : "") + "   (top " + top.ToString("0.##") + ")";
+                float w = d.Size(text, PicmapFont.Small).x;
+                d.Rect(new Rect(l.rect.xMax - w - 10f, l.rect.yMax - 18f, w + 8f, 15f), new Color(0f, 0f, 0f, 0.6f));
+                d.Text(new Rect(l.rect.xMax - w - 6f, l.rect.yMax - 18f, w + 4f, 14f), text, PicmapFont.Small, ScalarInk);
+            }
         }
 
         const float FlagRow = 13f;

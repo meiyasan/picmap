@@ -51,6 +51,10 @@ namespace Picmap.Live
         RawImage mapImage;
         double settleUntil, settleNext;
         PicmapLiveTracesPanel tracesPanel;
+        RectTransform spectrumPanel;
+        PicmapLiveSpectrumPanel spectrumPart;
+        [Tooltip("The source's spectra (its PSD) shown in the map's place.")]
+        public bool spectrum;
         PicmapLiveReferencePanel referencePanel;     // the source's reference picture: its Q-transform
         string facedFor = "";
         bool closed = true;
@@ -181,6 +185,9 @@ namespace Picmap.Live
             mapPart.controls = false;                        // the mapping is chosen in the panel's Settings
             mapImage = mapPart.GetComponent<RawImage>();
             mapImage.raycastTarget = false;      // the map is pressed through this screen (OnGUI), in the editor too
+            spectrumPanel = Panel("Spectrum", out spectrumPart);
+            spectrumPart.background = Ground;
+            spectrumPart.view.hide = hiddenIfos;
             seriesPanel = Panel("Time series", out tracesPanel);
             picturePanel = Panel("Q-transform", out referencePanel);
             referencePanel.view.everyDetector = true;
@@ -290,10 +297,12 @@ namespace Picmap.Live
             // on the map's corner: flat or in space, its tags shown or not, and the map alone
             mapTools = new HudSwitches();
             mapTools.AddToClassList("pane-tabs");
-            mapTools.Add("2D", () => PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 2,
-                () => { var v = PicmapViewer.Showing; if (v != null) { v.ShowDimensions(2); facedFor = ""; } MapChanged(); }, "The map flat");
-            mapTools.Add("3D", () => PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 3,
-                () => { var v = PicmapViewer.Showing; if (v != null) v.ShowDimensions(3); MapChanged(); }, "The map in space: drag to turn it");
+            mapTools.Add("2D", () => !spectrum && PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 2,
+                () => { spectrum = false; var v = PicmapViewer.Showing; if (v != null) { v.ShowDimensions(2); facedFor = ""; } MapChanged(); }, "The map flat");
+            mapTools.Add("3D", () => !spectrum && PicmapViewer.Showing != null && PicmapViewer.Showing.dimensions == 3,
+                () => { spectrum = false; var v = PicmapViewer.Showing; if (v != null) v.ShowDimensions(3); MapChanged(); }, "The map in space: drag to turn it");
+            mapTools.Add("PSD", () => spectrum,
+                () => { spectrum = !spectrum; if (spectrumPart != null) spectrumPart.Redraw(); MapChanged(); }, "The detectors' noise spectra at the cursor, in the map's place");
             mapTools.Add("Tags", () => mapPart != null && mapPart.names,
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "The groups' names on the map, shown or not", null, 10f);
             mapTools.Add("Fit", () => false, FitMap, "The map's points brought to fill the room");
@@ -353,6 +362,7 @@ namespace Picmap.Live
             // live or not, said in colour beside the player; pressed: back to the newest data, following it
             liveButton = new UIE.Button(() => { PicmapLive l = PicmapLive.Current; if (l != null && !l.Following) l.Follow(); Again(); }) { tooltip = "Green: following the live stream. Orange: following a replay. Red: held at an earlier time; press to go back to the newest data" };
             liveButton.AddToClassList("live-btn");
+            liveFor = null; clockFor = null;          // (made anew: said again)
             screen.Add(liveButton);
             // the time at the cursor, at the top right: pressed, the next zone (or GPS)
             clock = new UIE.Button(() => { clockShows++; clockFor = null; Again(); }) { tooltip = "The time at the cursor. Press: the next time zone, then GPS" };
@@ -436,6 +446,7 @@ namespace Picmap.Live
             if (referencePanel != null) referencePanel.Redraw();
             if (listPart != null) listPart.Redraw();
             if (timelinePart != null) timelinePart.Redraw();
+            if (spectrumPart != null) spectrumPart.Redraw();
             lastAgain = 0; Again();
         }
 
@@ -533,7 +544,8 @@ namespace Picmap.Live
             Canvas canvas = canvasObject.GetComponent<Canvas>();
             if (!Mathf.Approximately(canvas.scaleFactor, S)) canvas.scaleFactor = S;
             bool live = PicmapLive.Current != null;
-            Place(mapPanel, MapRoom, true);
+            Place(mapPanel, MapRoom, !spectrum);
+            Place(spectrumPanel, MapRoom, live && spectrum);
             // until the map is drawn into it the panel is dark, not the white of a picture with nothing in it
             if (mapImage != null) mapImage.color = mapImage.texture != null ? Color.white : new Color(0.03f, 0.035f, 0.045f, 1f);
             Place(seriesPanel, Inset(mainRect, 6f), live && mainIn && pane != 1);
@@ -884,11 +896,13 @@ namespace Picmap.Live
                 if (mainIn && main.Contains(e.mousePosition)) { panel = pane != 1 ? (PicmapLiveCanvasPanel)tracesPanel : referencePanel; r = main; }
                 else if (listIn && lr.Contains(e.mousePosition)) { panel = listPart; r = lr; }
                 else if (mainIn && tl.Contains(e.mousePosition)) { panel = timelinePart; r = tl; }
+                else if (spectrum && MapRoom.Contains(e.mousePosition)) { panel = spectrumPart; r = MapRoom; }
             }
             if (tracesPanel != null && panel != tracesPanel) tracesPanel.Hover(null);
             if (referencePanel != null && panel != referencePanel) referencePanel.Hover(null);
             if (listPart != null && panel != listPart) listPart.Hover(null);
             if (timelinePart != null && panel != timelinePart) timelinePart.Hover(null);
+            if (spectrumPart != null && panel != spectrumPart) spectrumPart.Hover(null);
             if (panel == null) return false;
             Vector2 p = e.mousePosition - r.position;
             if (t == EventType.MouseDown) { pressedPanel = panel; pressedRect = r; panel.Press(LivePointer.Down, p, e.button); }
@@ -943,7 +957,7 @@ namespace Picmap.Live
         // item, a double click goes to it; Shift + drag selects a rectangle; the lasso and rectangle tools select).
         void MapMouse(PicmapViewer v)
         {
-            if (v == null) return;
+            if (v == null || spectrum) return;          // (the spectra stand in the map's place: nothing of the map is pressed)
             Event e = Event.current;
             // a press over the panel's own parts (the map's buttons) is not the map's
             if ((e.type == EventType.MouseDown || e.type == EventType.ScrollWheel) && OverPanel(e.mousePosition)) return;

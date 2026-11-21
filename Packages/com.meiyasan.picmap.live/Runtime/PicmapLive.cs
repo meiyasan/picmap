@@ -638,10 +638,25 @@ namespace Picmap.Live
             if (l != null) foreach (object o in l) if (o != null) into.Add(o.ToString());
         }
 
+        const double RestartGap = 120.0;      // new data this far before the newest kept: the source began again
+        /// <summary>How many times the source was seen to begin again at an earlier time.</summary>
+        public int Restarts { get; private set; }
+
         void Take(LiveEntry e)
         {
             string s = e.stream;
             if (!e.history) seen[s] = Time.realtimeSinceStartup;
+            // The source began again at an earlier time (a replay started over, a test server restarted): what was
+            // kept is from a time it will not reach for long, so it is let go and the new data followed.
+            if (!e.history && s.StartsWith("strain:") && !double.IsNaN(store.Newest) && e.Num("t0") > 0 && e.Num("t0") < store.Newest - RestartGap)
+            {
+                Restarts++;
+                if (Viewer != null) Viewer.ClearLive();
+                store.Clear();
+                asked.Clear();
+                waiting.Clear();
+                Follow();
+            }
             if (s.StartsWith("strain:") || s.StartsWith("bands:") || s.StartsWith("cwt:"))
             {
                 string kind = s.Substring(0, s.IndexOf(':'));
@@ -652,6 +667,15 @@ namespace Picmap.Live
                     { "history", e.history }, { "ms", (double)e.Ms }
                 };
                 store.Take(new LiveMessage { header = h, payload = e.Bytes(kind == "cwt" ? "rgb" : "minmax") });
+            }
+            else if (Manifest.Kind(s) == "scalar" || Manifest.Kind(s) == "spectrum")
+            {
+                // one number over time (a range), or a spectrum, of its group
+                Dictionary<string, object> h = new Dictionary<string, object>
+                {
+                    { "type", Manifest.Kind(s) }, { "ifo", Manifest.Group(s) }, { "t0", e.Num("t0") }, { "dt", e.Num("dt", 1.0) }, { "history", e.history }
+                };
+                store.Take(new LiveMessage { header = h, payload = e.Bytes("values") });
             }
             else if (Manifest.Kind(s) == "reference" || Manifest.Kind(s) == "flags")
             {

@@ -107,7 +107,13 @@ nor depends on it, and contains no ROOT, so Picmap can be sold on its own.
    sample, of `bytes` bytes (1, 2 or 4, low byte first), so up to 32 bits; each bit may give its place (`bit`).
    The display can name the bits itself (Picmap Live, State Vector), choose which are drawn as rows under the
    time series, and name the one that means observation mode.
-4. **`map`**: refit progress (already proposed as `refit` events), and the map's points.
+4. **`scalar`**: one number over time for a group, such as a detector's range in Mpc. An entry holds `t0`, `dt`, `n`
+   and `values` (float32, low byte first). Drawn as a line over that group's time series, from 0 at the lane's
+   foot, on one scale for every group; its value at the cursor is said at the lane's right.
+5. **`spectrum`**: a spectrum for a group, such as a detector's noise spectrum. An entry holds `t0`, `n` and `values`
+   (float32) spaced evenly along the stream's `axis` (log or linear, `from` - `to`); it stands until the next one.
+   Drawn for every group on one log-log plot in the map's place (the PSD button).
+6. **`map`**: refit progress (already proposed as `refit` events), and the map's points.
 
 ## Order of work (proposed)
 
