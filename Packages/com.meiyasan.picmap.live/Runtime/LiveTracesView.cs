@@ -374,7 +374,9 @@ namespace Picmap.Live
                             if (was != LiveState.Observing)
                             {
                                 d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(c.r, c.g, c.b, 0.12f));
-                                say = live.StateWords(ifo, was);
+                                // (said beside the detector's name already when the cursor stands in this stretch)
+                                double at = double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor;
+                                if (!(at >= from && at < to)) say = live.StateWords(ifo, was);
                             }
                         }
                         if (wasWhy.Length > 0)
