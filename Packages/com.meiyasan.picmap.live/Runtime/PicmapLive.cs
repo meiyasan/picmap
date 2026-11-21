@@ -54,6 +54,8 @@ namespace Picmap.Live
         [Min(0f)] public float highestFrequency = 0f;
         [Tooltip("How bright the wavelet pictures are drawn: 1, as sent (a byte of 255 is full); more, to bring faint glitches out (the strongest then clip).")]
         [Range(0.25f, 8f)] public float pictureGain = 1f;
+        [Tooltip("The top of the scale the range line is drawn on (the stream's units, Mpc): 0 is at the foot of each lane, this value at its head. 0: by itself, from the largest value shown.")]
+        [Min(0f)] public float scalarTop = 0f;
         [Header("State vector")]
         [Tooltip("The state vector's bits: place, name, whether the bit set is good, and whether it gets a row of its own under the time series. Empty: the bits the source declares, all drawn.")]
         public List<LiveBit> stateBits = new List<LiveBit>();

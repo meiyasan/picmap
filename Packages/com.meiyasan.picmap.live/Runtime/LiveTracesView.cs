@@ -413,6 +413,7 @@ namespace Picmap.Live
         }
 
         static readonly Color ScalarInk = new Color(0.45f, 0.85f, 1f);
+        const float ScalarFoot = 24f;        // room kept at a lane's foot for the state's line and words
         /// <summary>The top of the scalar's scale when last drawn (0: none drawn), for tests.</summary>
         [NonSerialized] public float ScalarTop;
 
@@ -442,12 +443,14 @@ namespace Picmap.Live
             if (first.Count == 0 || !(max > 0f)) return;
             double mag = Math.Pow(10, Math.Floor(Math.Log10(max)));
             float top = (float)(Math.Ceiling(max / mag * 2.0) / 2.0 * mag);      // 1, 1.5, 2, ... times a power of ten
+            if (live.scalarTop > 0f) top = live.scalarTop;                       // (the Inspector's, when it gives one)
             ScalarTop = top;
             double span = end - start;
             d.BeginLines(plot);
             foreach (Lane l in first)
             {
-                float y0 = l.rect.yMax - plot.y - 2f, h = l.rect.height - 4f;
+                // (0 stands above the state's line and words at the lane's foot; the top under the names)
+                float y0 = l.rect.yMax - plot.y - ScalarFoot, h = Mathf.Max(8f, l.rect.height - ScalarFoot - 22f);
                 float px = float.NaN, py = 0f;
                 for (double s = Math.Floor(start); s < end; s += 1.0)
                 {
