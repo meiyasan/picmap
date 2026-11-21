@@ -593,7 +593,7 @@ class Mock(MiniRedis):
             man["bands:" + ifo] = json.dumps(dict(kind="series", group=ifo, label="what each beta sees above the noise", units="σ", channels=channel_names(args.channels)[0], layout="minmax"))
             man["cwt:" + ifo] = json.dumps(dict(kind="tiles", group=ifo, label="CWT", channels=channel_names(args.channels)[1], axis=log_axis))
             man["qscan:" + ifo] = json.dumps(dict(kind="reference", group=ifo, label="Q-transform (made up)", format="png", axis=log_axis))
-            man["state:" + ifo] = json.dumps(dict(kind="flags", group=ifo, label="state vector", bits=[dict(name="observing", good=True), dict(name="hardware injection", good=False)]))
+            man["state:" + ifo] = json.dumps(dict(kind="flags", group=ifo, label="state vector", bits=[dict(name="observing", good=True), dict(name="hardware injection", good=False), dict(name="locked", good=True)]))
             # a number over time and a spectrum: the detector's range and its noise spectrum (weber: planned)
             man["range:" + ifo] = json.dumps(dict(kind="scalar", group=ifo, label="range", units="Mpc"))
             man["psd:" + ifo] = json.dumps(dict(kind="spectrum", group=ifo, label="noise spectrum (ASD)", units="1/sqrt(Hz)",
@@ -643,7 +643,8 @@ class Mock(MiniRedis):
             t = t0 + k / 16
             o = self.outage.get(ifo, (0, 0))
             j = self.injection.get(ifo, (0, 0))
-            out[k] = (0 if o[0] <= t < o[1] else 1) | (2 if j[0] <= t < j[1] else 0)
+            # an outage: not locked, then locked again for its last 3 s before it observes (getting ready)
+            out[k] = (0 if o[0] <= t < o[1] else 1) | (2 if j[0] <= t < j[1] else 0) | (0 if o[0] <= t < o[1] - 3 else 4)
         return bytes(out)
 
     async def on_added(self, stream, fields):

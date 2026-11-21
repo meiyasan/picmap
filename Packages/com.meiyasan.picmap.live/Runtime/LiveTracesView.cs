@@ -26,7 +26,7 @@ namespace Picmap.Live
         [Tooltip("One lane per series rather than all in one.")]
         public bool separate;
         [Tooltip("The state vector's bits, each a row of its own under the series (those marked shown in Picmap Live's State Vector).")]
-        public bool showFlags = true;
+        public bool showFlags;
         [Tooltip("A detector's scalar stream (its range) drawn as a line over its time series, from 0 at the lane's foot.")]
         public bool showScalar = true;
         [Tooltip("Every detector of the source, one under the other on the same time axis, with what they found in common marked across them; off: the detector shown alone.")]
@@ -259,12 +259,12 @@ namespace Picmap.Live
                 // observing or not at the cursor, beside the detector's name (its first lane)
                 if (l.ifo != before)
                 {
-                    bool? obs = live.ObservingAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
-                    if (obs.HasValue)
+                    LiveState st = live.StateAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+                    if (st != LiveState.Unknown)
                     {
-                        string say = obs.Value ? "Observation mode" : "Not observing";
+                        string say = live.StateWords(l.ifo, st);
                         float w = d.Size(say, PicmapFont.Small).x;
-                        d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), say, PicmapFont.Small, obs.Value ? new Color(0.3f, 0.85f, 0.45f) : new Color(0.95f, 0.4f, 0.3f));
+                        d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), say, PicmapFont.Small, PicmapLive.StateColour(st));
                         lx += w + 14;
                     }
                 }
@@ -328,11 +328,21 @@ namespace Picmap.Live
                 if (l.picture) { picture = l.rect; hasPicture = true; if (!noSwitch) LiveCwtPicture.Switch(d, l.rect, split); }
         }
 
-        // where a detector's flags (its state vector) say its data are bad: shaded over that detector's lanes, a red
-        // strip along their top, and why at the foot of each stretch
+        /// <summary>Seconds of the span last drawn in each state, all detectors together (for tests): observing,
+        /// getting ready, down; and seconds under another flag (an injection).</summary>
+        [NonSerialized] public double[] StateSeconds = new double[4];
+        [NonSerialized] public double FlaggedSeconds;
+
+        // Each detector's state over its own lanes, from its state vector: a thin line along the top - green
+        // observing, orange getting ready (locked, not observing yet), red down - and, where it is not observing,
+        // a faint veil of that colour with the state in words at the foot. Its other flags (an injection) are a
+        // violet veil with their names.
         void Shade(PicmapLive live, PicmapDraw d, List<Lane> lanes, double start, double end, Func<double, float> X)
         {
-            Color veil = new Color(0.95f, 0.3f, 0.2f, 0.13f), strip = new Color(0.95f, 0.3f, 0.2f, 0.85f);
+            if (StateSeconds == null || StateSeconds.Length != 4) StateSeconds = new double[4];
+            for (int k = 0; k < 4; k++) StateSeconds[k] = 0;
+            FlaggedSeconds = 0;
+            Color flagged = new Color(0.72f, 0.5f, 1f);
             var done = new List<string>();
             foreach (Lane first in lanes)
             {
@@ -341,18 +351,47 @@ namespace Picmap.Live
                 done.Add(ifo);
                 var bits = live.StateBits(ifo);
                 if (bits.Count == 0) continue;
+                uint stateMask = live.StateMask(ifo);
+                var others = new List<LiveBit>();
+                foreach (LiveBit b in bits) if ((stateMask & (1u << (b.bit & 31))) == 0) others.Add(b);
                 float top = float.MaxValue, foot = float.MinValue;
                 foreach (Lane l in lanes) if (l.ifo == ifo) { top = Mathf.Min(top, l.rect.y); foot = Mathf.Max(foot, l.rect.yMax); }
                 double from = double.NaN;
-                string why = "";
+                LiveState was = LiveState.Unknown;
+                string wasWhy = "";
                 void Close(double to)
                 {
                     float x0 = Mathf.Max(plot.x, X(from)), x1 = Mathf.Min(plot.xMax, X(to));
                     if (x1 > x0)
                     {
-                        d.Rect(new Rect(x0, top, x1 - x0, foot - top), veil);
-                        d.Rect(new Rect(x0, top, x1 - x0, 2f), strip);
-                        if (x1 - x0 > 60f) d.Text(new Rect(x0 + 3f, foot - 17f, x1 - x0 - 6f, 14f), why, PicmapFont.Small, strip);   // at the foot: the lanes' names are at the top
+                        double seconds = Math.Min(to, end) - Math.Max(from, start);
+                        StateSeconds[(int)was] += seconds;
+                        string say = "";
+                        if (was != LiveState.Unknown)
+                        {
+                            Color c = PicmapLive.StateColour(was);
+                            d.Rect(new Rect(x0, top, x1 - x0, 2f), new Color(c.r, c.g, c.b, was == LiveState.Observing ? 0.55f : 0.9f));
+                            if (was != LiveState.Observing)
+                            {
+                                d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(c.r, c.g, c.b, 0.12f));
+                                say = live.StateWords(ifo, was);
+                            }
+                        }
+                        if (wasWhy.Length > 0)
+                        {
+                            FlaggedSeconds += seconds;
+                            d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(flagged.r, flagged.g, flagged.b, 0.12f));
+                            d.Rect(new Rect(x0, top + 2f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
+                        }
+                        // at the foot: the lanes' names are at the top
+                        float w = x1 - x0 - 6f, tx = x0 + 3f;
+                        if (say.Length > 0 && w > 60f)
+                        {
+                            float sw = d.Size(say, PicmapFont.Small).x;
+                            d.Text(new Rect(tx, foot - 17f, w, 14f), say, PicmapFont.Small, PicmapLive.StateColour(was));
+                            tx += sw + 12f; w -= sw + 12f;
+                        }
+                        if (wasWhy.Length > 0 && w > 60f) d.Text(new Rect(tx, foot - 17f, w, 14f), wasWhy, PicmapFont.Small, flagged);
                     }
                     from = double.NaN;
                 }
@@ -365,10 +404,14 @@ namespace Picmap.Live
                     for (int k = 0; k < count; k++)
                     {
                         double t = sec.t0 + k * dt;
-                        string bad = LiveManifest.Bad(sec.Flag(k), bits);
-                        if (bad.Length > 0 && double.IsNaN(from)) { from = t; why = bad; }
-                        else if (bad.Length == 0 && !double.IsNaN(from)) Close(t);
+                        uint word = sec.Flag(k);
+                        LiveState st = live.StateOf(ifo, word);
+                        // with no bits that make a state, every bit is a flag of its own
+                        string why = others.Count > 0 ? LiveManifest.Bad(word, others) : "";
+                        if (double.IsNaN(from)) { from = t; was = st; wasWhy = why; }
+                        else if (st != was || why != wasWhy) { Close(t); from = t; was = st; wasWhy = why; }
                     }
+                    if (!double.IsNaN(from) && sec.t0 + count * dt < s + 1.0 - 1e-6) Close(sec.t0 + count * dt);
                 }
                 if (!double.IsNaN(from)) Close(end);
             }
@@ -545,8 +588,7 @@ namespace Picmap.Live
                     }
                 }
             }
-            bool? obsNow = live.ObservingAt(live.detector, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
-            ObservationMode = obsNow ?? false;
+            ObservationMode = live.StateAt(live.detector, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor) == LiveState.Observing;
         }
 
         /// <summary>Whether the detector shown was observing at the cursor when last drawn.</summary>

@@ -29,6 +29,10 @@ namespace Picmap.Live
         public bool shown = true;
     }
 
+    /// <summary>What a group's state vector says of it: observing, getting ready (locked, not observing yet), down
+    /// (not locked, an error), or unknown (no bits say).</summary>
+    public enum LiveState { Unknown, Down, Ready, Observing }
+
     public sealed class LiveManifest
     {
         readonly Dictionary<string, Dictionary<string, object>> streams = new Dictionary<string, Dictionary<string, object>>();

@@ -59,9 +59,11 @@ namespace Picmap.Live
                 LiveSecond last = flags != null ? Newest(live, ifo) : null;
                 if (last != null)
                 {
-                    string why = LiveManifest.Bad(last.Flag(last.FlagCount - 1), live.StateBits(ifo));
-                    stateText = why.Length == 0 ? (live.ObservingBit(ifo) != null ? "observation mode" : "good") : why;
-                    stateColour = why.Length == 0 ? Good : Bad;
+                    uint word = last.Flag(last.FlagCount - 1);
+                    LiveState state = live.StateOf(ifo, word);
+                    string why = LiveManifest.Bad(word, live.StateBits(ifo));
+                    if (state == LiveState.Unknown) { stateText = why.Length == 0 ? "good" : why; stateColour = why.Length == 0 ? Good : Bad; }
+                    else { stateText = live.StateWords(ifo, state).ToLowerInvariant(); stateColour = PicmapLive.StateColour(state); }
                 }
                 else if (live.StateKnown(ifo)) { stateText = live.Observing(ifo) ? "observing" : "not observing"; stateColour = live.Observing(ifo) ? Good : Bad; }
                 else { stateText = "not said"; stateColour = Off; }

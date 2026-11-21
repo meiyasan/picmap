@@ -57,8 +57,10 @@ namespace Picmap.Live
         [Header("State vector")]
         [Tooltip("The state vector's bits: place, name, whether the bit set is good, and whether it gets a row of its own under the time series. Empty: the bits the source declares, all drawn.")]
         public List<LiveBit> stateBits = new List<LiveBit>();
-        [Tooltip("The name of the bit that says the detector is observing: where it is set the time axis is marked Observation mode. Empty: no such mark.")]
+        [Tooltip("The names of the bits that say the detector is observing (several: \"observing, physics\"): green where one is set.")]
         public string observingBit = "observing";
+        [Tooltip("The names of the bits that say the detector is locked: orange where one is set and it is not observing yet (getting ready); red where neither is set (not locked, an error).")]
+        public string lockedBit = "locked";
         [Tooltip("Where the cursor stands in the traces while live: 0 the left edge, 1 the right. Left of the right edge the play-head runs that much behind the newest data, so what is coming shows ahead of the cursor and passes through it.")]
         [Range(0f, 1f)] public float cursorAt = 0.2f;
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
@@ -224,26 +226,65 @@ namespace Picmap.Live
             return stream != null ? Manifest.BitList(stream) : new List<LiveBit>();
         }
 
-        /// <summary>The bit that says a group is observing (by its name, <see cref="observingBit"/>), or null.</summary>
-        public LiveBit ObservingBit(string ifo)
+        // the bits of a group named in a list ("observing, physics"): their mask, and the first one's name
+        uint MaskOf(string ifo, string names, out string first)
         {
-            string name = (observingBit ?? "").Trim();
-            if (name.Length == 0) return null;
-            foreach (LiveBit b in StateBits(ifo)) if (string.Equals((b.name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) return b;
-            return null;
+            first = "";
+            uint mask = 0;
+            foreach (string part in (names ?? "").Split(','))
+            {
+                string name = part.Trim();
+                if (name.Length == 0) continue;
+                foreach (LiveBit b in StateBits(ifo))
+                    if (string.Equals((b.name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) { mask |= 1u << (b.bit & 31); if (first.Length == 0) first = b.name.Trim(); }
+            }
+            return mask;
         }
 
-        /// <summary>Whether a group was observing at a time, by its observing bit: null when there is no such bit or
-        /// no state vector for that time.</summary>
-        public bool? ObservingAt(string ifo, double t)
+        /// <summary>A group's state by its state vector: observing (one of the Observing Bits set), getting ready
+        /// (not observing, one of the Locked Bits set), down (neither), or unknown (no such bits declared).</summary>
+        public LiveState StateOf(string ifo, uint word)
         {
-            LiveBit b = ObservingBit(ifo);
-            if (b == null || double.IsNaN(t)) return null;
+            uint obs = MaskOf(ifo, observingBit, out _), locked = MaskOf(ifo, lockedBit, out _);
+            if (obs == 0 && locked == 0) return LiveState.Unknown;
+            if ((word & obs) != 0) return LiveState.Observing;
+            if ((word & locked) != 0) return LiveState.Ready;
+            return LiveState.Down;
+        }
+
+        /// <summary>The bits that make the state (observing, locked): the others are flags of their own.</summary>
+        public uint StateMask(string ifo) { return MaskOf(ifo, observingBit, out _) | MaskOf(ifo, lockedBit, out _); }
+
+        /// <summary>A group's state at a time; unknown when no state vector covers it.</summary>
+        public LiveState StateAt(string ifo, double t)
+        {
+            if (double.IsNaN(t)) return LiveState.Unknown;
             LiveSecond sec = store.At(ifo, t);
-            if (sec == null || sec.flags == null || sec.FlagCount == 0) return null;
+            if (sec == null || sec.flags == null || sec.FlagCount == 0) return LiveState.Unknown;
             double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / sec.FlagCount;
             int k = Mathf.Clamp((int)((t - sec.t0) / dt), 0, sec.FlagCount - 1);
-            return (sec.Flag(k) & (1u << (b.bit & 31))) != 0;
+            return StateOf(ifo, sec.Flag(k));
+        }
+
+        /// <summary>A state in words, from the bits' own names: "Observing", "Locked, not observing", "Not locked".</summary>
+        public string StateWords(string ifo, LiveState state)
+        {
+            MaskOf(ifo, observingBit, out string obs);
+            MaskOf(ifo, lockedBit, out string locked);
+            string Cap(string w) { return w.Length > 0 ? char.ToUpperInvariant(w[0]) + w.Substring(1) : w; }
+            switch (state)
+            {
+                case LiveState.Observing: return Cap(obs);
+                case LiveState.Ready: return Cap(locked) + (obs.Length > 0 ? ", not " + obs : "");
+                case LiveState.Down: return "Not " + (locked.Length > 0 ? locked : obs);
+                default: return "";
+            }
+        }
+
+        /// <summary>Green observing, orange getting ready, red down.</summary>
+        public static Color StateColour(LiveState state)
+        {
+            return state == LiveState.Observing ? new Color(0.3f, 0.85f, 0.45f) : state == LiveState.Ready ? new Color(1f, 0.62f, 0.2f) : state == LiveState.Down ? new Color(0.95f, 0.3f, 0.22f) : new Color(0.6f, 0.62f, 0.68f);
         }
 
         public bool StateKnown(string ifo) { return observing.ContainsKey(ifo); }

@@ -61,32 +61,37 @@ namespace Picmap.Live
                 float x0 = Mathf.Max(track.x, X(a)), x1 = Mathf.Min(track.xMax, X(b));
                 if (x1 > x0) d.Rect(new Rect(x0, track.y, Mathf.Max(2f, x1 - x0), track.height), new Color(1f, 1f, 1f, 0.10f));
             }
-            // where a detector was not observing (its observing bit not set): a faint veil over its lane
+            // where a detector was not observing: a faint veil over its lane, orange while getting ready, red while down
             NotObserving = 0;
             for (int k = 0; k < groups.Count; k++)
             {
-                LiveBit bit = live.ObservingBit(groups[k]);
-                if (bit == null) continue;
-                uint mask = 1u << (bit.bit & 31);
+                string g = groups[k];
+                if (live.StateMask(g) == 0) continue;
                 double off = double.NaN;
+                LiveState was = LiveState.Unknown;
                 float ly = track.y + k * laneH;
                 void Veil(double until)
                 {
                     float x0 = Mathf.Max(track.x, X(off)), x1 = Mathf.Min(track.xMax, X(until));
-                    if (x1 > x0) { d.Rect(new Rect(x0, ly, Mathf.Max(1f, x1 - x0), laneH), new Color(0.95f, 0.3f, 0.2f, 0.22f)); NotObserving += until - off; }
+                    if (x1 > x0 && (was == LiveState.Ready || was == LiveState.Down))
+                    {
+                        Color c = PicmapLive.StateColour(was); c.a = 0.24f;
+                        d.Rect(new Rect(x0, ly, Mathf.Max(1f, x1 - x0), laneH), c);
+                        NotObserving += until - off;
+                    }
                     off = double.NaN;
                 }
                 for (double sec = Math.Floor(from); sec < to; sec += 1.0)
                 {
-                    LiveSecond ls = s.At(groups[k], sec + 0.5);
+                    LiveSecond ls = s.At(g, sec + 0.5);
                     if (ls == null || ls.flags == null) { if (!double.IsNaN(off)) Veil(sec); continue; }
                     int count = ls.FlagCount;
                     double dt = ls.flagsDt > 0 ? ls.flagsDt : 1.0 / Math.Max(1, count);
                     for (int i = 0; i < count; i++)
                     {
-                        bool on = (ls.Flag(i) & mask) != 0;
-                        if (!on && double.IsNaN(off)) off = ls.t0 + i * dt;
-                        else if (on && !double.IsNaN(off)) Veil(ls.t0 + i * dt);
+                        LiveState st = live.StateOf(g, ls.Flag(i));
+                        if (double.IsNaN(off)) { off = ls.t0 + i * dt; was = st; }
+                        else if (st != was) { Veil(ls.t0 + i * dt); off = ls.t0 + i * dt; was = st; }
                     }
                 }
                 if (!double.IsNaN(off)) Veil(to);
