@@ -303,14 +303,15 @@ namespace Picmap.Live
                 () => { spectrum = false; var v = PicmapViewer.Showing; if (v != null) v.ShowDimensions(3); MapChanged(); }, "The map in space: drag to turn it");
             mapTools.Add("PSD", () => spectrum,
                 () => { spectrum = !spectrum; if (spectrumPart != null) spectrumPart.Redraw(); MapChanged(); }, "The detectors' noise spectra at the cursor, in the map's place");
-            mapTools.Add("Tags", () => mapPart != null && mapPart.names,
-                () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "The groups' names on the map, shown or not", null, 10f);
-            mapTools.Add("Reset", () => false, ResetMap, "The map back to its first view: facing the screen, every point in the room (zoom and slide undone)");
-            mapTools.Add("Clear", () => false, ClearMap, "The detections taken off the map: the reference glitches stay, new detections are placed as they come");
+            glyphs.Clear();
+            Glyph(mapTools.Add("Tags", () => mapPart != null && mapPart.names,
+                () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "Names: the groups' names on the map, shown or not", null, 10f), HudGlyphs.Tag);
+            Glyph(mapTools.Add("Reset", () => false, ResetMap, "Reset the view: the map's turn, place and zoom as they first were"), HudGlyphs.Home);
+            Glyph(mapTools.Add("Clear", () => false, ClearMap, "Clear: the detections taken off the map (the reference glitches stay, new detections are placed as they come)"), HudGlyphs.Bin);
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
-            mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "A drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f);
-            mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "A drag draws round the points to select");
-            mapTools.Add("Box", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 2, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 2; MapChanged(); }, "A drag draws a rectangle round the points to select");
+            Glyph(mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "Move: a drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f), HudGlyphs.Move);
+            Glyph(mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "Lasso: a drag draws round the points to select"), HudGlyphs.Lasso);
+            Glyph(mapTools.Add("Box", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 2, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 2; MapChanged(); }, "Box: a drag draws a rectangle round the points to select"), HudGlyphs.Box);
             screen.Add(mapTools);
             // the handles in the gaps between the blocks: dragged, one block gets more room and the other less
             handleUpright = new HudHandle(true, at =>
@@ -442,21 +443,19 @@ namespace Picmap.Live
         /// <summary>How many times the map's view was reset (for tests).</summary>
         public int MapResets { get; private set; }
 
-        // The map's view as it first was: turned to face the screen, then its points brought to fill the room (the
-        // zoom and the slide undone). The turn is asked for a moment, then the fit is made on the view as turned.
+        // The map's view as it first was: its turn (a flat map facing the screen, a map in space at its first turn),
+        // its slide and its zoom undone, then its points brought to fill the room.
         public void ResetMap()
         {
             PicmapViewer v = PicmapViewer.Showing;
             if (v == null) return;
             if (spectrum) { spectrum = false; }
-            v.FaceFront();
-            float now = Time.realtimeSinceStartup;
-            faceUntil = now + 0.3f; faceNext = 0f;
-            resetFitAt = now + 0.45f;
+            v.HomeView();                 // the turn, the slide and the zoom as they first are, at once
+            faceUntil = 0f;               // (nothing left turning it afterwards)
+            FitMap();                     // then its points brought to fill the room, on the view as turned
             MapResets++;
             MapChanged();
         }
-        float resetFitAt = -1f;
 
         /// <summary>How many times the map was cleared of its detections (for tests).</summary>
         public int MapClears { get; private set; }
@@ -679,7 +678,6 @@ namespace Picmap.Live
             if (mapping != fittedFor && showing != null && showing.Dataset != null) { fittedFor = mapping; closed = false; }
             // once it faces the screen: drawn closer than the viewer's fit, which leaves room all round for labels
             if (showing != null && !closed && now >= faceUntil + 0.4f) { closed = true; FitMap(); }
-            if (showing != null && resetFitAt >= 0f && now >= resetFitAt) { resetFitAt = -1f; FitMap(); }
             ZoomOnSelected();
             Lay();
             Refresh(now);
@@ -742,13 +740,15 @@ namespace Picmap.Live
             string waiting = live == null ? "no live source" : double.IsNaN(live.store != null ? live.store.Newest : double.NaN) ? "waiting for data" : "";
             mainNote.text = waiting;
             FillCard(live);
+            GlyphsAgain();
             if (liveButton != null && live != null)
             {
                 string state = LiveState(live);
-                if (state != liveFor)
+                string wanted = state == "off" ? "OFF" : state == "behind" ? "GO LIVE" : state == "replay" ? "REPLAY" : "LIVE";
+                if (state != liveFor || liveButton.text != wanted)
                 {
                     liveFor = state;
-                    liveButton.text = state == "behind" ? "GO LIVE" : state == "replay" ? "REPLAY" : "LIVE";
+                    liveButton.text = wanted;
                     liveButton.EnableInClassList("behind", state == "behind");
                     liveButton.EnableInClassList("replay", state == "replay");
                     liveButton.EnableInClassList("live", state == "live");
@@ -766,11 +766,46 @@ namespace Picmap.Live
         string liveFor;
 
         /// <summary>What the live button says: "live" (following a live stream), "replay" (following a replayed
-        /// one), "behind" (held at an earlier time, or playing through it).</summary>
+        /// one), "behind" (held at an earlier time, or playing through it), "off" (not connected, or not running without Play).</summary>
         public static string LiveState(PicmapLive live)
         {
+            if (!live.Running || live.State != LiveRedis.State.Open) return "off";
             if (!live.Following) return "behind";
             return live.Mode == "replay" || live.Mode == "archive" ? "replay" : "live";
+        }
+
+        // A switch shown by a drawing in place of its name (the name stays in its hint): drawn in the switch's own
+        // ink, so it dims and lights with it.
+        readonly List<(UIE.Button button, UIE.VisualElement glyph, Color drawn)> glyphs = new List<(UIE.Button, UIE.VisualElement, Color)>();
+
+        void Glyph(UIE.Button b, Action<UIE.Painter2D, Rect> draw)
+        {
+            b.text = "";
+            b.style.paddingLeft = b.style.paddingRight = 10;
+            b.style.justifyContent = UIE.Justify.Center; b.style.alignItems = UIE.Align.Center;      // (the drawing in the switch's middle)
+            var g = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            g.style.width = 20; g.style.height = 20; g.style.alignSelf = UIE.Align.Center;
+            g.generateVisualContent += ctx =>
+            {
+                var p = ctx.painter2D;
+                Color ink = b.resolvedStyle.color;
+                p.strokeColor = ink; p.fillColor = ink; p.lineWidth = 1.6f; p.lineCap = UIE.LineCap.Round; p.lineJoin = UIE.LineJoin.Round;
+                draw(p, g.contentRect);
+            };
+            b.Add(g);
+            glyphs.Add((b, g, default));
+        }
+
+        // (a switch turned on or off changes its ink: its drawing is made again)
+        void GlyphsAgain()
+        {
+            for (int i = 0; i < glyphs.Count; i++)
+            {
+                Color now = glyphs[i].button.resolvedStyle.color;
+                if (now == glyphs[i].drawn) continue;
+                glyphs[i] = (glyphs[i].button, glyphs[i].glyph, now);
+                glyphs[i].glyph.MarkDirtyRepaint();
+            }
         }
 
         UIE.Button clock;

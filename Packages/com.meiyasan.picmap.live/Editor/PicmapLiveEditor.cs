@@ -24,6 +24,7 @@ namespace Picmap.Live
             int kept = double.IsNaN(s.Oldest) ? 0 : (int)(s.Newest - s.Oldest);
             if (PicmapStyle.Section("live.player", "Player", l.detector + " · " + (l.Following ? "live" : "browsing") + " · " + kept + " s kept", "The detector shown, the traces' span, how much is kept to browse."))
             {
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("runOutsidePlay"), new GUIContent("Run Outside Play", "Connected and running in the editor without Play too. Off: only while the game plays."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("detector"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("window"), new GUIContent("Traces (s)"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("cursorMargin"), new GUIContent("Cursor Margin (s)", "Seconds between the live cursor and the right edge of the traces: the newest second just received shows to its right. 0: the cursor at the edge."));

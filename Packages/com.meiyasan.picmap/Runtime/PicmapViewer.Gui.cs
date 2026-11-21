@@ -766,6 +766,26 @@ namespace Picmap
         /// <summary>Brings the map to face the viewer (no turn, no tilt), gliding there.</summary>
         public void FaceFront() { Touch(true); Later(() => { faceFront = true; dirty = true; }); }
 
+        /// <summary>The view as it first is, at once: a flat map facing the screen, a map in space at its first
+        /// turn; the slide, the pivot's shift and the zoom undone.</summary>
+        public void HomeView()
+        {
+            Touch(true);
+            Later(() =>
+            {
+                faceFront = false;
+                bool flat = Flat();
+                yaw = flat ? 0f : -32f; pitch = flat ? 0f : 22f;
+                panGliding = false;
+                pan = Vector2.zero; turnShift = Vector3.zero; pivotKept = false; anchorKey = 0;
+                zoom = HomeZoom();
+                dirty = true;
+            });
+        }
+
+        /// <summary>The view's turn, slide and zoom in a few numbers (for tests).</summary>
+        public string ViewNow { get { return "yaw " + yaw.ToString("0.0") + " pitch " + pitch.ToString("0.0") + " pan " + pan.x.ToString("0.00") + "," + pan.y.ToString("0.00") + " zoom " + zoom.ToString("0.00"); } }
+
         /// <summary>The view brought onto the items shown, as it is turned now: they fill a room `aspect` times as
         /// wide as it is high, with `margin` of it left all round (for their names).</summary>
         public void FitItems(float aspect, float margin = 0.12f)

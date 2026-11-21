@@ -35,6 +35,10 @@ namespace Picmap.Live
         public string passwordFile = "~/.config/picmap/redis.pass";
         [Tooltip("Connect as soon as this is on (in the editor too).")]
         public bool connect = true;
+        [Tooltip("Connected and running in the editor without Play too. Off: the screen runs only while the game plays, and stands still otherwise.")]
+        public bool runOutsidePlay = true;
+        /// <summary>Whether the source is followed now: Connect on, and playing or allowed to run without Play.</summary>
+        public bool Running { get { return connect && (Application.isPlaying || runOutsidePlay); } }
         [Tooltip("Minutes of data kept to browse; older ones are read back from the streams when browsed to.")]
         [Range(1f, 120f)] public float keptMinutes = 15f;
         [Tooltip("Minutes of wavelet pictures kept (they are the largest part).")]
@@ -406,6 +410,7 @@ namespace Picmap.Live
                 if ((changed || came) && Changed != null) Changed();
                 return;
             }
+            bool connect = Running;          // (not without Play, when the screen is to run only while the game plays)
             if (connect && (hostUsed != host || portUsed != port || link.Now == LiveRedis.State.Off))
             {
                 hostUsed = host; portUsed = port;
