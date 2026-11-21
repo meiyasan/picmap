@@ -262,6 +262,19 @@ namespace Picmap.Live
                         lx += w + 14;
                     }
                 }
+                // the detector's state at the cursor, beside its name (its first lane)
+                if (l.ifo != before)
+                {
+                    LiveState st = live.StateAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
+                    if (st != LiveState.Unknown)
+                    {
+                        if (!(several || l.picture)) lx += 2f;
+                        string say = live.StateWords(l.ifo, st);
+                        float w = d.Size(say, PicmapFont.Small).x;
+                        d.Text(new Rect(lx, l.rect.y + 3, w + 4, 16), say, PicmapFont.Small, PicmapLive.StateColour(st));
+                        lx += w + 14;
+                    }
+                }
                 before = l.ifo;
                 // (the series' names: left out where the screen has a switch in each one's colour already)
                 if (!l.picture && !noSwitch) for (int j = l.series.Length - 1; j >= 0; j--)
@@ -332,14 +345,16 @@ namespace Picmap.Live
 
         // Each detector's state over its own lanes, from its state vector: a thin line along the top - green
         // observing, orange getting ready (locked, not observing yet), red down - and, where it is not observing,
-        // a faint veil of that colour with the state in words at the foot. Its other flags (an injection) are a
-        // violet veil with their names.
+        // a faint veil of that colour, with the state in words at the foot of a stretch the cursor is not in (the
+        // state at the cursor is beside the detector's name). Its other flags (an injection) are a grey veil and
+        // line with their names.
         void Shade(PicmapLive live, PicmapDraw d, List<Lane> lanes, double start, double end, Func<double, float> X)
         {
             if (StateSeconds == null || StateSeconds.Length != 4) StateSeconds = new double[4];
             for (int k = 0; k < 4; k++) StateSeconds[k] = 0;
             FlaggedSeconds = 0;
-            Color flagged = new Color(0.72f, 0.5f, 1f);
+            Color flagged = new Color(0.72f, 0.74f, 0.78f);          // another flag (an injection): grey
+            double cursorAt = double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor;
             var done = new List<string>();
             foreach (Lane first in lanes)
             {
@@ -368,16 +383,17 @@ namespace Picmap.Live
                         if (was != LiveState.Unknown)
                         {
                             Color c = PicmapLive.StateColour(was);
-                            d.Rect(new Rect(x0, foot - 2f, x1 - x0, 2f), new Color(c.r, c.g, c.b, was == LiveState.Observing ? 0.55f : 0.9f));
+                            d.Rect(new Rect(x0, top, x1 - x0, 2f), new Color(c.r, c.g, c.b, was == LiveState.Observing ? 0.55f : 0.9f));
                             if (was != LiveState.Observing) d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(c.r, c.g, c.b, 0.12f));
-                            // each stretch says its own state where it begins: read left to right, what happened when
-                            say = live.StateWords(ifo, was);
+                            // a stretch not observing says so at its foot, unless the cursor stands in it: the state
+                            // there is beside the detector's name
+                            if (was != LiveState.Observing && !(cursorAt >= from && cursorAt < to)) say = live.StateWords(ifo, was);
                         }
                         if (wasWhy.Length > 0)
                         {
                             FlaggedSeconds += seconds;
-                            d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(flagged.r, flagged.g, flagged.b, 0.12f));
-                            d.Rect(new Rect(x0, foot - 4f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
+                            d.Rect(new Rect(x0, top, x1 - x0, foot - top), new Color(flagged.r, flagged.g, flagged.b, 0.10f));
+                            d.Rect(new Rect(x0, top + 2f, x1 - x0, 2f), new Color(flagged.r, flagged.g, flagged.b, 0.9f));
                         }
                         // at the foot: the lanes' names are at the top
                         float tx = Mathf.Max(x0 + 3f, labelEnd), w = x1 - 3f - tx;
@@ -495,8 +511,15 @@ namespace Picmap.Live
                 string units = live.Manifest.Units(stream);
                 string text = live.Manifest.Label(stream, "value") + " " + (float.IsNaN(now) ? "-" : now.ToString(now >= 100 ? "0" : "0.0")) + (units.Length > 0 ? " " + units : "");
                 float w = d.Size(text, PicmapFont.Small).x;
-                d.Rect(new Rect(l.rect.xMax - w - 10f, l.rect.yMax - 18f, w + 8f, 15f), new Color(0f, 0f, 0f, 0.6f));
-                d.Text(new Rect(l.rect.xMax - w - 6f, l.rect.yMax - 18f, w + 4f, 14f), text, PicmapFont.Small, ScalarInk);
+                // (clear of the cursor's line: to its left when the line would run through it)
+                float right = l.rect.xMax - 6f;
+                if (!double.IsNaN(live.Cursor) && live.Cursor >= start && live.Cursor <= end)
+                {
+                    float cx = plot.x + (float)((live.Cursor - start) / (end - start)) * plot.width;
+                    if (cx > right - w - 10f) right = cx - 8f;
+                }
+                d.Rect(new Rect(right - w - 4f, l.rect.yMax - 18f, w + 8f, 15f), new Color(0f, 0f, 0f, 0.6f));
+                d.Text(new Rect(right - w, l.rect.yMax - 18f, w + 4f, 14f), text, PicmapFont.Small, ScalarInk);
             }
         }
 

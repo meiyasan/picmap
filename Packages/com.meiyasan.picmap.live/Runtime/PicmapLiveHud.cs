@@ -305,7 +305,7 @@ namespace Picmap.Live
                 () => { spectrum = !spectrum; if (spectrumPart != null) spectrumPart.Redraw(); MapChanged(); }, "The detectors' noise spectra at the cursor, in the map's place");
             mapTools.Add("Tags", () => mapPart != null && mapPart.names,
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "The groups' names on the map, shown or not", null, 10f);
-            mapTools.Add("Fit", () => false, FitMap, "The map's points brought to fill the room");
+            mapTools.Add("Reset", () => false, ResetMap, "The map back to its first view: facing the screen, every point in the room (zoom and slide undone)");
             mapTools.Add("Clear", () => false, ClearMap, "The detections taken off the map: the reference glitches stay, new detections are placed as they come");
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
             mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "A drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f);
@@ -438,6 +438,25 @@ namespace Picmap.Live
             if (v != null && room.height > 1f) v.FitItems(room.width / room.height);
             MapChanged();
         }
+
+        /// <summary>How many times the map's view was reset (for tests).</summary>
+        public int MapResets { get; private set; }
+
+        // The map's view as it first was: turned to face the screen, then its points brought to fill the room (the
+        // zoom and the slide undone). The turn is asked for a moment, then the fit is made on the view as turned.
+        public void ResetMap()
+        {
+            PicmapViewer v = PicmapViewer.Showing;
+            if (v == null) return;
+            if (spectrum) { spectrum = false; }
+            v.FaceFront();
+            float now = Time.realtimeSinceStartup;
+            faceUntil = now + 0.3f; faceNext = 0f;
+            resetFitAt = now + 0.45f;
+            MapResets++;
+            MapChanged();
+        }
+        float resetFitAt = -1f;
 
         /// <summary>How many times the map was cleared of its detections (for tests).</summary>
         public int MapClears { get; private set; }
@@ -660,6 +679,7 @@ namespace Picmap.Live
             if (mapping != fittedFor && showing != null && showing.Dataset != null) { fittedFor = mapping; closed = false; }
             // once it faces the screen: drawn closer than the viewer's fit, which leaves room all round for labels
             if (showing != null && !closed && now >= faceUntil + 0.4f) { closed = true; FitMap(); }
+            if (showing != null && resetFitAt >= 0f && now >= resetFitAt) { resetFitAt = -1f; FitMap(); }
             ZoomOnSelected();
             Lay();
             Refresh(now);
