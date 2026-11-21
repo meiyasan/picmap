@@ -416,7 +416,7 @@ namespace Picmap.Live
                         channelButtons.Add(ifoTabs.Add(name, () => !hiddenChannels.Contains(at), () =>
                         {
                             if (hiddenChannels.Contains(at)) hiddenChannels.Remove(at);
-                            else if (hiddenChannels.Count < count - 1) hiddenChannels.Add(at);
+                            else hiddenChannels.Add(at);          // (all may be off: the strain stays)
                             Redrawn();
                         }, "Show or leave out " + name, LiveCwtPicture.Hue(k, planes), k == 0 ? 12f : 0f));
                     }

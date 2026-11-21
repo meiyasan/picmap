@@ -52,6 +52,8 @@ namespace Picmap.Live
         [Min(0f)] public float lowestFrequency = 0f;
         [Tooltip("The highest frequency shown (Hz); 0: the source's own, half its sampling rate. Lower to leave out the top of the band.")]
         [Min(0f)] public float highestFrequency = 0f;
+        [Tooltip("How bright the wavelet pictures are drawn: 1, as sent (a byte of 255 is full); more, to bring faint glitches out (the strongest then clip).")]
+        [Range(0.25f, 8f)] public float pictureGain = 1f;
         [Header("State vector")]
         [Tooltip("The state vector's bits: place, name, whether the bit set is good, and whether it gets a row of its own under the time series. Empty: the bits the source declares, all drawn.")]
         public List<LiveBit> stateBits = new List<LiveBit>();
@@ -337,6 +339,8 @@ namespace Picmap.Live
             if (Viewer != null)
             {
                 // the refit as background work on the map: the producer's stage when it reports one, else waiting
+                if ((refitAsked || refitStage.Length > 0) && refitHeard >= 0f && Time.realtimeSinceStartup - refitHeard > RefitSilence)
+                    AbandonRefit("no word of the refit for " + RefitSilence.ToString("0") + " s: given up");
                 Viewer.BackgroundTask = refitStage.Length > 0 ? "Refitting the map  ·  " + refitStage : refitAsked ? "Refit asked: waiting for the producer" : "";
                 Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
             }
@@ -638,7 +642,8 @@ namespace Picmap.Live
             if (l != null) foreach (object o in l) if (o != null) into.Add(o.ToString());
         }
 
-        const double RestartGap = 120.0;      // new data this far before the newest kept: the source began again
+        const double RestartGap = 120.0;      // a stream's new second this far before its last: the source began again
+        readonly Dictionary<string, double> lastSecond = new Dictionary<string, double>();      // each strain stream's newest second seen
         /// <summary>How many times the source was seen to begin again at an earlier time.</summary>
         public int Restarts { get; private set; }
 
@@ -648,9 +653,20 @@ namespace Picmap.Live
             if (!e.history) seen[s] = Time.realtimeSinceStartup;
             // The source began again at an earlier time (a replay started over, a test server restarted): what was
             // kept is from a time it will not reach for long, so it is let go and the new data followed.
-            if (!e.history && s.StartsWith("strain:") && !double.IsNaN(store.Newest) && e.Num("t0") > 0 && e.Num("t0") < store.Newest - RestartGap)
+            // (judged stream by stream: on connecting, each stream's last minutes come in turn, oldest first)
+            bool again = false;
+            if (!e.history && s.StartsWith("strain:") && e.Num("t0") > 0)
+            {
+                double t0 = e.Num("t0"), last;
+                again = lastSecond.TryGetValue(s, out last) && t0 < last - RestartGap;
+                if (again) lastSecond.Clear();
+                lastSecond[s] = t0;
+            }
+            if (again)
             {
                 Restarts++;
+                AbandonRefit("the source began again: the refit under way was lost");
+                addedSinceFit = 0; askAgainFrom = 0;
                 if (Viewer != null) Viewer.ClearLive();
                 store.Clear();
                 asked.Clear();
@@ -709,7 +725,7 @@ namespace Picmap.Live
                     double n = e.Num("triggers", double.NaN);
                     if (!double.IsNaN(n)) made[ifo] = (long)n;
                 }
-                else if (kind == "refit") { refitStage = e.Str("stage", "fitting"); refitProgress = (float)e.Num("progress", -1); }
+                else if (kind == "refit") { refitStage = e.Str("stage", "fitting"); refitProgress = (float)e.Num("progress", -1); refitHeard = Time.realtimeSinceStartup; }
                 else if (kind == "state") observing[ifo] = e.Num("observing", 1) > 0;
                 else if (kind == "coinc")
                 {
@@ -796,7 +812,7 @@ namespace Picmap.Live
             // placed, never refitted: after enough new ones the producer is asked once to fit the map again
             // (the ones read back on connecting came before: the producer's own count says how many those are)
             if (isNew) addedSinceFit++;
-            if (askRefit && !refitAsked && AddedSinceFit >= RefitAfter) RequestRefit();
+            if (askRefit && !refitAsked && AddedSinceFit >= RefitAfter && AddedSinceFit >= askAgainFrom) RequestRefit();
             if (v == null) return;
             // While the screen follows the data, the cursor is "now": a detection still ahead of it (the stream
             // brings it a few seconds before it gets there) waits, and is put on the map when the cursor reaches it.
@@ -955,7 +971,26 @@ namespace Picmap.Live
         public void RequestRefit()
         {
             refitAsked = true;
+            refitHeard = Time.realtimeSinceStartup;
             link.XAdd("requests", new Dictionary<string, string> { { "kind", "refit" }, { "map_version", mapVersion.ToString() }, { "added", AddedSinceFit.ToString() } });
+            if (Changed != null) Changed();
+        }
+
+        float refitHeard = -1f;          // when the refit asked for was last heard of (asked, or a stage reported)
+        int askAgainFrom;                // a refit given up is asked again only once this many have come
+        const float RefitSilence = 45f;  // a refit not heard of for this long is given up
+
+        /// <summary>A refit under way given up: the source stopped (restarted, went away) or never answered. It is
+        /// asked again once as many new glitches again have come.</summary>
+        public void AbandonRefit(string why)
+        {
+            if (!refitAsked && refitStage.Length == 0) return;
+            refitAsked = false;
+            refitStage = "";
+            refitProgress = -1f;
+            askAgainFrom = AddedSinceFit + RefitAfter;
+            refitWhat = why;
+            refitLive = "";
             if (Changed != null) Changed();
         }
 
@@ -965,6 +1000,7 @@ namespace Picmap.Live
         {
             mapVersion = version;
             addedSinceFit = 0;
+            askAgainFrom = 0;
             refitAsked = false;
             refitStage = "";
             refitProgress = -1f;

@@ -23,8 +23,9 @@ namespace Picmap.Live
             uv = new Rect((float)((start - s0) / (s1 - s0)), 0f, (float)((end - start) / (s1 - s0)), 1f);
             start = s0; end = s1;
             int w = Mathf.Clamp((int)((end - start) * PerSecond), 64, 4096), h = Rows;
-            string key = ifo + start.ToString("0") + "/" + end.ToString("0") + "/" + live.store.Newest.ToString("0.0") + (on != null ? string.Join(",", on) : "") + (gain != null ? string.Join(",", gain) : "") + "/" + only;
+            string key = ifo + start.ToString("0") + "/" + end.ToString("0") + "/" + live.store.Newest.ToString("0.0") + (on != null ? string.Join(",", on) : "") + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + live.pictureGain.ToString("0.00");
             if (key == built && tex != null) return tex;
+            float all = Mathf.Max(0.05f, live.pictureGain);
             built = key;
             if (tex == null || tex.width != w)
             {
@@ -45,15 +46,24 @@ namespace Picmap.Live
                 {
                     int row = Mathf.Clamp((int)((h - 1 - y) / (float)h * sec.rows), 0, sec.rows - 1);      // texture rows go up; row 0 is the top
                     int at = (row * sec.cols + col) * n;
-                    if (only >= 0)
+                    // (one plane alone switched on among those superimposed: drawn as a plane shown apart is, not
+                    // at a sixth of the brightness)
+                    int one = only;
+                    if (one < 0 && on != null)
+                    {
+                        int lit = 0, which = -1;
+                        for (int k = 0; k < n; k++) if (On(on, k)) { lit++; which = k; }
+                        if (lit == 1) one = which;
+                    }
+                    if (one >= 0)
                     {
                         // one plane alone: black, through its own colour, to white at the strongest
-                        float v = only < n ? Mathf.Min(1f, sec.cwt[at + only] / 255f * Gain(gain, only)) : 0f;
-                        Color c = Hue(only, n) * Mathf.Min(1f, v * 1.4f);
+                        float v = one < n ? Mathf.Min(1f, sec.cwt[at + one] / 255f * Gain(gain, one) * all) : 0f;
+                        Color c = Hue(one, n) * Mathf.Min(1f, v * 1.4f);
                         c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
                         pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
                     }
-                    else if (n == 3)
+                    else if (n == 3 && Mathf.Approximately(all, 1f))
                         pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
                     else
                     {
@@ -62,7 +72,7 @@ namespace Picmap.Live
                         for (int k = 0; k < n; k++)
                         {
                             if (!On(on, k)) continue;
-                            float v = sec.cwt[at + k] / 255f * Gain(gain, k);
+                            float v = sec.cwt[at + k] / 255f * Gain(gain, k) * all;
                             Color c = Hue(k, n);
                             r += v * c.r; g += v * c.g; b += v * c.b;
                         }

@@ -141,11 +141,9 @@ namespace Picmap.Live
             // the lanes, top to bottom: each detector's series (overlaid in one, or one each), then the picture, taller
             bool split = live.cwtSplit && !noSwitch;
             live.Band(live.detector, out double fLo, out double fHi);          // the pictures' band: 1 Hz to fs/2
-            // the state vector's rows take the foot of the plot; the lanes the rest
-            List<LiveBit> rows = FlagRows(live);
-            float flagsH = Mathf.Min(rows.Count * FlagRow + (rows.Count > 0 ? 3f : 0f), plot.height * 0.4f);
-            flagsRect = new Rect(plot.x, plot.yMax - flagsH, plot.width, flagsH);
-            List<Lane> lanes = Lanes(live, new Rect(plot.x, plot.y, plot.width, plot.height - flagsH), split);
+            List<Lane> lanes = Lanes(live, plot, split);
+            // each detector's state vector, quietly, at the foot of its last lane (the lane gives up that much)
+            FlagAreas(live, lanes);
             laid = lanes;
             if (lanes.Count == 0) return;
             bool several = false;
@@ -178,8 +176,8 @@ namespace Picmap.Live
                 }
             }
             Scalars(live, d, lanes, start, end);
-            Shade(live, d, start, end, X);
-            Flags(live, d, rows, start, end, X);
+            Shade(live, d, lanes, start, end, X);
+            Flags(live, d, start, end, X);
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
             d.BeginLines(plot);
             // what several detectors found at the same time: a pale band through all of them, under the series
@@ -330,43 +328,50 @@ namespace Picmap.Live
                 if (l.picture) { picture = l.rect; hasPicture = true; if (!noSwitch) LiveCwtPicture.Switch(d, l.rect, split); }
         }
 
-        // where the source's flags (its state vector) say the data are bad: shaded over the whole plot, a red strip
-        // along the top, and why at the foot of each stretch
-        void Shade(PicmapLive live, PicmapDraw d, double start, double end, Func<double, float> X)
+        // where a detector's flags (its state vector) say its data are bad: shaded over that detector's lanes, a red
+        // strip along their top, and why at the foot of each stretch
+        void Shade(PicmapLive live, PicmapDraw d, List<Lane> lanes, double start, double end, Func<double, float> X)
         {
-            string stream = live.Manifest.StreamOf("flags", live.detector);
-            if (stream == null) return;
-            var bits = live.StateBits(live.detector);
-            if (bits.Count == 0) return;
             Color veil = new Color(0.95f, 0.3f, 0.2f, 0.13f), strip = new Color(0.95f, 0.3f, 0.2f, 0.85f);
-            double from = double.NaN;
-            string why = "";
-            void Close(double to)
+            var done = new List<string>();
+            foreach (Lane first in lanes)
             {
-                float x0 = Mathf.Max(plot.x, X(from)), x1 = Mathf.Min(plot.xMax, X(to));
-                if (x1 > x0)
+                string ifo = first.ifo;
+                if (done.Contains(ifo)) continue;
+                done.Add(ifo);
+                var bits = live.StateBits(ifo);
+                if (bits.Count == 0) continue;
+                float top = float.MaxValue, foot = float.MinValue;
+                foreach (Lane l in lanes) if (l.ifo == ifo) { top = Mathf.Min(top, l.rect.y); foot = Mathf.Max(foot, l.rect.yMax); }
+                double from = double.NaN;
+                string why = "";
+                void Close(double to)
                 {
-                    d.Rect(new Rect(x0, plot.y, x1 - x0, plot.height), veil);
-                    d.Rect(new Rect(x0, plot.y, x1 - x0, 3f), strip);
-                    if (x1 - x0 > 60f) d.Text(new Rect(x0 + 3f, plot.yMax - 17f, x1 - x0 - 6f, 14f), why, PicmapFont.Small, strip);   // at the foot: the lanes' names are at the top
+                    float x0 = Mathf.Max(plot.x, X(from)), x1 = Mathf.Min(plot.xMax, X(to));
+                    if (x1 > x0)
+                    {
+                        d.Rect(new Rect(x0, top, x1 - x0, foot - top), veil);
+                        d.Rect(new Rect(x0, top, x1 - x0, 2f), strip);
+                        if (x1 - x0 > 60f) d.Text(new Rect(x0 + 3f, foot - 17f, x1 - x0 - 6f, 14f), why, PicmapFont.Small, strip);   // at the foot: the lanes' names are at the top
+                    }
+                    from = double.NaN;
                 }
-                from = double.NaN;
-            }
-            for (double s = Math.Floor(start); s < end; s += 1.0)
-            {
-                LiveSecond sec = live.store.At(live.detector, s + 0.5);
-                if (sec == null || sec.flags == null) { if (!double.IsNaN(from)) Close(s); continue; }
-                int count = sec.FlagCount;
-                double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / Math.Max(1, count);
-                for (int k = 0; k < count; k++)
+                for (double s = Math.Floor(start); s < end; s += 1.0)
                 {
-                    double t = sec.t0 + k * dt;
-                    string bad = LiveManifest.Bad(sec.Flag(k), bits);
-                    if (bad.Length > 0 && double.IsNaN(from)) { from = t; why = bad; }
-                    else if (bad.Length == 0 && !double.IsNaN(from)) Close(t);
+                    LiveSecond sec = live.store.At(ifo, s + 0.5);
+                    if (sec == null || sec.flags == null) { if (!double.IsNaN(from)) Close(s); continue; }
+                    int count = sec.FlagCount;
+                    double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / Math.Max(1, count);
+                    for (int k = 0; k < count; k++)
+                    {
+                        double t = sec.t0 + k * dt;
+                        string bad = LiveManifest.Bad(sec.Flag(k), bits);
+                        if (bad.Length > 0 && double.IsNaN(from)) { from = t; why = bad; }
+                        else if (bad.Length == 0 && !double.IsNaN(from)) Close(t);
+                    }
                 }
+                if (!double.IsNaN(from)) Close(end);
             }
-            if (!double.IsNaN(from)) Close(end);
         }
 
         static readonly Color ScalarInk = new Color(0.45f, 0.85f, 1f);
@@ -430,88 +435,114 @@ namespace Picmap.Live
                 string stream = live.Manifest.StreamOf("scalar", l.ifo);
                 float now = live.store.ScalarAt(l.ifo, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
                 string units = live.Manifest.Units(stream);
-                string text = live.Manifest.Label(stream, "value") + " " + (float.IsNaN(now) ? "-" : now.ToString(now >= 100 ? "0" : "0.0")) + (units.Length > 0 ? " " + units : "") + "   (top " + top.ToString("0.##") + ")";
+                string text = live.Manifest.Label(stream, "value") + " " + (float.IsNaN(now) ? "-" : now.ToString(now >= 100 ? "0" : "0.0")) + (units.Length > 0 ? " " + units : "");
                 float w = d.Size(text, PicmapFont.Small).x;
                 d.Rect(new Rect(l.rect.xMax - w - 10f, l.rect.yMax - 18f, w + 8f, 15f), new Color(0f, 0f, 0f, 0.6f));
                 d.Text(new Rect(l.rect.xMax - w - 6f, l.rect.yMax - 18f, w + 4f, 14f), text, PicmapFont.Small, ScalarInk);
             }
         }
 
-        const float FlagRow = 13f;
+        const float FlagRow = 11f;
+        struct FlagArea { public string ifo; public Rect rect; public List<LiveBit> rows; }
+        [NonSerialized] List<FlagArea> flagAreas = new List<FlagArea>();
         [NonSerialized] Rect flagsRect;
-        /// <summary>Where the state vector's rows were last drawn (no height: none).</summary>
+        /// <summary>Where the state vector's rows of the detector shown were last drawn (no height: none).</summary>
         public Rect FlagsRect { get { return flagsRect; } }
-        /// <summary>How long each row's bit was set in the span last drawn (seconds), in the rows' order (for tests).</summary>
+        /// <summary>How many detectors had their rows drawn (for tests).</summary>
+        public int FlagAreasDrawn { get { return flagAreas != null ? flagAreas.Count : 0; } }
+        /// <summary>How long each bit of the detector shown was set in the span last drawn (seconds), in the rows'
+        /// order (for tests).</summary>
         [NonSerialized] public List<double> FlagSet = new List<double>();
 
-        // the bits drawn as rows: those of the detector shown that are marked so
-        List<LiveBit> FlagRows(PicmapLive live)
+        // the bits drawn as rows for a detector: those marked so
+        List<LiveBit> FlagRows(PicmapLive live, string ifo)
         {
             var rows = new List<LiveBit>();
             if (!showFlags) return rows;
-            foreach (LiveBit b in live.StateBits(live.detector)) if (b.shown) rows.Add(b);
+            foreach (LiveBit b in live.StateBits(ifo)) if (b.shown) rows.Add(b);
             return rows;
         }
 
-        // The state vector as binary time series: one row a bit, a bar where it is set - green when set is good,
-        // red when set is bad - and a thin red line where a bit that should be set is not. Where the observing bit
-        // is set the time axis carries a green line: observation mode.
-        void Flags(PicmapLive live, PicmapDraw d, List<LiveBit> rows, double start, double end, Func<double, float> X)
+        // each detector's last lane gives its foot to that detector's rows (never more than a third of it)
+        void FlagAreas(PicmapLive live, List<Lane> lanes)
+        {
+            if (flagAreas == null) flagAreas = new List<FlagArea>();
+            flagAreas.Clear();
+            flagsRect = default(Rect);
+            for (int i = lanes.Count - 1; i >= 0; i--)
+            {
+                Lane l = lanes[i];
+                bool seen = false;
+                foreach (FlagArea a in flagAreas) if (a.ifo == l.ifo) seen = true;
+                if (seen) continue;
+                List<LiveBit> rows = FlagRows(live, l.ifo);
+                if (rows.Count == 0) continue;
+                float h = Mathf.Min(rows.Count * FlagRow + 2f, l.rect.height / 3f);
+                var area = new FlagArea { ifo = l.ifo, rows = rows, rect = new Rect(l.rect.x, l.rect.yMax - h, l.rect.width, h) };
+                l.rect = new Rect(l.rect.x, l.rect.y, l.rect.width, l.rect.height - h);
+                lanes[i] = l;
+                flagAreas.Add(area);
+                if (l.ifo == live.detector) flagsRect = area.rect;
+            }
+        }
+
+        // The state vector as binary time series, quietly under each detector's series: one thin row a bit, a bar
+        // where it is set - green when set is good, red when set is bad - and a hairline where a bit that should
+        // be set is not; the bit's name small at the left.
+        void Flags(PicmapLive live, PicmapDraw d, double start, double end, Func<double, float> X)
         {
             if (FlagSet == null) FlagSet = new List<double>();
             FlagSet.Clear();
-            Color good = new Color(0.3f, 0.85f, 0.45f, 0.9f), bad = new Color(0.95f, 0.3f, 0.2f, 0.9f), name = new Color(0.86f, 0.88f, 0.92f);
-            LiveBit observing = live.ObservingBit(live.detector);
-            var all = new List<LiveBit>(rows);
-            if (observing != null && !all.Contains(observing)) all.Add(observing);
-            if (all.Count == 0) return;
-            if (rows.Count > 0) d.Rect(flagsRect, new Color(0.05f, 0.06f, 0.08f, 1f));
-            for (int r = 0; r < all.Count; r++)
+            Color good = new Color(0.3f, 0.85f, 0.45f, 0.6f), bad = new Color(0.95f, 0.3f, 0.2f, 0.7f), name = new Color(0.7f, 0.73f, 0.78f, 0.75f);
+            foreach (FlagArea a in flagAreas)
             {
-                LiveBit b = all[r];
-                bool row = r < rows.Count;
-                float y = flagsRect.y + 3f + r * FlagRow;
-                if (row && y + FlagRow > flagsRect.yMax + 0.5f) { FlagSet.Add(0); continue; }
-                uint mask = 1u << (b.bit & 31);
-                double from = double.NaN, total = 0;
-                bool was = false;
-                void Close(double to)
+                d.Rect(a.rect, new Color(0.04f, 0.05f, 0.07f, 1f));
+                for (int r = 0; r < a.rows.Count; r++)
                 {
-                    float x0 = Mathf.Max(plot.x, X(from)), x1 = Mathf.Min(plot.xMax, X(to));
-                    if (x1 > x0)
+                    LiveBit b = a.rows[r];
+                    float y = a.rect.y + 1f + r * FlagRow;
+                    bool fits = y + FlagRow <= a.rect.yMax + 0.5f;
+                    uint mask = 1u << (b.bit & 31);
+                    double from = double.NaN, total = 0;
+                    bool was = false;
+                    void Close(double to)
                     {
-                        if (was) total += Math.Min(to, end) - Math.Max(from, start);
-                        if (row)
+                        float x0 = Mathf.Max(plot.x, X(from)), x1 = Mathf.Min(plot.xMax, X(to));
+                        if (x1 > x0)
                         {
-                            if (was) d.Rect(new Rect(x0, y + 2f, Mathf.Max(1f, x1 - x0), FlagRow - 5f), b.good ? good : bad);
-                            else if (b.good) d.Rect(new Rect(x0, y + FlagRow - 4f, x1 - x0, 1f), bad);
+                            if (was) total += Math.Min(to, end) - Math.Max(from, start);
+                            if (fits)
+                            {
+                                if (was) d.Rect(new Rect(x0, y + 4f, Mathf.Max(1f, x1 - x0), 3f), b.good ? good : bad);
+                                else if (b.good) d.Rect(new Rect(x0, y + 5f, x1 - x0, 1f), bad);
+                            }
                         }
+                        from = double.NaN;
                     }
-                    from = double.NaN;
-                }
-                for (double s = Math.Floor(start); s < end; s += 1.0)
-                {
-                    LiveSecond sec = live.store.At(live.detector, s + 0.5);
-                    if (sec == null || sec.flags == null) { if (!double.IsNaN(from)) Close(s); continue; }
-                    int count = sec.FlagCount;
-                    double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / Math.Max(1, count);
-                    for (int k = 0; k < count; k++)
+                    for (double s = Math.Floor(start); s < end; s += 1.0)
                     {
-                        double t = sec.t0 + k * dt;
-                        bool set = (sec.Flag(k) & mask) != 0;
-                        if (double.IsNaN(from)) { from = t; was = set; }
-                        else if (set != was) { Close(t); from = t; was = set; }
+                        LiveSecond sec = live.store.At(a.ifo, s + 0.5);
+                        if (sec == null || sec.flags == null) { if (!double.IsNaN(from)) Close(s); continue; }
+                        int count = sec.FlagCount;
+                        double dt = sec.flagsDt > 0 ? sec.flagsDt : 1.0 / Math.Max(1, count);
+                        for (int k = 0; k < count; k++)
+                        {
+                            double t = sec.t0 + k * dt;
+                            bool set = (sec.Flag(k) & mask) != 0;
+                            if (double.IsNaN(from)) { from = t; was = set; }
+                            else if (set != was) { Close(t); from = t; was = set; }
+                        }
+                        if (!double.IsNaN(from) && sec.t0 + count * dt < s + 1.0 - 1e-6) Close(sec.t0 + count * dt);
                     }
-                    if (!double.IsNaN(from) && sec.t0 + count * dt < s + 1.0 - 1e-6) Close(sec.t0 + count * dt);
-                }
-                if (!double.IsNaN(from)) Close(end);
-                if (row)
-                {
-                    FlagSet.Add(total);
-                    string text = (everyDetector ? live.detector + "  " : "") + (b.name.Length > 0 ? b.name : "bit " + b.bit);
-                    float w = d.Size(text, PicmapFont.Small).x;
-                    d.Rect(new Rect(plot.x + 2f, y, w + 6f, FlagRow - 1f), new Color(0.05f, 0.06f, 0.08f, 0.8f));
-                    d.Text(new Rect(plot.x + 5f, y - 1f, w + 4f, 14f), text, PicmapFont.Small, name);
+                    if (!double.IsNaN(from)) Close(end);
+                    if (a.ifo == live.detector) FlagSet.Add(total);
+                    if (fits)
+                    {
+                        string text = b.name.Length > 0 ? b.name : "bit " + b.bit;
+                        float w = d.Size(text, PicmapFont.Small).x;
+                        d.Rect(new Rect(plot.x + 2f, y, w + 6f, FlagRow), new Color(0.04f, 0.05f, 0.07f, 0.85f));
+                        d.Text(new Rect(plot.x + 5f, y - 2f, w + 4f, 14f), text, PicmapFont.Small, name);
+                    }
                 }
             }
             bool? obsNow = live.ObservingAt(live.detector, double.IsNaN(live.Cursor) ? end - 0.5 : live.Cursor);
