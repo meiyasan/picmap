@@ -124,7 +124,7 @@ namespace Picmap
                 draw.Clear();
                 if (names) v.NamesInto(draw, cam, pixels, r.width, r.height);
                 if (arriving) v.ArrivalsInto(draw, cam, pixels, r.width, r.height);
-                if (busy) draw.Progress(new Rect(12f, r.height - 30f, r.width - 24f, 18f), what + (progress >= 0f ? "  ·  " + Mathf.RoundToInt(100f * progress) + " %" : ""), progress, now);
+                if (busy) draw.Progress(new Rect(12f, r.height - 28f, Mathf.Min(250f, r.width - 24f), 16f), what + (progress >= 0f ? "  ·  " + Mathf.RoundToInt(100f * progress) + " %" : ""), progress, now);
                 if (controls) Controls(v, r.width);
                 PicmapDrawTexture.Draw(draw, rt, r.width, r.height, false, Color.clear);
             }

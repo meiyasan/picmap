@@ -214,8 +214,10 @@ namespace Picmap.Live
             get
             {
                 if (meta == null || meta == metaAtRefit) return addedSinceFit;       // until live:meta is read again after a refit
-                int.TryParse(Meta("added_since_fit"), out int theirs);
-                return Math.Max(theirs, addedSinceFit);
+                // the source's own count when it gives one: it alone knows what came since its fit (the count kept
+                // here goes on through recompiles and reconnections, and asked for a refit after every refit)
+                if (int.TryParse(Meta("added_since_fit"), out int theirs)) return theirs;
+                return addedSinceFit;
             }
         }
         /// <summary>What the last refit changed here, in a few words.</summary>
@@ -226,16 +228,48 @@ namespace Picmap.Live
         public bool RefitAsked { get { return refitAsked; } }
         public bool Observing(string ifo) { bool v; return !observing.TryGetValue(ifo, out v) || v; }
         /// <summary>Whether the producer has said the detector's state (`state` events) at all.</summary>
-        /// <summary>The state vector's bits of a group: the Inspector's when it lists some, else the source's.</summary>
-        public List<LiveBit> StateBits(string ifo)
+        // A group's state bits and what they mean, worked out once: asked for every sample drawn (tens of
+        // thousands a redraw), so nothing here may allocate. Made again when the manifest or the Inspector's
+        // bits and names change (looked at twice a second).
+        sealed class StateOfGroup
         {
-            if (stateBits != null && stateBits.Count > 0) return stateBits;
-            string stream = Manifest.StreamOf("flags", ifo);
-            return stream != null ? Manifest.BitList(stream) : new List<LiveBit>();
+            public List<LiveBit> bits = new List<LiveBit>();
+            public uint observing, locked;
+            public string observingName = "", lockedName = "";
+        }
+        readonly Dictionary<string, StateOfGroup> stateOf = new Dictionary<string, StateOfGroup>();
+        string stateKey;
+        LiveManifest stateManifest;
+        float stateLooked = -1f;
+
+        StateOfGroup StateFor(string ifo)
+        {
+            float now = Time.realtimeSinceStartup;
+            LiveManifest m = Manifest;
+            if (now - stateLooked > 0.5f || now < stateLooked || !ReferenceEquals(m, stateManifest))
+            {
+                stateLooked = now;
+                var key = new System.Text.StringBuilder(observingBit).Append('|').Append(lockedBit);
+                if (stateBits != null) foreach (LiveBit b in stateBits) key.Append('|').Append(b.bit).Append(b.name).Append(b.good ? '+' : '-').Append(b.shown ? 's' : 'h');
+                string k = key.ToString();
+                if (k != stateKey || !ReferenceEquals(m, stateManifest)) { stateKey = k; stateManifest = m; stateOf.Clear(); }
+            }
+            StateOfGroup g;
+            if (stateOf.TryGetValue(ifo ?? "", out g)) return g;
+            g = new StateOfGroup();
+            if (stateBits != null && stateBits.Count > 0) g.bits = stateBits;
+            else { string stream = m.StreamOf("flags", ifo); if (stream != null) g.bits = m.BitList(stream); }
+            g.observing = MaskOf(g.bits, observingBit, out g.observingName);
+            g.locked = MaskOf(g.bits, lockedBit, out g.lockedName);
+            stateOf[ifo ?? ""] = g;
+            return g;
         }
 
-        // the bits of a group named in a list ("observing, physics"): their mask, and the first one's name
-        uint MaskOf(string ifo, string names, out string first)
+        /// <summary>The state vector's bits of a group: the Inspector's when it lists some, else the source's.</summary>
+        public List<LiveBit> StateBits(string ifo) { return StateFor(ifo).bits; }
+
+        // the bits named in a list ("observing, physics"): their mask, and the first one's name
+        static uint MaskOf(List<LiveBit> bits, string names, out string first)
         {
             first = "";
             uint mask = 0;
@@ -243,7 +277,7 @@ namespace Picmap.Live
             {
                 string name = part.Trim();
                 if (name.Length == 0) continue;
-                foreach (LiveBit b in StateBits(ifo))
+                foreach (LiveBit b in bits)
                     if (string.Equals((b.name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) { mask |= 1u << (b.bit & 31); if (first.Length == 0) first = b.name.Trim(); }
             }
             return mask;
@@ -253,15 +287,15 @@ namespace Picmap.Live
         /// (not observing, one of the Locked Bits set), down (neither), or unknown (no such bits declared).</summary>
         public LiveState StateOf(string ifo, uint word)
         {
-            uint obs = MaskOf(ifo, observingBit, out _), locked = MaskOf(ifo, lockedBit, out _);
-            if (obs == 0 && locked == 0) return LiveState.Unknown;
-            if ((word & obs) != 0) return LiveState.Observing;
-            if ((word & locked) != 0) return LiveState.Ready;
+            StateOfGroup g = StateFor(ifo);
+            if (g.observing == 0 && g.locked == 0) return LiveState.Unknown;
+            if ((word & g.observing) != 0) return LiveState.Observing;
+            if ((word & g.locked) != 0) return LiveState.Ready;
             return LiveState.Down;
         }
 
         /// <summary>The bits that make the state (observing, locked): the others are flags of their own.</summary>
-        public uint StateMask(string ifo) { return MaskOf(ifo, observingBit, out _) | MaskOf(ifo, lockedBit, out _); }
+        public uint StateMask(string ifo) { StateOfGroup g = StateFor(ifo); return g.observing | g.locked; }
 
         /// <summary>A group's state at a time; unknown when no state vector covers it.</summary>
         public LiveState StateAt(string ifo, double t)
@@ -277,8 +311,8 @@ namespace Picmap.Live
         /// <summary>A state in words, from the bits' own names: "Observing", "Locked, not observing", "Not locked".</summary>
         public string StateWords(string ifo, LiveState state)
         {
-            MaskOf(ifo, observingBit, out string obs);
-            MaskOf(ifo, lockedBit, out string locked);
+            StateOfGroup g = StateFor(ifo);
+            string obs = g.observingName, locked = g.lockedName;
             string Cap(string w) { return w.Length > 0 ? char.ToUpperInvariant(w[0]) + w.Substring(1) : w; }
             switch (state)
             {
@@ -390,7 +424,7 @@ namespace Picmap.Live
                 // the refit as background work on the map: the producer's stage when it reports one, else waiting
                 if ((refitAsked || refitStage.Length > 0) && refitHeard >= 0f && Time.realtimeSinceStartup - refitHeard > RefitSilence)
                     AbandonRefit("no word of the refit for " + RefitSilence.ToString("0") + " s: given up");
-                Viewer.BackgroundTask = refitStage.Length > 0 ? "Refitting the map  ·  " + refitStage : refitAsked ? "Refit asked: waiting for the producer" : "";
+                Viewer.BackgroundTask = refitStage.Length > 0 || refitAsked ? "Updating the map" : "";
                 Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
             }
             float now = Time.realtimeSinceStartup, dt = Mathf.Clamp(now - lastTick, 0f, 0.25f);

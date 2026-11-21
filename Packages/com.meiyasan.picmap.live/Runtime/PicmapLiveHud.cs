@@ -271,6 +271,13 @@ namespace Picmap.Live
             docObject.SetActive(true);
 
             var root = doc.rootVisualElement;
+            // (not made yet, on the way into Play: tried again from LateUpdate)
+            if (root == null)
+            {
+                if (Application.isPlaying) Destroy(docObject); else DestroyImmediate(docObject);
+                docObject = null; doc = null; screen = null;
+                return;
+            }
             root.Clear();
             var sheet = Resources.Load<UIE.StyleSheet>("PicmapLiveHud");
             if (sheet != null) root.styleSheets.Add(sheet);
@@ -665,6 +672,7 @@ namespace Picmap.Live
         void LateUpdate()
         {
             if (canvasObject == null) return;
+            if (screen == null) { BuildPanel(canvasObject.hideFlags); if (screen == null) return; }       // (its panel could not be made at first)
             if (Application.isPlaying && quieted.Count == 0 && Time.frameCount < 30) Quiet();       // made after the scene loaded
             // a monitoring screen: the map does not turn by itself
             PicmapViewer showing = PicmapViewer.Showing;

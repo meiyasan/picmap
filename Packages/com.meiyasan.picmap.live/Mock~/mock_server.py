@@ -1024,6 +1024,12 @@ class Mock(MiniRedis):
             if self.args.seconds and tick >= self.args.seconds:
                 print("%d s produced: holding still" % tick, flush=True)
                 return
+            # the machine slept, or this fell behind: the seconds missed are not made up at full speed (hours of them
+            # flooded the display after a night closed); the clock goes on from now
+            behind = time.time() - (self.t_start + tick)
+            if behind > 5.0:
+                print("%.0f s behind (the machine slept?): going on from now" % behind, flush=True)
+                self.t_start += behind
             await asyncio.sleep(max(0.0, self.t_start + tick - time.time()))
 
 
