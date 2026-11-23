@@ -68,7 +68,15 @@ namespace Picmap.Live
 
         // what the wheel on the y axis set: the series' amplitude (1: as drawn at first; 2: twice as tall), and the
         // pictures' band of frequencies (NaN: the whole band)
-        [NonSerialized] float ampZoom = 1f;
+        // each lane's own amplitude zoom (1: as drawn at first), by its detector and first series
+        [NonSerialized] Dictionary<string, float> ampOf = new Dictionary<string, float>();
+        static string AmpKey(Lane l) { return l.ifo + ":" + (l.series != null && l.series.Length > 0 ? l.series[0] : -1); }
+        float Amp(Lane l) { if (ampOf == null) ampOf = new Dictionary<string, float>(); float a; return ampOf.TryGetValue(AmpKey(l), out a) ? a : 1f; }
+        void ZoomAmp(Lane l, float f) { float a = Mathf.Clamp(Amp(l) / f, 0.25f, 64f); if (Mathf.Abs(a - 1f) < 1e-3f) ampOf.Remove(AmpKey(l)); else ampOf[AmpKey(l)] = a; }
+        /// <summary>How many lanes have an amplitude of their own (for tests).</summary>
+        public int LanesZoomed { get { return ampOf != null ? ampOf.Count : 0; } }
+        [NonSerialized] float lastDown = -1f;
+        [NonSerialized] Vector2 lastDownAt;
         [NonSerialized] double bandLo = double.NaN, bandHi = double.NaN;
 
         // the band a picture lane shows, within the whole band lo..hi
@@ -133,7 +141,7 @@ namespace Picmap.Live
             if (scalarAxis) plot.width -= ScalarAxisW;
             built = true;
             hasPicture = false;
-            d.Rect(plot, Color.black);
+            // (no fill of its own: the block's ground, from edge to edge, is the plot's too)
             live.Span(out double start, out double end);
             if (live.source == PicmapLive.Source.Archive)
                 d.Text(new Rect(plot.x + 8, plot.y + 20, plot.width - 16, 18), "An archive holds triggers and their pictures, no strain: the traces stay empty.", PicmapFont.Small, new Color(0.75f, 0.77f, 0.8f));
@@ -208,7 +216,7 @@ namespace Picmap.Live
                     for (int x = 0; x < columns; x++)
                     {
                         if (!has[x]) continue;
-                        float sc = l.scale / ampZoom;
+                        float sc = l.scale / Amp(l);
                         float a = mid - Mathf.Clamp(hi[x] / sc, -1f, 1f) * half, b = mid - Mathf.Clamp(lo[x] / sc, -1f, 1f) * half;
                         d.Line(x + 0.5f, a, x + 0.5f, b + 1f, c);
                     }
@@ -251,7 +259,7 @@ namespace Picmap.Live
                         }
                     }
                 }
-                else LiveAxes.Values(d, l.rect, l.scale / ampZoom, "σ");
+                else LiveAxes.Values(d, l.rect, l.scale / Amp(l), "σ");
                 if (several || l.picture)
                 {
                     // the detector's name, once, at its first lane: bright for the one whose picture is shown
@@ -713,7 +721,7 @@ namespace Picmap.Live
                 foreach (Lane l in laid)
                 {
                     if (p.y < l.rect.y || p.y > l.rect.yMax) continue;
-                    if (!l.picture) { ampZoom = Mathf.Clamp(ampZoom / f, 0.25f, 64f); return true; }
+                    if (!l.picture) { ZoomAmp(l, f); return true; }
                     live.Band(l.ifo, out double lo, out double hi);
                     Shown(lo, hi, out double a, out double b);
                     // the frequency under the pointer stays where it is
@@ -738,12 +746,69 @@ namespace Picmap.Live
         }
 
         /// <summary>The amplitude and the band back as they were (a double click on an axis).</summary>
-        public void ResetAxes() { ampZoom = 1f; bandLo = bandHi = double.NaN; }
+        public void ResetAxes() { if (ampOf != null) ampOf.Clear(); bandLo = bandHi = double.NaN; }
+
+        // Sideways (two fingers on a trackpad, Shift + wheel): the span of time compressed or dilated, wherever the
+        // pointer is over the traces. Up and down over a lane: that lane's own scale (its amplitude, or the band of
+        // its picture); over the time axis: the span, as before.
+        public override bool ScrollXY(PicmapLive live, Vector2 p, Vector2 rows)
+        {
+            if (!built) return false;
+            if (Mathf.Abs(rows.x) > Mathf.Abs(rows.y))
+            {
+                if (p.x < plot.x - Left || p.x > plot.xMax || p.y < plot.y || p.y > plot.yMax + Under) return false;
+                live.Span(out double start, out double end);
+                if (double.IsNaN(end)) return false;
+                float f = Mathf.Exp(Mathf.Clamp(rows.x, -4f, 4f) * 0.18f);
+                float t = Mathf.Clamp01((p.x - plot.x) / plot.width);
+                live.ZoomSpan(start + t * (end - start), t, f);
+                return true;
+            }
+            if (rows.y == 0f) return false;
+            if (plot.Contains(p) && laid != null)
+                foreach (Lane l in laid)
+                    if (p.y >= l.rect.y && p.y <= l.rect.yMax)
+                        return Scroll(live, new Vector2(plot.x - 1f, p.y), rows.y);       // as over its axis
+            return Scroll(live, p, rows.y);
+        }
+
+        // a double click on a lane's axis: that lane's scale as at first (all lanes' when it was already);
+        // on the time axis: the span of time as at first
+        bool AxisDoubleClick(PicmapLive live, Vector2 p)
+        {
+            if (p.x < plot.x && laid != null)
+            {
+                foreach (Lane l in laid)
+                {
+                    if (p.y < l.rect.y || p.y > l.rect.yMax) continue;
+                    bool already = l.picture ? double.IsNaN(bandLo) : Mathf.Approximately(Amp(l), 1f);
+                    if (already) ResetAxes();
+                    else if (l.picture) bandLo = bandHi = double.NaN;
+                    else ampOf.Remove(AmpKey(l));
+                    return true;
+                }
+                return false;
+            }
+            if (p.x >= plot.x && p.x <= plot.xMax && p.y > plot.yMax && p.y <= plot.yMax + Under)
+            {
+                live.WindowTo(live.homeSpan);
+                return true;
+            }
+            return false;
+        }
 
         public override bool Pointer(PicmapLive live, LivePointer kind, Vector2 p, int button)
         {
             if (!built) return false;
             if (dragFrom == 0) dragFrom = double.NaN;
+            // a double click on an axis puts its scale back
+            if (kind == LivePointer.Down && button == 0 && !plot.Contains(p))
+            {
+                float now = Time.realtimeSinceStartup;
+                bool twice = lastDown >= 0f && now - lastDown < 0.4f && (p - lastDownAt).sqrMagnitude < 64f;
+                lastDown = twice ? -1f : now; lastDownAt = p;
+                if (twice && AxisDoubleClick(live, p)) return true;
+            }
             live.Span(out double start, out double end);
             if (double.IsNaN(end)) return false;
             double span = end - start;

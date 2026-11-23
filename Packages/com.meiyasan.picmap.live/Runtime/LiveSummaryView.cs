@@ -76,7 +76,7 @@ namespace Picmap.Live
 
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
-            d.Rect(area, Ground);
+            // (no ground of its own: the panel's, the block's colour)
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
             if (compact) { Compact(live, d, area, pointer); return; }

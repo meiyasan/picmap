@@ -1014,7 +1014,7 @@ namespace Picmap.Live
             if (panel == null) return false;
             Vector2 p = e.mousePosition - r.position;
             if (t == EventType.MouseDown) { pressedPanel = panel; pressedRect = r; panel.Press(LivePointer.Down, p, e.button); }
-            else if (t == EventType.ScrollWheel) panel.Wheel(p, e.delta.y);
+            else if (t == EventType.ScrollWheel) panel.Wheel(p, e.delta);
             else panel.Hover(p);
             if (t != EventType.MouseMove) e.Use();
             lastAgain = 0; Again();

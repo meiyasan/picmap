@@ -48,6 +48,8 @@ namespace Picmap.Live
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
         [Range(0.1f, 64f)] public float window = 8f;
         [Header("Zoom")]
+        [Tooltip("The span of time a double click on the time axis brings back (seconds).")]
+        [Min(0.1f)] public float homeSpan = 8f;
         [Tooltip("The shortest span of time the wheel can zoom in to (seconds).")]
         [Min(0.01f)] public float shortestSpan = 0.25f;
         [Tooltip("The longest span of time the wheel can zoom out to (seconds).")]

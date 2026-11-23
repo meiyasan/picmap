@@ -28,10 +28,9 @@ namespace Picmap.Live
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
             Curves = 0;
-            d.Rect(area, Ground);
+            // (no ground of its own: the panel's, the block's colour)
             Rect plot = new Rect(area.x + Left, area.y + Top, area.width - Left - Right, area.height - Top - Under);
             if (plot.width < 40f || plot.height < 40f) return;
-            d.Rect(plot, Color.black);
             // the groups that send a spectrum, and theirs at the cursor
             double t = double.IsNaN(live.Cursor) ? live.store.Newest : live.Cursor;
             var names = new List<string>();

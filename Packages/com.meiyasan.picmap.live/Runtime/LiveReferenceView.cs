@@ -58,13 +58,12 @@ namespace Picmap.Live
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
             all = area;
-            d.Rect(area, Ground);
+            // (no ground of its own: the panel's, the block's colour)
             var groups = new List<string>();
             if (everyDetector) foreach (string g in live.Detectors) if (hide == null || !hide.Contains(g)) groups.Add(g);
             if (groups.Count == 0) groups.Add(live.detector);
             // one plot for all: the lanes one on the other with nothing between, one time axis under the last
             Rect plot = new Rect(area.x + LiveTracesView.Left, area.y + 4f, area.width - LiveTracesView.Left - 8f, area.height - 4f - LiveTracesView.Under);
-            d.Rect(plot, Color.black);
             double newest = live.store.Newest, at = double.IsNaN(live.Cursor) ? newest : live.Cursor;
             if (double.IsNaN(at)) { d.Text(new Rect(plot.x + 8f, plot.y + 8f, plot.width - 16f, 16f), "waiting for data", PicmapFont.Small, Dim); return; }
             live.Span(out double from, out double to);

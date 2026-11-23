@@ -36,7 +36,7 @@ namespace Picmap.Live
 
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
-            d.Rect(area, Ground);
+            // (no ground of its own: the panel's, the block's colour)
             track = new Rect(area.x + Left, area.y + 4f, area.width - Left - Right, area.height - Under - 6f);
             built = false;
             LiveStore s = live.store;
@@ -48,7 +48,6 @@ namespace Picmap.Live
             from = Math.Max(oldest, to - live.keptMinutes * 60.0);
             if (!(to > from)) { from = oldest; to = newest; }
             built = true;
-            d.Rect(track, Color.black);
             Rect tr = track;
             double f0 = from, span = to - from;
             Func<double, float> X = t => tr.x + (float)((t - f0) / span) * tr.width;

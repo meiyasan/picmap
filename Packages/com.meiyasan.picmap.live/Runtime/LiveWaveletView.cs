@@ -49,7 +49,6 @@ namespace Picmap.Live
             plot = PlotOf(area);
             built = true;
             Boxes().Clear();
-            d.Rect(plot, Color.black);
             if (mode == 0) LiveView(live, d, pointer);
             else SelectedViews(live, d);
             // whose picture this is: the detector's name, at the top left over everything

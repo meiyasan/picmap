@@ -19,6 +19,10 @@ namespace Picmap.Live
         /// <summary>The wheel at `p`: `rows` to scroll (positive: further down the list); true when used.</summary>
         public virtual bool Scroll(PicmapLive live, Vector2 p, float rows) { return false; }
 
+        /// <summary>The wheel at `p` in both directions (`rows.x` sideways, right positive; `rows.y` down positive):
+        /// a trackpad's two fingers, or Shift + wheel. By default only the vertical part is used.</summary>
+        public virtual bool ScrollXY(PicmapLive live, Vector2 p, Vector2 rows) { return rows.y != 0f && Scroll(live, p, rows.y); }
+
         public virtual void Dispose() { }
     }
 }

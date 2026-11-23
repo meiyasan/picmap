@@ -131,12 +131,15 @@ namespace Picmap.Live
         }
 
         /// <summary>The wheel at p, `rows` down positive, handed in the same way.</summary>
-        public bool Wheel(Vector2 p, float rows)
+        public bool Wheel(Vector2 p, float rows) { return Wheel(p, new Vector2(0f, rows)); }
+
+        /// <summary>The wheel at p in both directions (x right positive, y down positive).</summary>
+        public bool Wheel(Vector2 p, Vector2 rows)
         {
             PicmapLive l = Live;
             if (l == null) return false;
             pointer = p;
-            bool took = View.Scroll(l, p, rows);
+            bool took = View.ScrollXY(l, p, rows);
             due = true;
             return took;
         }
@@ -153,6 +156,6 @@ namespace Picmap.Live
         public void OnPointerMove(PointerEventData e) { if (Local(e, out Vector2 p)) { pointer = p; due = true; } }
         public void OnPointerExit(PointerEventData e) { pointer = null; due = true; }
         // the Input System gives about 6 a notch (its scrollDeltaPerTick), up positive: two rows a notch, down positive
-        public void OnScroll(PointerEventData e) { PicmapLive l = Live; if (l != null && Local(e, out Vector2 p) && View.Scroll(l, p, -e.scrollDelta.y / 3f)) due = true; }
+        public void OnScroll(PointerEventData e) { PicmapLive l = Live; if (l != null && Local(e, out Vector2 p) && View.ScrollXY(l, p, new Vector2(e.scrollDelta.x, -e.scrollDelta.y) / 3f)) { due = true; e.Use(); } }
     }
 }

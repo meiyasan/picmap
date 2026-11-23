@@ -131,7 +131,7 @@ namespace Picmap.Live
             }
             if (e.type == EventType.ScrollWheel && area.Contains(e.mousePosition))
             {
-                if (view.Scroll(live, e.mousePosition, e.delta.y)) { e.Use(); if (window != null) window.Repaint(); }
+                if (view.ScrollXY(live, e.mousePosition, e.delta)) { e.Use(); if (window != null) window.Repaint(); }
                 return;
             }
             LivePointer kind;
