@@ -1,5 +1,4 @@
-// Generated from Forge Toolkit 0.5.0 (Runtime/Hud/HudBar.cs): do not edit.
-// This plugin's own copy, so it needs no toolkit. Change the toolkit's file, then decouple again.
+// Part of this plugin: its own HUD kit.
 using System;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -7,7 +6,7 @@ using UnityEngine.UIElements;
 namespace Picmap.Live
 {
     /// <summary>
-    /// The bar of a game's HUD (from Sim Weaver): back, play or pause, on, and the button that shows or hides the
+    /// The bar of a game's HUD: back, play or pause, on, and the button that shows or hides the
     /// panels, drawn as shapes (no font, no image). What each does is the game's: given here as actions, and what the
     /// buttons show (playing or not, the panels shown or not, back possible or not) read from it at each Refresh.
     /// Laid out as a row on a dark rounded ground; put it where the HUD wants it.

@@ -13,7 +13,7 @@ namespace Picmap.Live
     /// wavelet picture or the source's reference picture (tabs), with switches for the detectors and the channels.
     /// On the right, from the top: the detection shown (its class, how sure, where), the detections (counted by
     /// what they are, listed, by class; a press filters), and the map, where each detection lands when the cursor
-    /// reaches it. A line of status and the bar of Forge Toolkit's HUD kit at the top right: back to the previous
+    /// reaches it. A line of status and the bar of the HUD kit at the top right: back to the previous
     /// detection, pause or run, on to the next, and the panels shown or the map alone. The gaps between the
     /// blocks are handles.
     /// The time panels, the list and the map are the ordinary panels (Live Traces, Live Reference, Live Summary,
@@ -69,7 +69,7 @@ namespace Picmap.Live
         UIE.UIDocument doc;
         UIE.PanelSettings panelSettings;
         UIE.VisualElement screen, mainFrame, listFrame, mapFrame, timeFrame, card, cardRows;
-        // Forge Toolkit's HUD kit (decoupled): rows of switches, and the handles between the blocks
+        // the HUD kit: rows of switches, and the handles between the blocks
         HudSwitches paneTabs, ifoTabs, mapTools;
         HudHandle handleUpright, handleLevel;
         readonly Dictionary<string, UIE.Button> ifoButtons = new Dictionary<string, UIE.Button>();

@@ -1,8 +1,7 @@
-// Generated from Forge Toolkit 0.5.0 (Runtime/OrbitView.cs): do not edit.
-// This plugin's own copy, so it needs no toolkit. Change the toolkit's file, then decouple again.
+// Part of this plugin: its own orbit.
 // OrbitView.cs
 //
-// The orbit every Forge camera shares, as numbers alone: two angles and a distance round a point, and what a drag
+// The orbit every camera here shares, as numbers alone: two angles and a distance round a point, and what a drag
 // and the wheel do to them. OrbitCamera moves a camera by it; a view that turns its content instead of its camera
 // (a map of points drawn by a fixed camera) turns the content by ModelRotation, and looks the same.
 //

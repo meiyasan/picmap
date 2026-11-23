@@ -1,11 +1,11 @@
 # Prompt: build Picmap in Unity (to give to a coding agent on the laptop)
 
 Paste everything below the line into a new session opened in the Unity project
-folder (`~/Games/Glitch Art Publisher/Nodelink/`).
+folder (`<the Unity project>/`).
 
 ---
 
-You are working in my Unity project at `~/Games/Glitch Art Publisher/Nodelink/`.
+You are working in my Unity project at `<the Unity project>/`.
 Unity is installed on this machine. Build **Picmap**: a standalone Unity
 application, which I intend to sell as a Unity package, for exploring, selecting
 and labelling any collection of pictures on dimensionality-reduction maps. It

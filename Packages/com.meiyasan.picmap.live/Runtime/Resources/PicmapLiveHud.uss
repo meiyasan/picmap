@@ -1,4 +1,4 @@
-/* Picmap's monitoring HUD, in the look of Sim Weaver's panels. Units are the interface's (screen pixels over its size). */
+/* Picmap's monitoring HUD. Units are the interface's (screen pixels over its size). */
 
 :root {
     --ink: #f0efec;

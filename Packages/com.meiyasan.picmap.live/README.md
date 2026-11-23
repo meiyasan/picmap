@@ -30,8 +30,7 @@ What the screen takes from the stream beyond protocol version 1 (all optional; s
 any number of channels in `bands` and of planes in `cwt`, named by the manifest's `channels`; a trigger's
 `kind`; the `reference` stream read back when the cursor is put in the past.
 
-Its bar, switches and handles are Forge Toolkit's HUD kit, decoupled into `Runtime/Hud` (do not edit the
-copies: change the toolkit's files and decouple again).
+Its bar, switches and handles are the plugin's own HUD kit, in `Runtime/Hud`.
 
 ## In the editor
 

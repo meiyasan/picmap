@@ -1,5 +1,4 @@
-// Generated from Forge Toolkit 0.5.0 (Runtime/Hud/HudParts.cs): do not edit.
-// This plugin's own copy, so it needs no toolkit. Change the toolkit's file, then decouple again.
+// Part of this plugin: its own HUD kit.
 using System;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -7,7 +6,7 @@ using UnityEngine.UIElements;
 namespace Picmap.Live
 {
     /// <summary>
-    /// Small parts a HUD's panel shares (from Sim Weaver): a button that puts the settings back as they were, and marks on a
+    /// Small parts a HUD's panel shares: a button that puts the settings back as they were, and marks on a
     /// slider at the values worth landing on, which catch it when it comes near one.
     /// </summary>
     public static class HudParts

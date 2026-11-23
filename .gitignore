@@ -19,15 +19,10 @@ TestData/
 /TestResults*.xml
 
 # This machine only
-/Packages/io.glitchr.toolkit
 *.profraw
 mono_crash.*.json
 
-# Link to the shared MCP plugin on this Mac (Glitch Art MCP, in Glitch Art Studio/Packages/io.glitchr.mcp)
-/Packages/io.glitchr.mcp
 
-# Glitch Art packages linked on this Mac only
-/Packages/io.glitchr.*
 
 # DevShare's plan, kept on this Mac
 /DEVSHARE_PLAN.md

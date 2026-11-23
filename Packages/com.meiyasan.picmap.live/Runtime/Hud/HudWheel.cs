@@ -1,5 +1,4 @@
-// Generated from Forge Toolkit 0.5.0 (Runtime/Hud/HudWheel.cs): do not edit.
-// This plugin's own copy, so it needs no toolkit. Change the toolkit's file, then decouple again.
+// Part of this plugin: its own HUD kit.
 using System;
 using System.Collections.Generic;
 using UnityEngine;

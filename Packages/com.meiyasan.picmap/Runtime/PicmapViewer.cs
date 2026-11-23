@@ -3661,7 +3661,7 @@ namespace Picmap
 
         Quaternion Rot()
         {
-            // as a camera orbiting the map shows it (Forge Toolkit's orbit, decoupled): the map turns round its own
+            // as a camera orbiting the map shows it: the map turns round its own
             // vertical, then tilts about the screen's horizontal, so a drag up or down always tilts it toward the eye
             Quaternion r = OrbitView.ModelRotation(-yaw, -pitch);
             // The map turns about the item held (else the middle of the items selected): when one is chosen, the

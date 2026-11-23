@@ -69,5 +69,5 @@
     },
     "dotnet.defaultSolution": "Picmap.slnx",
     "dotnet.enableWorkspaceBasedDevelopment": false,
-    "cmake.sourceDirectory": "/Users/marcomeyer/Games/Glitch Art Publisher/Picmap/Packages/com.meiyasan.root/Native~"
+    "cmake.sourceDirectory": "/Users/marcomeyer/Software/starformer/apps/Picmap/Packages/com.meiyasan.root/Native~"
 }

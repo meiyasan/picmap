@@ -1,5 +1,4 @@
-// Generated from Forge Toolkit 0.5.0 (Runtime/Hud/HudSections.cs): do not edit.
-// This plugin's own copy, so it needs no toolkit. Change the toolkit's file, then decouple again.
+// Part of this plugin: its own HUD kit.
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
@@ -8,7 +7,7 @@ using UnityEngine.UIElements;
 namespace Picmap.Live
 {
     /// <summary>
-    /// Foldable sections for a HUD's panels (from Sim Weaver): a panel laid out as section labels, each followed by its controls, is
+    /// Foldable sections for a HUD's panels: a panel laid out as section labels, each followed by its controls, is
     /// turned into sections whose header (an arrow, the title, and when folded a summary of what is set: the chosen
     /// item of a dropdown, the text of a slider's label, the buttons that are on) folds the controls away on a click.
     /// What is folded is remembered (PlayerPrefs) per panel and section. Built once the panel is; build it again after
@@ -91,7 +90,7 @@ namespace Picmap.Live
             section.Add(content);
             body = content;
 
-            string pref = "Forge.Hud.Fold." + remembered;
+            string pref = "Picmap.Hud.Fold." + remembered;
             void Apply(bool folded)
             {
                 content.style.display = folded ? DisplayStyle.None : DisplayStyle.Flex;

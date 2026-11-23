@@ -11,11 +11,5 @@
     "com.unity.modules.imgui": "1.0.0",
     "com.unity.modules.uielements": "1.0.0",
     "com.unity.ugui": "1.0.0"
-  },
-  "glitchr": {
-    "namespace": "Picmap.Live",
-    "embed": [
-      "hudkit"
-    ]
   }
 }

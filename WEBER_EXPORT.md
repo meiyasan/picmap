@@ -1,9 +1,9 @@
 # Picmap export from weber — 2026-10-17
 
-Extract at the Unity project root (`/Users/marcomeyer/Games/Glitch Art Publisher/Picmap`):
+Extract at the Unity project root (`<the Unity project>`):
 
 ```
-tar -xzf picmap_bundle_2026-10-17.tar.gz -C "/Users/marcomeyer/Games/Glitch Art Publisher/Picmap"
+tar -xzf picmap_bundle_2026-10-17.tar.gz -C "<the Unity project>"
 ```
 
 ## What is where
