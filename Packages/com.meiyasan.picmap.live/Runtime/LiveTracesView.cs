@@ -38,8 +38,10 @@ namespace Picmap.Live
         bool ChannelOn(int k) { return hideChannels == null || !hideChannels.Contains(k); }
 
         // the planes of a detector's picture switched on, and those drawn when they are shown apart
-        bool[] PlanesOn(int n) { var on = new bool[n]; for (int k = 0; k < n; k++) on[k] = ChannelOn(k); return on; }
-        List<int> PlanesApart(int n) { var ks = new List<int>(); for (int k = 0; k < n; k++) if (ChannelOn(k)) ks.Add(k); if (ks.Count == 0) ks.Add(0); return ks; }
+        // (every Q off: the series keep only the strain, but a picture with no plane would be empty - it shows them all)
+        bool NoneOn(int n) { for (int k = 0; k < n; k++) if (ChannelOn(k)) return false; return true; }
+        bool[] PlanesOn(int n) { bool all = NoneOn(n); var on = new bool[n]; for (int k = 0; k < n; k++) on[k] = all || ChannelOn(k); return on; }
+        List<int> PlanesApart(int n) { bool all = NoneOn(n); var ks = new List<int>(); for (int k = 0; k < n; k++) if (all || ChannelOn(k)) ks.Add(k); return ks; }
 
         /// <summary>Detectors left out of the lanes (shared with the screen's own switches); none: all shown.</summary>
         [NonSerialized] public List<string> hide;

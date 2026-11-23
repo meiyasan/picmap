@@ -921,7 +921,7 @@ namespace Picmap.Live
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
             string also = live.store.Also(t);
-            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %";
+            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId;
             cardNote.text = "";
         }
 

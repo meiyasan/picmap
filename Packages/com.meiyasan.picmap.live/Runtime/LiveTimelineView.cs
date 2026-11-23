@@ -45,7 +45,12 @@ namespace Picmap.Live
             // (its right end runs with the clock, its left end stays the time kept behind it: neither steps a second
             // at a time, which made everything in the strip jump)
             to = Math.Min(newest, live.SmoothNewest);
-            from = Math.Max(oldest, to - live.keptMinutes * 60.0);
+            // the time shown: all that is kept, or less when zoomed with the wheel (at least LeastSpan); zoomed,
+            // its right end stays "now" while the cursor is in it, else it is brought round the cursor
+            double all = Math.Max(1.0, Math.Min(live.keptMinutes * 60.0, to - oldest));
+            double shown = double.IsNaN(zoomSpan) ? all : Math.Max(LeastSpan, Math.Min(all, zoomSpan));
+            if (!double.IsNaN(live.Cursor) && live.Cursor < to - shown) to = Math.Min(to, live.Cursor + shown * 0.5);
+            from = Math.Max(oldest, to - shown);
             if (!(to > from)) { from = oldest; to = newest; }
             built = true;
             Rect tr = track;
@@ -140,9 +145,23 @@ namespace Picmap.Live
                 d.Rect(backLive, LiveAxes.Cursor);
                 d.Text(new Rect(backLive.x + 6f, backLive.y, bw - 6f, 14f), back, PicmapFont.Small, Color.black);
             }
-            // under the pointer: how long ago
+            // under the pointer: how long ago, and the detection there (its name, detector and confidence)
             if (pointer.HasValue && track.Contains(pointer.Value))
             {
+                LiveTrigger under = MarkAt(live, pointer.Value);
+                if (under != null)
+                {
+                    string also = live.store.Also(under);
+                    string say = under.Label + "  ·  " + under.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)under.p * 100f) + " %  ·  " + under.GravitySpyId;
+                    float sw = d.Size(say, PicmapFont.Small).x + 12f;
+                    float sx = Mathf.Clamp(pointer.Value.x - sw * 0.5f, track.x, track.xMax - sw);
+                    Rect tag = new Rect(sx, Mathf.Max(area.y, track.y - 1f), sw, 16f);
+                    d.Rect(tag, new Color(0.05f, 0.06f, 0.08f, 0.92f));
+                    d.Rect(new Rect(tag.x, tag.yMax - 2f, tag.width, 2f), live.ClassColour(under.cls));
+                    d.Text(new Rect(tag.x + 6f, tag.y, sw - 6f, 14f), say, PicmapFont.Small, Ink);
+                    Hovered = under.id;
+                }
+                else Hovered = null;
                 double t = from + (pointer.Value.x - track.x) / track.width * span;
                 d.Rect(new Rect(pointer.Value.x, track.y, 1f, track.height), new Color(1f, 1f, 1f, 0.35f));
                 string ago = (to - t) >= 90 ? ((to - t) / 60.0).ToString("0.0") + " min ago" : (to - t).ToString("0") + " s ago";
@@ -179,19 +198,49 @@ namespace Picmap.Live
                 if (!moved)
                 {
                     // a click: the mark under the pointer, if there is one, is the detection chosen
-                    double span = to - from;
-                    LiveTrigger hit = null; float best = 4f;
-                    foreach (LiveTrigger t in live.store.Between(from, to))
-                    {
-                        if (hide != null && hide.Contains(t.ifo)) continue;
-                        float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - pressedAt.x);
-                        if (dx <= best) { best = dx; hit = t; }
-                    }
+                    LiveTrigger hit = MarkAt(live, pressedAt);
                     if (hit != null) { live.Select(hit.id); live.GlideTo(hit.gps); }
                 }
                 return true;
             }
             return false;
+        }
+
+        // the time shown when zoomed with the wheel (NaN: all that is kept), and the least it may come to
+        [NonSerialized] double zoomSpan = double.NaN;
+        const double LeastSpan = 30.0;
+        /// <summary>The detection under the pointer when last drawn (for tests), null for none.</summary>
+        [NonSerialized] public string Hovered;
+        /// <summary>The time the strip shows when last drawn (seconds).</summary>
+        public double Shown { get { return to - from; } }
+
+        // the mark nearest the pointer, within 4 pixels, of a lane shown
+        LiveTrigger MarkAt(PicmapLive live, Vector2 p)
+        {
+            double span = to - from;
+            if (!(span > 0)) return null;
+            LiveTrigger hit = null; float best = 4f;
+            foreach (LiveTrigger t in live.store.Between(from, to))
+            {
+                if (hide != null && hide.Contains(t.ifo)) continue;
+                float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - p.x);
+                if (dx <= best) { best = dx; hit = t; }
+            }
+            return hit;
+        }
+
+        // The wheel (sideways, or up and down): the time shown compressed or dilated about the pointer, from all
+        // that is kept down to LeastSpan; out to all of it again, it follows what is kept.
+        public override bool ScrollXY(PicmapLive live, Vector2 p, Vector2 rows)
+        {
+            if (!built || !track.Contains(p)) return false;
+            float r = Mathf.Abs(rows.x) > Mathf.Abs(rows.y) ? rows.x : rows.y;
+            if (r == 0f) return false;
+            double all = Math.Max(1.0, Math.Min(live.keptMinutes * 60.0, to - live.store.Oldest));
+            double now = double.IsNaN(zoomSpan) ? to - from : zoomSpan;
+            double next = now * Math.Exp(Mathf.Clamp(r, -4f, 4f) * 0.18);
+            zoomSpan = next >= all * 0.98 ? double.NaN : Math.Max(LeastSpan, next);
+            return true;
         }
 
         [NonSerialized] Vector2 pressedAt;

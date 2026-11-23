@@ -58,6 +58,29 @@ namespace Picmap.Live
         public bool novel;
         public int mapVersion = 1;    // the fit it was placed in: its xyz and cluster are that fit's
         public string userLabel;      // what the user said it is (sent to the server)
+        public string gravityspyId;   // the source's own, when the glitch is one of the Gravity Spy catalogue's
+
+        /// <summary>Its Gravity Spy ID: the catalogue's when the source gives one (`gravityspy_id`), else one made
+        /// here in the same form - ten letters and digits - from what the detection is (its detector and time), so
+        /// the same detection always gets the same ID.</summary>
+        public string GravitySpyId { get { return !string.IsNullOrEmpty(gravityspyId) ? gravityspyId : MadeId(id); } }
+
+        const string IdLetters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+        /// <summary>A Gravity Spy-like ID (ten of [0-9A-Za-z]) made from a key: the same key, the same ID.</summary>
+        public static string MadeId(string key)
+        {
+            ulong h = 14695981039346656037UL;                  // FNV-1a, 64 bits
+            foreach (char c in key ?? "") { h ^= c; h *= 1099511628211UL; }
+            var id = new char[10];
+            for (int k = 0; k < 10; k++)
+            {
+                if (k == 5) { h ^= h >> 29; h *= 0xbf58476d1ce4e5b9UL; h ^= h >> 32; }       // (a second mix for the last five)
+                id[k] = IdLetters[(int)(h % 62UL)];
+                h /= 62UL;
+            }
+            return new string(id);
+        }
 
         /// <summary>What it is, in words: its class; "Unlike any known class" when it is far from every known
         /// glitch (novel); "Between classes" when it is near known glitches that do not agree on one class (the
@@ -205,6 +228,8 @@ namespace Picmap.Live
             t.novelty = h.Num("novelty");
             t.mapVersion = (int)h.Num("map_version", t.mapVersion);
             t.run = h.Str("run");
+            string gsid = h.Str("gravityspy_id");
+            if (gsid.Length > 0) t.gravityspyId = gsid;
             if (xyz != null && xyz.Count == 3) { t.xyz = new Vector3((float)(double)xyz[0], (float)(double)xyz[1], (float)(double)xyz[2]); t.hasXyz = true; }
             t.neighbors.Clear();
             if (nb != null) foreach (object o in nb) t.neighbors.Add(o as string);
