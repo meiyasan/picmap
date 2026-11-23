@@ -68,5 +68,6 @@
         "*.slnx": "*.csproj"
     },
     "dotnet.defaultSolution": "Picmap.slnx",
-    "dotnet.enableWorkspaceBasedDevelopment": false
+    "dotnet.enableWorkspaceBasedDevelopment": false,
+    "cmake.sourceDirectory": "/Users/marcomeyer/Games/Glitch Art Publisher/Picmap/Packages/com.meiyasan.root/Native~"
 }

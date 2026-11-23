@@ -62,6 +62,13 @@
    "mode": "standard",
    "n": 1515,
    "about": "505 real glitches of 22 Gravity Spy classes (O1-O3, GWOSC), each with a compact-binary chirp (SNR 15) injected across it, in three versions: the original data, starformer's fast (blind) cleaning and its joint cleaning (with the chirp's template). Picture: Morse wavelet RGB (beta 3, 30, 300) above the Q-transform, 10-2000 Hz, 4 s. The reference map places every point among the 24185 glitches of the glitches_ssl map: cleaned versions should leave the glitch families."
+  },
+  {
+   "folder": "student_t2",
+   "name": "Student seg_y26n_t2: detections in 6.0 h of L1",
+   "mode": "standard",
+   "n": 6000,
+   "about": "6000 glitches found by the label-free student seg_y26n_t2 in 6.0 h of continuous L1 strain (GWOSC, public), 1 Hz to 8192 Hz. Picture: Morse wavelet planes, red Q 1-3, green Q 10-32, blue Q 100-316. Clusters are label-free (image features + extent + plane shares); name them. The catalogue class is shown for comparison only."
   }
  ]
 }

@@ -1,0 +1,325 @@
+{
+ "format": 1,
+ "folder": "student_t2",
+ "name": "Student seg_y26n_t2: detections in 6.0 h of L1",
+ "mode": "standard",
+ "about": "6000 glitches found by the label-free student seg_y26n_t2 in 6.0 h of continuous L1 strain (GWOSC, public), 1 Hz to 8192 Hz. Picture: Morse wavelet planes, red Q 1-3, green Q 10-32, blue Q 100-316. Clusters are label-free (image features + extent + plane shares); name them. The catalogue class is shown for comparison only.",
+ "n": 6000,
+ "fields": [
+  {
+   "name": "cluster",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "cluster #1",
+    "cluster #2",
+    "cluster #3",
+    "cluster #4",
+    "cluster #5",
+    "cluster #6",
+    "cluster #7",
+    "cluster #8",
+    "cluster #9",
+    "cluster #10",
+    "cluster #11",
+    "cluster #12",
+    "cluster #13",
+    "high-f #1",
+    "high-f #2",
+    "high-f #3",
+    "(unclustered)"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/cluster.bytes"
+  },
+  {
+   "name": "cluster_core",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "core",
+    "joined (nearest cluster)"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/cluster_core.bytes"
+  },
+  {
+   "name": "catalogue",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "(not in catalogue)",
+    "1080_Line",
+    "1400_Ripple",
+    "Air_Compressor",
+    "Blip",
+    "Crown",
+    "Extremely_Loud",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "No_Glitch",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/catalogue.bytes"
+  },
+  {
+   "name": "catalogue_within_1s",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "(none within 1 s)",
+    "1080_Line",
+    "1400_Ripple",
+    "Air_Compressor",
+    "Blip",
+    "Crown",
+    "Extremely_Loud",
+    "Koi_Fish",
+    "Light_Modulation",
+    "Low_Frequency_Blip",
+    "Low_Frequency_Burst",
+    "Low_Frequency_Line",
+    "No_Glitch",
+    "Paired_Doves",
+    "Power_Line",
+    "Repeating_Blips",
+    "Scattered_Light",
+    "Scratchy",
+    "Tomte",
+    "Violin_Mode_Harmonic",
+    "Whistle"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/catalogue_within_1s.bytes"
+  },
+  {
+   "name": "band",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "< 10 Hz",
+    "10-2048 Hz",
+    "> 2048 Hz"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/band.bytes"
+  },
+  {
+   "name": "best_plane",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "Q 1",
+    "Q 3.16",
+    "Q 10",
+    "Q 31.6",
+    "Q 100",
+    "Q 316"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/best_plane.bytes"
+  },
+  {
+   "name": "kept",
+   "type": "category",
+   "log": false,
+   "categories": [
+    "all (in band or in catalogue)",
+    "sample, 1 in 2.2"
+   ],
+   "min": 0.0,
+   "max": 0.0,
+   "file": "fields/kept.bytes"
+  },
+  {
+   "name": "confidence",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.10001672804355621,
+   "max": 0.8933666348457336,
+   "file": "fields/confidence.bytes"
+  },
+  {
+   "name": "S",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 15.367117881774902,
+   "max": 100000.0,
+   "file": "fields/S.bytes"
+  },
+  {
+   "name": "f_peak",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 5.9939045906066895,
+   "max": 8156.03564453125,
+   "file": "fields/f_peak.bytes"
+  },
+  {
+   "name": "bandwidth_oct",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 0.0634765625,
+   "max": 12.9365234375,
+   "file": "fields/bandwidth_oct.bytes"
+  },
+  {
+   "name": "duration",
+   "type": "number",
+   "log": true,
+   "categories": [],
+   "min": 0.009765625,
+   "max": 5.623046875,
+   "file": "fields/duration.bytes"
+  },
+  {
+   "name": "windows_seen",
+   "type": "number",
+   "log": false,
+   "categories": [],
+   "min": 1.0,
+   "max": 38.0,
+   "file": "fields/windows_seen.bytes"
+  }
+ ],
+ "choices": [
+  "1080_Line",
+  "1400_Ripple",
+  "70_Hz_Line",
+  "Air_Compressor",
+  "Blip",
+  "Chirp",
+  "Crown",
+  "Extremely_Loud",
+  "Helix",
+  "High_Frequency_Burst",
+  "Koi_Fish",
+  "Light_Modulation",
+  "Low_Frequency_Blip",
+  "Low_Frequency_Burst",
+  "Low_Frequency_Line",
+  "Paired_Doves",
+  "Pizzicato",
+  "Power_Line",
+  "Repeating_Blips",
+  "Scattered_Light",
+  "Scratchy",
+  "Tomte",
+  "Violin_Mode_Harmonic",
+  "Wandering_Line",
+  "Whistle",
+  "Uncategorized",
+  "No_Glitch",
+  "Duplicate",
+  "New class"
+ ],
+ "n_choices": 26,
+ "maps": [
+  {
+   "name": "umap2",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 2,
+   "settings": "image features + extent + plane shares, 15 neighbours",
+   "group": "",
+   "file": "maps/umap2.bytes",
+   "quality": 0.2877333462238312
+  },
+  {
+   "name": "umap3",
+   "title": "UMAP",
+   "method": "umap",
+   "dims": 3,
+   "settings": "image features + extent + plane shares, 15 neighbours",
+   "group": "",
+   "file": "maps/umap3.bytes",
+   "quality": 0.381683349609375
+  },
+  {
+   "name": "pca2",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 2,
+   "settings": "first two components",
+   "group": "",
+   "file": "maps/pca2.bytes",
+   "quality": 0.07660000771284103
+  },
+  {
+   "name": "pca3",
+   "title": "PCA",
+   "method": "pca",
+   "dims": 3,
+   "settings": "first three components",
+   "group": "",
+   "file": "maps/pca3.bytes",
+   "quality": 0.1542000025510788
+  },
+  {
+   "name": "time_freq",
+   "title": "Time / frequency",
+   "method": "shape",
+   "dims": 2,
+   "settings": "GPS time against log10 peak frequency",
+   "group": "settings",
+   "file": "maps/time_freq.bytes",
+   "quality": -1.0
+  }
+ ],
+ "atlases": [
+  {
+   "file": "atlas_0.png",
+   "tile": 64,
+   "columns": 64,
+   "rows": 64,
+   "first": 0,
+   "count": 4096
+  },
+  {
+   "file": "atlas_1.png",
+   "tile": 64,
+   "columns": 64,
+   "rows": 30,
+   "first": 4096,
+   "count": 1904
+  }
+ ],
+ "glyph": false,
+ "default_map": "umap2",
+ "default_color": "cluster",
+ "n_pcs": 10,
+ "pc_variance": [
+  0.26020793483815763,
+  0.17829621029029122,
+  0.07776418273756537,
+  0.05739784122171695,
+  0.0463617948376497,
+  0.036697484204344426,
+  0.032088722882348035,
+  0.02676516822050319,
+  0.023098555945228978,
+  0.019566546747331416
+ ],
+ "k_neighbors": 10
+}
