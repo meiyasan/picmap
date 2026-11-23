@@ -166,11 +166,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   itemHeaderApart: 0
   liveFade: 20
+  liveFilterExempt: 
   liveArrival: 1.6
   showReference: 1
   dataRoot: PicmapData_v3
   dataset: gravityspy_mj6
-  map: 
+  map: umap3
   colourBy: 
   filters: []
   showPictures: 0
@@ -269,15 +270,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 69f6565b25d964585ba312a3552a5a52, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Picmap.Live::Picmap.Live.PicmapLiveHud
-  rightShare: 0.5
-  mapShare: 0.6
+  rightShare: 0.6175094
+  mapShare: 0.609952
   mapOnly: 0
+  panelsButton: 0
   pane: 0
   scale: 0
-  zoomedOn: H1-1437300500.9640
+  spectrum: 0
+  zoomedOn: 
   spanWas: 8
   wasFollowing: 1
   zoomFill: 0.25
+  timeZones: []
+  clockShows: 0
 --- !u!4 &229706126
 Transform:
   m_ObjectHideFlags: 0
@@ -330,11 +335,21 @@ MonoBehaviour:
   port: 6391
   passwordFile: ~/.config/picmap/redis.pass
   connect: 1
+  runOutsidePlay: 0
   keptMinutes: 15
   keptPictureMinutes: 5
-  detector: H1
+  detector: K1
   window: 8
-  cursorAt: 0.2
+  shortestSpan: 0.25
+  longestSpan: 64
+  lowestFrequency: 0
+  highestFrequency: 0
+  pictureGain: 1
+  scalarTop: 0
+  stateBits: []
+  observingBit: observing
+  lockedBit: locked
+  cursorMargin: 1
   splitBetas: 0
   trainedOn: H1,L1
   novelFrom: 2
@@ -343,7 +358,7 @@ MonoBehaviour:
   confidenceField: 
   viewer: {fileID: 1002}
   refitAfter: 1024
-  askRefit: 0
+  askRefit: 1
   playerKeys: 1
 --- !u!4 &724275799
 Transform:
