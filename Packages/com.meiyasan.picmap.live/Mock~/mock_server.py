@@ -705,6 +705,10 @@ class Mock(MiniRedis):
         c, sn = math.cos(math.radians(10)), math.sin(math.radians(10))
         turn = lambda p: (c * p[0] + sn * p[2], p[1], -sn * p[0] + c * p[2])
         self.ref.xyz = [turn(p) for p in self.ref.xyz]
+        # the box the map's points fill, turned with them: things placed at random in it (an injection, a glitch
+        # like nothing known) stay among the points, where with the first fit's box they stood off the map
+        self.ref.lo = [min(p[k] for p in self.ref.xyz) for k in range(3)]
+        self.ref.hi = [max(p[k] for p in self.ref.xyz) for k in range(3)]
         for tid in self.live_xyz:
             self.live_xyz[tid] = turn(self.live_xyz[tid])
         # a family found: the 120 reference glitches nearest a novel live glitch (or a random one) make a new

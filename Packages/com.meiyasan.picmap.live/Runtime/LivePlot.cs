@@ -15,74 +15,115 @@ namespace Picmap.Live
         string built = "";
 
         /// <summary>The picture over whole seconds around start..end, and `uv`, the part of it start..end covers: as
-        /// the view glides, the same picture slides; it is built again only when a second comes or goes.
-        /// `only`: one beta alone (0, 1, 2), or -1 for the three together.</summary>
+        /// the view glides, the same picture slides. Built a second at a time: when the span moves its columns are
+        /// moved along, and only a second that came, went, or got its tile is drawn again - drawing the whole picture
+        /// at every new second took up to 0.8 s a frame for five detectors. `only`: one plane alone, or -1 for all.</summary>
         public Texture2D Build(PicmapLive live, string ifo, double start, double end, bool[] on, float[] gain, out Rect uv, int only = -1)
         {
             double s0 = Math.Floor(start), s1 = Math.Max(s0 + 1, Math.Ceiling(end));
             uv = new Rect((float)((start - s0) / (s1 - s0)), 0f, (float)((end - start) / (s1 - s0)), 1f);
-            start = s0; end = s1;
-            int w = Mathf.Clamp((int)((end - start) * PerSecond), 64, 4096), h = Rows;
-            string key = ifo + start.ToString("0") + "/" + end.ToString("0") + "/" + live.store.Newest.ToString("0.0") + (on != null ? string.Join(",", on) : "") + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + live.pictureGain.ToString("0.00");
-            if (key == built && tex != null) return tex;
+            int secs = Math.Max(1, (int)Math.Round(s1 - s0));
+            int cps = Mathf.Clamp(4096 / secs, 2, PerSecond);          // columns a second: a whole number, so seconds move whole
+            int w = secs * cps, h = Rows;
             float all = Mathf.Max(0.05f, live.pictureGain);
-            built = key;
-            if (tex == null || tex.width != w)
+            string look = ifo + "/" + (on != null ? string.Join(",", on) : "") + "/" + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + all.ToString("0.00") + "/" + cps;
+            bool full = tex == null || tex.width != w || look != built || drawn == null || drawn.Length != secs;
+            if (!full && s0 != builtFrom)
             {
-                Gone(tex);
-                tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
-                pix = new Color32[w * h];
-            }
-            Color32 none = new Color32(18, 18, 22, 255);
-            double per = (end - start) / w;
-            for (int x = 0; x < w; x++)
-            {
-                double t = start + (x + 0.5) * per;
-                LiveSecond sec = live.store.At(ifo, t);
-                if (sec == null || sec.cwt == null) { for (int y = 0; y < h; y++) pix[y * w + x] = none; continue; }
-                int col = Mathf.Clamp((int)((t - sec.t0) * sec.cols), 0, sec.cols - 1);
-                int n = sec.planes;
-                for (int y = 0; y < h; y++)
+                // the span moved: its columns moved along, the seconds that came in left to draw
+                int shift = (int)Math.Round(s0 - builtFrom);
+                if (Math.Abs(shift) >= secs) full = true;
+                else
                 {
-                    int row = Mathf.Clamp((int)((h - 1 - y) / (float)h * sec.rows), 0, sec.rows - 1);      // texture rows go up; row 0 is the top
-                    int at = (row * sec.cols + col) * n;
-                    // (one plane alone switched on among those superimposed: drawn as a plane shown apart is, not
-                    // at a sixth of the brightness)
-                    int one = only;
-                    if (one < 0 && on != null)
+                    int move = shift * cps;
+                    for (int y = 0; y < h; y++)
                     {
-                        int lit = 0, which = -1;
-                        for (int k = 0; k < n; k++) if (On(on, k)) { lit++; which = k; }
-                        if (lit == 1) one = which;
+                        int row = y * w;
+                        if (move > 0) Array.Copy(pix, row + move, pix, row, w - move);
+                        else Array.Copy(pix, row, pix, row - move, w + move);
                     }
-                    if (one >= 0)
-                    {
-                        // one plane alone: black, through its own colour, to white at the strongest
-                        float v = one < n ? Mathf.Min(1f, sec.cwt[at + one] / 255f * Gain(gain, one) * all) : 0f;
-                        Color c = Hue(one, n) * Mathf.Min(1f, v * 1.4f);
-                        c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
-                        pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
-                    }
-                    else if (n == 3 && Mathf.Approximately(all, 1f))
-                        pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
-                    else
-                    {
-                        // superimposed: every plane switched on added in its own colour
-                        float r = 0f, g = 0f, b = 0f;
-                        for (int k = 0; k < n; k++)
-                        {
-                            if (!On(on, k)) continue;
-                            float v = sec.cwt[at + k] / 255f * Gain(gain, k) * all;
-                            Color c = Hue(k, n);
-                            r += v * c.r; g += v * c.g; b += v * c.b;
-                        }
-                        pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r * 255f), (byte)Mathf.Min(255f, g * 255f), (byte)Mathf.Min(255f, b * 255f), 255);
-                    }
+                    var was = (object[])drawn.Clone();
+                    for (int i = 0; i < secs; i++) { int k = i + shift; drawn[i] = k >= 0 && k < secs ? was[k] : Unset; }
                 }
             }
-            tex.SetPixels32(pix);
-            tex.Apply(false);
+            if (full)
+            {
+                if (tex == null || tex.width != w)
+                {
+                    Gone(tex);
+                    tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+                    pix = new Color32[w * h];
+                }
+                drawn = new object[secs];
+                for (int i = 0; i < secs; i++) drawn[i] = Unset;
+                built = look;
+            }
+            builtFrom = s0;
+            bool any = false;
+            for (int i = 0; i < secs; i++)
+            {
+                LiveSecond sec = live.store.At(ifo, s0 + i + 0.5);
+                object stamp = sec != null && sec.cwt != null ? (object)sec.cwt : None;
+                if (ReferenceEquals(drawn[i], stamp)) continue;
+                drawn[i] = stamp;
+                any = true;
+                for (int j = 0; j < cps; j++) Column(i * cps + j, w, h, sec, s0 + i + (j + 0.5) / cps, on, gain, only, all);
+            }
+            Drawn = any ? Drawn + 1 : Drawn;
+            if (any) { tex.SetPixels32(pix); tex.Apply(false); }
             return tex;
+        }
+
+        static readonly object Unset = new object(), None = new object();
+        object[] drawn;
+        double builtFrom = double.NaN;
+        /// <summary>How many times the texture was drawn again (for tests).</summary>
+        public int Drawn { get; private set; }
+
+        // one column of the picture: the tile's column at time t, its rows to the picture's
+        void Column(int x, int w, int h, LiveSecond sec, double t, bool[] on, float[] gain, int only, float all)
+        {
+            Color32 none = new Color32(18, 18, 22, 255);
+            if (sec == null || sec.cwt == null) { for (int y = 0; y < h; y++) pix[y * w + x] = none; return; }
+            int col = Mathf.Clamp((int)((t - sec.t0) * sec.cols), 0, sec.cols - 1);
+            int n = sec.planes;
+            // (one plane alone switched on among those superimposed: drawn as a plane shown apart is, not at a
+            // sixth of the brightness)
+            int one = only;
+            if (one < 0 && on != null)
+            {
+                int lit = 0, which = -1;
+                for (int k = 0; k < n; k++) if (On(on, k)) { lit++; which = k; }
+                if (lit == 1) one = which;
+            }
+            for (int y = 0; y < h; y++)
+            {
+                int row = Mathf.Clamp((int)((h - 1 - y) / (float)h * sec.rows), 0, sec.rows - 1);      // texture rows go up; row 0 is the top
+                int at = (row * sec.cols + col) * n;
+                if (one >= 0)
+                {
+                    // one plane alone: black, through its own colour, to white at the strongest
+                    float v = one < n ? Mathf.Min(1f, sec.cwt[at + one] / 255f * Gain(gain, one) * all) : 0f;
+                    Color c = Hue(one, n) * Mathf.Min(1f, v * 1.4f);
+                    c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
+                    pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
+                }
+                else if (n == 3 && Mathf.Approximately(all, 1f))
+                    pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
+                else
+                {
+                    // superimposed: every plane switched on added in its own colour
+                    float r = 0f, g = 0f, b = 0f;
+                    for (int k = 0; k < n; k++)
+                    {
+                        if (!On(on, k)) continue;
+                        float v = sec.cwt[at + k] / 255f * Gain(gain, k) * all;
+                        Color c = Hue(k, n);
+                        r += v * c.r; g += v * c.g; b += v * c.b;
+                    }
+                    pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r * 255f), (byte)Mathf.Min(255f, g * 255f), (byte)Mathf.Min(255f, b * 255f), 255);
+                }
+            }
         }
 
         // one beta alone: black, through its own colour, to white at the strongest

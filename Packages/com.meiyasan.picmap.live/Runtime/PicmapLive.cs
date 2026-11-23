@@ -421,6 +421,7 @@ namespace Picmap.Live
         void Tick()
         {
             if (this == null) return;
+            PlacePending();
             if (Viewer != null)
             {
                 // the refit as background work on the map: the producer's stage when it reports one, else waiting
@@ -917,7 +918,10 @@ namespace Picmap.Live
             // While the screen follows the data, the cursor is "now": a detection still ahead of it (the stream
             // brings it a few seconds before it gets there) waits, and is put on the map when the cursor reaches it.
             if (isNew && Following && !double.IsNaN(Cursor) && t.gps > Cursor) { if (!waiting.Contains(t)) waiting.Add(t); return; }
-            v.AddLive(t.id, referenceMap, t.xyz,
+            // (placed in an earlier fit of the map - read back after a reconnect, the map refitted since: its
+            // place is that fit's and would stand off the map as it is now; it is put among its neighbours instead)
+            bool stale = t.mapVersion != mapVersion && t.neighbors.Count > 0;
+            v.AddLive(t.id, stale ? referenceMap + "@v" + t.mapVersion : referenceMap, t.xyz,
                 new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
                 new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
             if (t.neighbors.Count > 0) v.LiveNear(t.id, t.neighbors);              // its place on the dataset's other maps
@@ -1111,8 +1115,24 @@ namespace Picmap.Live
         }
 
         // a fit's places and clusters, read from map:<v>:reference, :clusters, :live (names come with cluster_names)
+        Vector3[] pendingPlaces;          // a fit's reference places that could not be put on the map yet
+        string pendingMap;
+        /// <summary>Whether a fit's reference places wait for the map to be shown (for tests).</summary>
+        public bool PlacesWaiting { get { return pendingPlaces != null; } }
+
+        // the places waiting put on the map once it is there
+        void PlacePending()
+        {
+            if (pendingPlaces == null || Viewer == null) return;
+            if (!Viewer.SetMapPositions(pendingMap, pendingPlaces)) return;
+            refitWhat = pendingPlaces.Length + " reference glitches moved";
+            pendingPlaces = null;
+            if (Changed != null) Changed();
+        }
+
         void ApplyVersion(int version)
         {
+            pendingPlaces = null;
             string map = referenceMap;
             refitWhat = "reading the new places";
             refitLive = "";
@@ -1124,6 +1144,9 @@ namespace Picmap.Live
                 onMain.Enqueue(() =>
                 {
                     bool ok = Viewer != null && Viewer.SetMapPositions(map, p);
+                    // (the map not shown yet - the fit read on connecting, before the collection was open: kept, and
+                    // put on the map as soon as it is there; the detections come in this fit's places meanwhile)
+                    if (!ok) { pendingPlaces = p; pendingMap = map; }
                     refitWhat = ok ? p.Length + " reference glitches moved" : "the new places do not fit " + (Viewer != null && Viewer.Dataset != null ? Viewer.Dataset.folder + " (" + Viewer.Dataset.n + ")" : "the viewer") + ": " + p.Length + " for " + map;
                 });
             });
