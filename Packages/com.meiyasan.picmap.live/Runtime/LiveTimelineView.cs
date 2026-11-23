@@ -161,24 +161,42 @@ namespace Picmap.Live
                 if (!track.Contains(p)) return false;
                 // the right end is "now": live again, whatever mark stands there
                 if (p.x >= track.xMax - 6f) { live.Follow(); return true; }
-                dragging = true;
-                double span = to - from;
-                // a mark under the pointer: that detection
-                LiveTrigger hit = null; float best = 4f;
-                foreach (LiveTrigger t in live.store.Between(from, to))
-                {
-                    if (hide != null && hide.Contains(t.ifo)) continue;
-                    float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - p.x);
-                    if (dx <= best) { best = dx; hit = t; }
-                }
-                if (hit != null) { dragging = false; live.Select(hit.id); live.GlideTo(hit.gps); return true; }
+                // A press takes the window: held and moved, the window follows the pointer. A mark is chosen by a
+                // click on it (pressed and let go without moving): with marks all along the strip, a press was
+                // nearly always on one, and the window could not be dragged.
+                dragging = true; pressedAt = p; moved = false;
                 Go(live, p);
                 return true;
             }
-            if (kind == LivePointer.Drag && dragging) { Go(live, p); return true; }
-            if (kind == LivePointer.Up && dragging) { dragging = false; return true; }
+            if (kind == LivePointer.Drag && dragging)
+            {
+                if (Mathf.Abs(p.x - pressedAt.x) > 3f) moved = true;
+                Go(live, p);
+                return true;
+            }
+            if (kind == LivePointer.Up && dragging)
+            {
+                dragging = false;
+                if (!moved)
+                {
+                    // a click: the mark under the pointer, if there is one, is the detection chosen
+                    double span = to - from;
+                    LiveTrigger hit = null; float best = 4f;
+                    foreach (LiveTrigger t in live.store.Between(from, to))
+                    {
+                        if (hide != null && hide.Contains(t.ifo)) continue;
+                        float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - pressedAt.x);
+                        if (dx <= best) { best = dx; hit = t; }
+                    }
+                    if (hit != null) { live.Select(hit.id); live.GlideTo(hit.gps); }
+                }
+                return true;
+            }
             return false;
         }
+
+        [NonSerialized] Vector2 pressedAt;
+        [NonSerialized] bool moved;
 
         void Go(PicmapLive live, Vector2 p)
         {

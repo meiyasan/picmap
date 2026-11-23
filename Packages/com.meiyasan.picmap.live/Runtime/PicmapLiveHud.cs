@@ -83,7 +83,7 @@ namespace Picmap.Live
         RectTransform timelinePanel;
         PicmapLiveTimelinePanel timelinePart;
         PicmapMapPanel mapPart;
-        UIE.Label cardClass, cardSub, cardNote, mainNote;
+        UIE.Label cardBrand, cardClass, cardSub, cardNote, mainNote;
         UIE.VisualElement cardSwatch;
         string cardFor = "-";
         bool cardShown;                    // a detection is in view: its card is there (none: no block at all)
@@ -347,7 +347,10 @@ namespace Picmap.Live
             cardClass.AddToClassList("card-class");
             cardSub = new UIE.Label { pickingMode = UIE.PickingMode.Ignore };
             cardSub.AddToClassList("card-sub");
-            head.Add(cardSwatch); head.Add(cardClass); head.Add(cardSub);
+            // the screen's name, large; after it the detection chosen (else the newest), smaller
+            cardBrand = new UIE.Label("Picmap Live") { pickingMode = UIE.PickingMode.Ignore };
+            cardBrand.AddToClassList("card-brand");
+            head.Add(cardBrand); head.Add(cardSwatch); head.Add(cardClass); head.Add(cardSub);
             card.AddToClassList("title-strip");
             card.Add(head);
             cardRows = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
@@ -908,7 +911,7 @@ namespace Picmap.Live
             cardShown = true;
             if (t == null)
             {
-                cardClass.text = "Picmap Live";
+                cardClass.text = "";
                 cardSub.text = "";
                 cardSwatch.style.display = UIE.DisplayStyle.None;
                 return;
