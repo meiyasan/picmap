@@ -15,7 +15,9 @@
 .hud Label { color: var(--ink); }
 
 .panel { position: absolute; background-color: var(--panel); border-radius: 14px; border-width: 1px; border-color: var(--edge); padding: 12px; }
-.frame { position: absolute; border-radius: 14px; border-width: 1px; border-color: var(--edge); }
+/* a block's frame: a ring of the page's colour (it rounds the square corners of the panel under it), the line inside */
+.frame { position: absolute; border-radius: 20px; border-width: 6px; border-color: rgb(8, 9, 11); }
+.frame-line { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 14px; border-width: 1px; border-color: var(--edge); }
 .pill { position: absolute; flex-direction: row; align-items: center; height: 48px; padding: 0 16px 0 16px; background-color: var(--panel); border-radius: 12px; border-width: 1px; border-color: var(--edge); overflow: hidden; }
 .status-name { -unity-font-style: bold; font-size: 13px; margin-right: 16px; flex-shrink: 0; }
 .status-link { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }

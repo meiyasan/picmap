@@ -1861,7 +1861,14 @@ namespace Picmap
 
         /// <summary>What the map shown is drawn with: its class colours, or - superimposed - its plane's colour.</summary>
         Color32[] MainColours() { return PlanesSuperimposed ? TintedBy(panelPlane[1]) : color; }
-        bool InsideHidden { get { return PlanesLinked && PlanesAsWalls && !showInside; } }
+        bool InsideHidden { get { return itemsHidden || (PlanesLinked && PlanesAsWalls && !showInside); } }
+
+        /// <summary>The dataset's own points not drawn (nor named, nor picked): the map is kept as fitted - items
+        /// added while running are still placed on it and drawn - but it starts empty.</summary>
+        [NonSerialized] public bool itemsHidden;
+
+        /// <summary>The dataset's own points drawn or not (<see cref="itemsHidden"/>), the map drawn again.</summary>
+        public void HideItems(bool hidden) { Touch(true); Later(() => { itemsHidden = hidden; dirty = true; }); }
         // no plane on, for a mapping made from the planes: its points hidden (the RGB cube keeps its walls)
         bool NoPlaneOn { get { return HasPlanes && PlanesOn == 0 && MappingIsPlanes(CurrentMapping); } }
 

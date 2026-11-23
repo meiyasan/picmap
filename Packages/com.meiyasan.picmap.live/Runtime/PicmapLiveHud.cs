@@ -314,7 +314,7 @@ namespace Picmap.Live
             Glyph(mapTools.Add("Tags", () => mapPart != null && mapPart.names,
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "Names: the groups' names on the map, shown or not", null, 10f), HudGlyphs.Tag);
             Glyph(mapTools.Add("Reset", () => false, ResetMap, "Reset the view: the map's turn, place and zoom as they first were"), HudGlyphs.Home);
-            Glyph(mapTools.Add("Clear", () => false, ClearMap, "Clear: the detections taken off the map (the reference glitches stay, new detections are placed as they come)"), HudGlyphs.Bin);
+            Glyph(mapTools.Add("Clear", () => PicmapViewer.Showing != null && PicmapViewer.Showing.itemsHidden, ClearMap, "Clear the map: every point taken off it, the reference glitches too (the map stays as fitted: new detections are placed on it as they come). Pressed again: the reference glitches shown again"), HudGlyphs.Bin);
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
             Glyph(mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "Move: a drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f), HudGlyphs.Move);
             Glyph(mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "Lasso: a drag draws round the points to select"), HudGlyphs.Lasso);
@@ -380,10 +380,17 @@ namespace Picmap.Live
 
         }
 
+        // A block is one rounded shape: its panel fills it to the line, and the frame, over it, is a ring of the
+        // page's colour that cuts the panel's square corners round, with the line inside it.
+        const float FrameIn = 1f, FrameRing = 6f;
+
         UIE.VisualElement Frame()
         {
             var f = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
             f.AddToClassList("frame");
+            var line = new UIE.VisualElement { pickingMode = UIE.PickingMode.Ignore };
+            line.AddToClassList("frame-line");
+            f.Add(line);
             screen.Add(f);
             return f;
         }
@@ -467,11 +474,17 @@ namespace Picmap.Live
         /// <summary>How many times the map was cleared of its detections (for tests).</summary>
         public int MapClears { get; private set; }
 
-        // the live points taken off the map; the fitted reference stays, and what comes next is placed as before
+        // The map emptied: the detections taken off it and the reference glitches no longer drawn. The map stays as
+        // fitted, so what comes next is placed on it as before. Pressed again (the switch is lit while the
+        // reference is not drawn): the reference glitches are drawn again, the detections come since kept.
         public void ClearMap()
         {
             PicmapViewer v = PicmapViewer.Showing;
-            if (v != null) v.ClearLive();
+            if (v != null)
+            {
+                if (v.itemsHidden) v.HideItems(false);
+                else { v.ClearLive(); v.HideItems(true); }
+            }
             MapClears++;
             MapChanged();
         }
@@ -594,11 +607,11 @@ namespace Picmap.Live
             Place(spectrumPanel, MapRoom, live && spectrum);
             // until the map is drawn into it the panel is dark, not the white of a picture with nothing in it
             if (mapImage != null) mapImage.color = mapImage.texture != null ? Color.white : new Color(0.03f, 0.035f, 0.045f, 1f);
-            Place(seriesPanel, Inset(mainRect, 6f), live && mainIn && pane != 1);
+            Place(seriesPanel, Inset(mainRect, FrameIn), live && mainIn && pane != 1);
             if (tracesPanel != null && tracesPanel.view.pictures != (pane == 2)) { tracesPanel.view.pictures = pane == 2; tracesPanel.Redraw(); }
-            Place(picturePanel, Inset(mainRect, 6f), live && mainIn && pane == 1);
-            Place(listPanel, Inset(listRect, 6f), live && listIn);
-            Place(timelinePanel, Inset(timelineRect, 6f), live && mainIn);
+            Place(picturePanel, Inset(mainRect, FrameIn), live && mainIn && pane == 1);
+            Place(listPanel, Inset(listRect, FrameIn), live && listIn);
+            Place(timelinePanel, Inset(timelineRect, FrameIn), live && mainIn);
         }
 
         static void Put(UIE.VisualElement e, Rect r, bool shown)
@@ -619,9 +632,10 @@ namespace Picmap.Live
             PlacePanels(W, H);
             if (screen == null) return;
             if (panelSettings != null && !Mathf.Approximately(panelSettings.scale, S)) panelSettings.scale = S;
-            Put(mainFrame, mainRect, mainIn);
-            Put(listFrame, listRect, listIn);
-            Put(timeFrame, timelineRect, mainIn);
+            // (a frame is a ring of the page's colour round its line: placed that much wider than its block)
+            Put(mainFrame, Inset(mainRect, -FrameRing), mainIn);
+            Put(listFrame, Inset(listRect, -FrameRing), listIn);
+            Put(timeFrame, Inset(timelineRect, -FrameRing), mainIn);
             Put(mapFrame, mapRect, false);          // the map stands free: no line round it
             Put(paneTabs, tabsRect, mainIn);
             // the detectors' switches stay without the time panes (they choose the detections on the map too); the
@@ -972,7 +986,7 @@ namespace Picmap.Live
             EventType t = e.type;
             if (t != EventType.MouseDown && t != EventType.MouseUp && t != EventType.MouseDrag && t != EventType.MouseMove && t != EventType.ScrollWheel) return false;
             if (PicmapLive.Current == null) return false;
-            Rect main = Inset(mainRect, 6f), lr = Inset(listRect, 6f), tl = Inset(timelineRect, 6f);
+            Rect main = Inset(mainRect, FrameIn), lr = Inset(listRect, FrameIn), tl = Inset(timelineRect, FrameIn);
             if (pressedPanel != null && (t == EventType.MouseDrag || t == EventType.MouseUp))
             {
                 pressedPanel.Press(t == EventType.MouseUp ? LivePointer.Up : LivePointer.Drag, e.mousePosition - pressedRect.position, e.button);

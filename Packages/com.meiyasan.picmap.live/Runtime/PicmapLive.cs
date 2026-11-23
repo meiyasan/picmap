@@ -428,6 +428,14 @@ namespace Picmap.Live
                 Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
             }
             float now = Time.realtimeSinceStartup, dt = Mathf.Clamp(now - lastTick, 0f, 0.25f);
+            // the newest time, running with the clock between the seconds that arrive (they come one at a time)
+            if (double.IsNaN(store.Newest)) smoothNewest = double.NaN;
+            else if (double.IsNaN(smoothNewest) || Math.Abs(store.Newest - smoothNewest) > 3.0) smoothNewest = store.Newest;
+            else
+            {
+                double lag = store.Newest - smoothNewest;
+                smoothNewest = Math.Min(store.Newest, smoothNewest + dt * (lag > 1.0 ? 1.0 + 0.5 * (lag - 1.0) : 1.0));
+            }
             lastTick = now;
             if (sourceUsed != source) SwitchSource();
             if (source == Source.Archive)
@@ -725,6 +733,11 @@ namespace Picmap.Live
             List<object> l = LiveJson.Parse(string.IsNullOrEmpty(json) ? "[]" : json) as List<object>;
             if (l != null) foreach (object o in l) if (o != null) into.Add(o.ToString());
         }
+
+        double smoothNewest = double.NaN;
+        /// <summary>The newest data's time as a clock that runs: the data come a second at a time, and a strip drawn
+        /// up to the newest second jumps at each one; this follows it without a jump, at most a second behind.</summary>
+        public double SmoothNewest { get { return double.IsNaN(smoothNewest) ? store.Newest : smoothNewest; } }
 
         const double RestartGap = 120.0;      // a stream's new second this far before its last: the source began again
         readonly Dictionary<string, double> lastSecond = new Dictionary<string, double>();      // each strain stream's newest second seen

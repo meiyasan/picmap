@@ -42,7 +42,11 @@ namespace Picmap.Live
             LiveStore s = live.store;
             double oldest = s.Oldest, newest = s.Newest;
             if (double.IsNaN(newest) || double.IsNaN(oldest) || !(newest > oldest) || track.width < 20f || track.height < 6f) return;
-            from = oldest; to = newest;
+            // (its right end runs with the clock, its left end stays the time kept behind it: neither steps a second
+            // at a time, which made everything in the strip jump)
+            to = Math.Min(newest, live.SmoothNewest);
+            from = Math.Max(oldest, to - live.keptMinutes * 60.0);
+            if (!(to > from)) { from = oldest; to = newest; }
             built = true;
             d.Rect(track, Color.black);
             Rect tr = track;
