@@ -1146,6 +1146,8 @@ namespace Picmap
         public bool centreOnClick = true;
         Vector2 panGoal;
         bool panGliding;
+        bool zoomGliding, turnGliding;        // the zoom, and the turn, easing to a goal (a fit, the first view)
+        float zoomGoal, yawGoal, pitchGoal;
 
         string liveMix = "";
         string liveName = "", mapApplied = "";
@@ -4719,6 +4721,19 @@ namespace Picmap
             // The camera's settings only when they changed: assigned at every editor tick, even to the same
             // values, they marked the scene changed, and every view was drawn again at every tick.
             if (cam.backgroundColor != background) cam.backgroundColor = background;
+            if (zoomGliding)
+            {
+                zoom = Mathf.Lerp(zoom, zoomGoal, 1f - Mathf.Exp(-dt * 7f));
+                if (Mathf.Abs(zoom - zoomGoal) < 1e-4f * Mathf.Max(1f, zoomGoal)) { zoom = zoomGoal; zoomGliding = false; }
+                dirty = true;
+            }
+            if (turnGliding)
+            {
+                float k = 1f - Mathf.Exp(-dt * 7f);
+                yaw = Mathf.LerpAngle(yaw, yawGoal, k); pitch = Mathf.Lerp(pitch, pitchGoal, k);
+                if (Mathf.Abs(Mathf.DeltaAngle(yaw, yawGoal)) < 0.05f && Mathf.Abs(pitch - pitchGoal) < 0.05f) { yaw = yawGoal; pitch = pitchGoal; turnGliding = false; }
+                dirty = true;
+            }
             if (cam.orthographicSize != zoom) cam.orthographicSize = zoom;
             if (panGliding)
             {

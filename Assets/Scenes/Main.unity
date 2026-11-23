@@ -165,7 +165,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   itemHeaderApart: 0
-  liveFade: 20
+  liveFade: 4
   liveFilterExempt: 
   liveArrival: 1.6
   showReference: 1

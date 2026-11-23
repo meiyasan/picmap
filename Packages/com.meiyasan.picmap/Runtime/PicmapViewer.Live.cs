@@ -27,7 +27,7 @@ namespace Picmap
         }
 
         [Tooltip("Seconds an item added while running stands out before it looks like the others.")]
-        public float liveFade = 20f;
+        public float liveFade = 4f;
 
         readonly List<LiveItem> liveItems = new List<LiveItem>();
         readonly Dictionary<string, int> liveIndex = new Dictionary<string, int>();
@@ -388,7 +388,8 @@ namespace Picmap
                 }
                 // new: larger and white, fading into its own colour and size; a novel one stays marked
                 float t = Mathf.Clamp01((now - item.born) / Mathf.Max(0.1f, liveFade));
-                float s = Mathf.Lerp(3f, 1.25f, t);
+                // (alone on the map - the dataset's points not drawn - they are larger, to be seen and told apart)
+                float s = Mathf.Lerp(3f, itemsHidden ? 2.4f : 1.25f, t);
                 Color32 col = Color32.Lerp(white, c, t);
                 if (item.novel) { s = Mathf.Max(s, 2f); col = Color32.Lerp(col, novelTint, 0.6f); }
                 if (item.id != null && (item.id == LiveHeld || item.id == liveHover)) { s = 3.6f; col = white; }      // held, or under the mouse

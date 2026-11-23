@@ -745,7 +745,7 @@ namespace Picmap
         public void ZoomBy(float factor)
         {
             Touch(true);
-            Later(() => { panGliding = false; zoom = Mathf.Clamp(zoom * factor, 0.02f, 8f); dirty = true; });
+            Later(() => { StopGlides(); zoom = Mathf.Clamp(zoom * factor, 0.02f, 8f); dirty = true; });
         }
 
         /// <summary>Zooms by a factor (above 1: out) about a point of the view: `from` is how far that point is from
@@ -755,7 +755,7 @@ namespace Picmap
             Touch(true);
             Later(() =>
             {
-                panGliding = false;
+                StopGlides();
                 float was = zoom;
                 zoom = Mathf.Clamp(zoom * factor, 0.02f, 8f);
                 pan += from * 2f * (was - zoom);
@@ -775,13 +775,17 @@ namespace Picmap
             {
                 faceFront = false;
                 bool flat = Flat();
-                yaw = flat ? 0f : -32f; pitch = flat ? 0f : 22f;
-                panGliding = false;
-                pan = Vector2.zero; turnShift = Vector3.zero; pivotKept = false; anchorKey = 0;
-                zoom = HomeZoom();
+                // glided to, not jumped to: the turn, the slide and the zoom each ease to where they first are
+                yawGoal = flat ? 0f : -32f; pitchGoal = flat ? 0f : 22f; turnGliding = true;
+                turnShift = Vector3.zero; pivotKept = false; anchorKey = 0;
+                panGoal = Vector2.zero; panGliding = true;
+                zoomGoal = HomeZoom(); zoomGliding = true;
                 dirty = true;
             });
         }
+
+        // a hand on the view (a drag, the wheel, a step of zoom) stops whatever it was gliding to
+        void StopGlides() { panGliding = false; zoomGliding = false; turnGliding = false; }
 
         /// <summary>The view's turn, slide and zoom in a few numbers (for tests).</summary>
         public string ViewNow { get { return "yaw " + yaw.ToString("0.0") + " pitch " + pitch.ToString("0.0") + " pan " + pan.x.ToString("0.00") + "," + pan.y.ToString("0.00") + " zoom " + zoom.ToString("0.00"); } }
@@ -794,8 +798,10 @@ namespace Picmap
             Later(() =>
             {
                 if (cur == null || cur.Length == 0) return;
-                Quaternion r = Rot();
-                float[] shown = MainScale();
+                // (as it will be turned, when it is turning to its first view: the fit is for where it comes to rest)
+                Quaternion r = turnGliding ? OrbitView.ModelRotation(-yawGoal, -pitchGoal) : Rot();
+                // (the dataset's points not drawn: the room is still theirs, the map being as fitted)
+                float[] shown = itemsHidden ? scale : MainScale();
                 float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue;
                 for (int i = 0; i < cur.Length; i++)
                 {
@@ -805,10 +811,10 @@ namespace Picmap
                     if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
                 }
                 if (x1 < x0) return;
-                panGliding = false;
-                pan = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+                // eased to: the view slides and zooms onto them, it does not jump
+                panGoal = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f); panGliding = true;
                 float half = Mathf.Max((y1 - y0) * 0.5f, (x1 - x0) * 0.5f / Mathf.Max(0.1f, aspect));
-                zoom = Mathf.Clamp(half / Mathf.Max(0.05f, 1f - 2f * margin), 0.02f, 8f);
+                zoomGoal = Mathf.Clamp(half / Mathf.Max(0.05f, 1f - 2f * margin), 0.02f, 8f); zoomGliding = true;
                 dirty = true;
             });
         }
@@ -820,7 +826,7 @@ namespace Picmap
         public void MoveBy(Vector2 share)
         {
             Touch(true);
-            Later(() => { panGliding = false; pan -= share * 2f * zoom; dirty = true; });
+            Later(() => { StopGlides(); pan -= share * 2f * zoom; dirty = true; });
         }
 
         /// <summary>Shows the mapping in 2-D or 3-D, when it has maps in those dimensions.</summary>
@@ -2968,7 +2974,7 @@ namespace Picmap
                 Later(() =>
                 {
                     Vector2 before = ToMap(at);
-                    panGliding = false;
+                    StopGlides();
                     zoom = Mathf.Clamp(zoom * f, 0.02f, 8f);
                     pan += before - ToMap(at);
                     dirty = true;
@@ -2978,7 +2984,7 @@ namespace Picmap
             else if (e.type == EventType.MouseDown && view.Contains(e.mousePosition))
             {
                 dragging = true; dragButton = e.button; dragFrom = e.mousePosition; dragMoved = 0f;
-                panGliding = false;                              // a hand on the view stops it gliding to an item
+                StopGlides();                              // a hand on the view stops it gliding to an item
                 dragClicks = e.clickCount;
                 dragYaw = yaw; dragPitch = pitch; dragPan = pan;
                 dragMoves = e.alt || e.button != 0 || (flatSlides && Flat());      // Option, or another button: the view moves instead of turning

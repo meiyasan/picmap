@@ -450,7 +450,8 @@ namespace Picmap.Live
         {
             PicmapViewer v = PicmapViewer.Showing;
             Rect room = MapRoom;
-            if (v != null && room.height > 1f) v.FitItems(room.width / room.height);
+            // (room left all round for the groups' names; little when no name is drawn)
+            if (v != null && room.height > 1f) v.FitItems(room.width / room.height, v.itemsHidden || (mapPart != null && !mapPart.names) ? 0.05f : 0.12f);
             MapChanged();
         }
 

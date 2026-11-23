@@ -36,6 +36,9 @@ namespace Picmap.Live
 
         static string ClassOf(LiveTrigger t) { return t.Label; }
 
+        /// <summary>"1.5x" for 0.67 s of work a second of data: how many times faster than real time.</summary>
+        public static string Speed(double work) { return (1.0 / work).ToString("0.0") + "x"; }
+
         /// <summary>Whether a detection is among those the list holds now (its detector shown, its class and kind chosen).</summary>
         public bool Passes(LiveTrigger t)
         {
@@ -158,7 +161,12 @@ namespace Picmap.Live
             double kept = double.IsNaN(s.Oldest) ? 0 : s.Newest - s.Oldest;
             d.Text(new Rect(x, y, w, 18f), "Detections", PicmapFont.Title, Ink);
             string where = double.IsNaN(live.Cursor) ? "waiting for data" : live.Following ? "live" : (live.Playing ? "playing " : "paused ") + (live.Cursor - s.Newest).ToString("0") + " s behind";
-            d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, live.Following ? Good : Dim);
+            // how fast the source works through the data: seconds of data a second of work, the slowest detector's
+            // (1.5x: half again faster than real time; under 1x it falls behind)
+            double slowest = double.NaN;
+            foreach (string g in live.Detectors) { double wk = live.Work(g); if (!double.IsNaN(wk) && wk > 0 && (double.IsNaN(slowest) || wk > slowest)) slowest = wk; }
+            if (!double.IsNaN(slowest) && !double.IsNaN(live.Cursor)) where = "processing " + Speed(slowest) + "  ·  " + where;
+            d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, live.Following ? (double.IsNaN(slowest) || slowest < 1.0 ? Good : Bad) : Dim);
             y += 24f;
             // the numbers that matter, large: one per kind of thing found, then what several detectors share and
             // what is like nothing known
@@ -215,7 +223,8 @@ namespace Picmap.Live
                 d.Text(new Rect(gx + 60f, gy + 2f, 100f, GroupRow), word, PicmapFont.Small, off ? Off : c);
                 perGroup.TryGetValue(ifo, out int n);
                 double lag = live.Lag(ifo);
-                string tail = n + " found" + (!off && !double.IsNaN(lag) ? "  ·  " + lag.ToString("0.0") + " s behind" : "");
+                string tail = n + " found" + (!off && !double.IsNaN(lag) ? "  ·  " + lag.ToString("0.0") + " s behind" : "")
+                            + (!off && live.Work(ifo) > 0 ? "  ·  " + Speed(live.Work(ifo)) : "");
                 d.Text(new Rect(gx + 160f, gy + 2f, colW - 160f, GroupRow), tail, PicmapFont.SmallTopRight, off ? Off : Dim);
                 groupRows.Add(new KeyValuePair<Rect, string>(line, ifo));
             }
