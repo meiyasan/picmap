@@ -1,0 +1,23 @@
+# How well a map keeps the classes apart
+
+Scripts that measure how well a collection's maps, and the features they are made from, separate its classes.
+The score: each test glitch takes the majority class of its 10 nearest train and val glitches; how often that is its
+own class. Test glitches never vote, so maps fitted with labels are judged on glitches whose labels they did not see.
+
+Environment: a conda-forge one with umap-learn, scikit-learn and numpy (on the laptop, `picmap-maps`):
+
+    conda create -n picmap-maps -c conda-forge --override-channels python=3.12 umap-learn scikit-learn numpy
+
+| script | what it does |
+|---|---|
+| `score_maps.py COLLECTION [extra.npy ...]` | scores the collection's maps, its 50 principal components and any extra layouts; writes `scores.json` (per class, most confused pairs) |
+| `fit_variants.py COLLECTION OUT [name ...]` | fits 3-D UMAP variants of the components (label-free: neighbours, spread, metric, fewer or whitened components; semi-supervised with the test labels hidden) into `OUT/<name>.npy` |
+| `with_box.py COLLECTION` | the outline box's numbers (f_lo, f_hi, f_peak, duration, S) alone and added to the components; writes `box.npy` |
+| `classifiers.py COLLECTION` | linear, MLP and gradient-boosting classifiers on the components (and the box), trained on train + val, scored on test |
+
+`COLLECTION` is a collection folder, e.g. `PicmapData_v3/gravityspy_mj6`.
+
+Results on `gravityspy_mj6` (2026-11-24): the components 81.0 %, `umap3` 78.0 %, label-free variants 77.5 to
+78.9 %, semi-supervised 79.2 to 79.7 %, the box alone 77.6 %, the best classifier 82.0 %. `umap2_supervised`'s
+93.7 % comes from having been taught the test glitches' labels too. The features, not the map's settings, are the
+limit; see starformer `tools/picmap_unity/FROM_LAPTOP_2026-11-24.md`.

@@ -32,3 +32,8 @@ mono_crash.*.json
 
 # Python caches
 __pycache__/
+
+# map_separation outputs
+tools/map_separation/scores.json
+tools/map_separation/*.npy
+tools/map_separation/out/
