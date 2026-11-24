@@ -499,6 +499,7 @@ namespace Picmap.Live
             if (this == null) return;
             store.Regroup(blipTrainGap);
             PlacePending();
+            GuessNearest();
             if (Viewer != null)
             {
                 // the refit as background work on the map: the producer's stage when it reports one, else waiting
@@ -1030,6 +1031,27 @@ namespace Picmap.Live
                 if (store.Trigger(t.id) == t) { AddToMap(t, false); any = true; }
             }
             return any;
+        }
+
+        // each unrecognized glitch's nearest known class: the one most of its reference neighbours have (once each,
+        // when the reference collection is there; a source that sends `probs` is read from them instead)
+        void GuessNearest()
+        {
+            PicmapViewer v = Viewer;
+            if (v == null || v.Dataset == null) return;
+            foreach (LiveTrigger t in store.Triggers)
+            {
+                if (t.nearest != null || !t.Unrecognized || t.neighbors.Count == 0 || t.probs.Count > 0) continue;
+                var votes = new Dictionary<string, int>(); string best = ""; int most = 0;
+                foreach (string each in t.neighbors)
+                {
+                    int i = v.ItemIndex(each); if (i < 0) continue;
+                    string c = Shown(v.ValueOf(classField, i)); if (c == Unnamed) continue;
+                    votes.TryGetValue(c, out int n); votes[c] = ++n;
+                    if (n > most) { most = n; best = c; }
+                }
+                t.nearest = best;
+            }
         }
 
         void AddToMap(LiveTrigger t, bool isNew)

@@ -142,9 +142,14 @@ namespace Picmap.Live.Tests
         [Test]
         public void AFamilyFoundLiveReadsNewFamilyUntilNamed()
         {
-            // far from every known glitch, in no cluster: unlike any known class
+            // far from every known glitch, in no cluster: unrecognized, with the known class it is nearest to
             var t = new LiveTrigger { id = "H1-1", cluster = -1, cls = "no cluster", novel = true };
-            Assert.That(t.Label, Is.EqualTo("Unlike any known class"));
+            Assert.That(t.Label, Is.EqualTo("Unrecognized"));
+            t.nearest = "Koi_Fish";
+            Assert.That(t.Label, Is.EqualTo("Unrecognized · Koi Fish?"));
+            t.probs.Add(new System.Collections.Generic.KeyValuePair<string, double>("Blip", 0.4));
+            Assert.That(t.Label, Is.EqualTo("Unrecognized · Blip?"), "the source's most likely class wins");
+            Assert.That(t.Unrecognized, Is.True);
             Assert.That(t.NewFamily, Is.False);
             // a refit put it in a family with no name: a suggested new class, though still far from the reference
             t.cluster = 1000; t.cls = "(unnamed)";

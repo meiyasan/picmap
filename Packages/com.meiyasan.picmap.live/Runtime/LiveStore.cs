@@ -91,8 +91,8 @@ namespace Picmap.Live
             return new string(id);
         }
 
-        /// <summary>What it is, in words: its class; "Unlike any known class" when it is far from every known
-        /// glitch (novel); "Between classes" when it is near known glitches that do not agree on one class (the
+        /// <summary>What it is, in words: its class; "Unrecognized · Blip?" when it is far from every known
+        /// glitch (novel), with the known class it is nearest to; "Between classes" when it is near known glitches that do not agree on one class (the
         /// source's "no cluster"); "New family" for a cluster found live that has no name yet.</summary>
         public string Label
         {
@@ -112,6 +112,23 @@ namespace Picmap.Live
         /// new class, to be named or dismissed.</summary>
         public bool NewFamily { get { return cluster >= 0 && cls == "(unnamed)" && string.IsNullOrEmpty(userLabel); } }
 
+        /// <summary>The word for a glitch far from every known one, in no family: never a class of its own.</summary>
+        public const string UnrecognizedName = "Unrecognized";
+        /// <summary>Far from every known glitch, in no family, not named by the user.</summary>
+        public bool Unrecognized { get { return novel && cluster < 0 && string.IsNullOrEmpty(userLabel); } }
+        /// <summary>The known class it is nearest to, as the display reckons it (its reference neighbours'); the
+        /// source's most likely class wins when it sends one.</summary>
+        public string nearest;
+        /// <summary>The known class it is nearest to: the source's most likely, else its neighbours' ("" none).</summary>
+        public string Nearest
+        {
+            get
+            {
+                string n = probs.Count > 0 ? probs[0].Key : nearest;
+                return string.IsNullOrEmpty(n) || n == "no cluster" || n == "(unnamed)" ? "" : n.Replace('_', ' ');
+            }
+        }
+
         /// <summary>What it is by itself, without the blips round it (its class; see Label).</summary>
         public string OwnLabel
         {
@@ -119,7 +136,7 @@ namespace Picmap.Live
             {
                 if (!string.IsNullOrEmpty(userLabel)) return userLabel.Replace('_', ' ');
                 // (far from every known glitch, but perhaps in a family found among the live ones: then that family)
-                if (novel && cluster < 0) return "Unlike any known class";
+                if (novel && cluster < 0) return Nearest.Length > 0 ? UnrecognizedName + " · " + Nearest + "?" : UnrecognizedName;
                 if (string.IsNullOrEmpty(cls) || cls == "no cluster") return "Between classes";
                 // a cluster with no name yet: a family found among the live glitches, not one known before
                 if (NewFamily) return "New family";

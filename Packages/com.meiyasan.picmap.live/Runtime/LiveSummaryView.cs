@@ -34,7 +34,7 @@ namespace Picmap.Live
         /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
         [NonSerialized] public Action GroupsChanged;
 
-        static string ClassOf(LiveTrigger t) { return t.Label; }
+        static string ClassOf(LiveTrigger t) { return t.Unrecognized ? LiveTrigger.UnrecognizedName : t.Label; }
 
         /// <summary>"1.5x" for 0.67 s of work a second of data: how many times faster than real time.</summary>
         public static string Speed(double work) { return (1.0 / work).ToString("0.0") + "x"; }
@@ -190,7 +190,7 @@ namespace Picmap.Live
             // (still growing: some detector's triggers not final up to their time; with a time-shifted detector: not physical)
             tiles.Add((common.ToString() + (pending > 0 ? " (" + pending + " pending)" : ""),
                        "common to several " + live.Manifest.GroupNouns + (unphysical > 0 ? ", " + unphysical + " not physical" : ""), Ink, "\ncommon"));
-            tiles.Add((novel.ToString(), "unlike any known class", novel > 0 ? Bad : Ink, "\nnovel"));
+            tiles.Add((novel.ToString(), "unrecognized", novel > 0 ? Bad : Ink, "\nnovel"));
             // suggested new classes: families the source found among the live glitches, waiting for a name
             tiles.Add((families.Count.ToString(), families.Count == 1 ? "new family to name, " + inFamilies + " found" : "new families to name" + (inFamilies > 0 ? ", " + inFamilies + " found" : ""),
                        families.Count > 0 ? Fresh : Ink, "\nfamily"));
