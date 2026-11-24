@@ -1019,7 +1019,7 @@ class Mock(MiniRedis):
             twin = None
             for ifo in self.ifos:
                 glitches, entries = [], []
-                if twin is not None and (twin["glitch"].get("wave") or random.random() < 0.5):
+                if twin is not None:
                     entry, info = self.make_trigger(ifo, t0, twin)        # the same glitch seen by a second detector
                     entry["coinc"] = json.dumps([twin["id"]])
                     glitches.append(info["glitch"])
@@ -1036,7 +1036,10 @@ class Mock(MiniRedis):
                     entry, info = self.make_trigger(ifo, t0)
                     glitches.append(info["glitch"])
                     entries.append((entry, info))
-                    if random.random() < 0.3:
+                    # a glitch belongs to one detector: only a wave (an injection) is seen by several at the same
+                    # time with the same shape. --glitch-coinc gives the chance one is copied to the next detector
+                    # (0 by default; an accidental coincidence, for testing the display)
+                    if random.random() < self.args.glitch_coinc:
                         twin = dict(info, id=entry["id"])
                 self.active[ifo] = [g for g in self.active[ifo] if g["gps"] + 0.5 > t0] + glitches
                 strain, bands, tile = self.second(ifo, t0, [g for g in self.active[ifo] if g["gps"] - 0.5 < t0 + 1])
@@ -1144,6 +1147,8 @@ async def main():
     ap.add_argument("--channels", type=int, default=3, help="channels of the bands and planes of the wavelet tiles (3: the three betas; 6: six Q planes...)")
     ap.add_argument("--seed", type=int, default=None, help="the same glitches at the same times every run (for comparing screenshots)")
     ap.add_argument("--seconds", type=int, default=0, help="stop producing after this many seconds of data (0: never)")
+    ap.add_argument("--glitch-coinc", type=float, default=0.0, help="chance that a glitch is copied to the next detector at the same time "
+                    "(0: never, as in nature - a glitch is one detector's; only injected waves are seen by several)")
     ap.add_argument("--stages", type=float, default=0, help="seconds of future data before a trigger is final: each is sent "
                     "first as preliminary, then final (or, one in twenty, retracted); coincidences grow, then are final (0: each sent once, final)")
     ap.add_argument("--shift", default="", help="detectors put on another run's clock, e.g. K1=-3600,G1=-3600 (live:meta shift:<IFO>)")

@@ -37,3 +37,4 @@ __pycache__/
 tools/map_separation/scores.json
 tools/map_separation/*.npy
 tools/map_separation/out/
+tools/map_separation/candidates_*.json
