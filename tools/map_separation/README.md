@@ -14,6 +14,7 @@ Environment: a conda-forge one with umap-learn, scikit-learn and numpy (on the l
 | `fit_variants.py COLLECTION OUT [name ...]` | fits 3-D UMAP variants of the components (label-free: neighbours, spread, metric, fewer or whitened components; semi-supervised with the test labels hidden) into `OUT/<name>.npy` |
 | `with_box.py COLLECTION` | the outline box's numbers (f_lo, f_hi, f_peak, duration, S) alone and added to the components; writes `box.npy` |
 | `fit_supervised3.py DATA_ROOT REFERENCE [OTHER ...]` | fits a 3-D supervised UMAP on all the reference's labels and adds it to the collections as the map `umap3_supervised` (group 'settings'); each `dataset.json` kept as `dataset.json.bak` |
+| `add_pca_maps.py DATA_ROOT COLLECTION [...]` | adds the feature space itself as the maps `pca2` and `pca3` (the first stored principal components, as they are), so the viewer lists the mapping "PCA" and its axes can be put on any component |
 | `render_maps.py COLLECTION OUT.png MAP [MAP ...]` | draws 3-D maps side by side, coloured by class (needs matplotlib-base) |
 | `classifiers.py COLLECTION` | linear, MLP and gradient-boosting classifiers on the components (and the box), trained on train + val, scored on test |
 
