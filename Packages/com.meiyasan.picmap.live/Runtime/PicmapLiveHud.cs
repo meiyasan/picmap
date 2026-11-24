@@ -931,9 +931,10 @@ namespace Picmap.Live
             // the chosen detection's name, large; beside it where it was seen and how sure
             cardClass.text = t.Label;
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
-            cardSwatch.style.backgroundColor = live.ClassColour(t.cls);
+            cardSwatch.style.backgroundColor = live.ColourOf(t);
             string also = live.store.Also(t);
-            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId;
+            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId
+                         + (t.train != null ? "  ·  blip " + (t.train.blips.IndexOf(t) + 1) + " of " + t.train.Words : "");
             cardNote.text = "";
         }
 

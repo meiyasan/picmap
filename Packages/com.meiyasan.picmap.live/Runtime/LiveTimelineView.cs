@@ -111,7 +111,7 @@ namespace Picmap.Live
                 if (k > 0) d.Line(0f, y0, track.width, y0, new Color(1f, 1f, 1f, 0.10f));
                 foreach (LiveTrigger t in s.Between(from, to, groups[k]))
                 {
-                    Color c = live.ClassColour(t.cls);
+                    Color c = live.ColourOf(t);
                     bool special = !string.IsNullOrEmpty(t.kind);
                     bool on = passes == null || passes(t);
                     c.a = t.id == live.Selected ? 1f : on ? 0.85f : 0.18f;

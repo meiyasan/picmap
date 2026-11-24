@@ -230,7 +230,7 @@ namespace Picmap.Live
                 // this detector's own marks, in its lane
                 foreach (LiveTrigger t in live.store.Between(start, end, l.ifo))
                 {
-                    Color c = live.ClassColour(t.cls);
+                    Color c = live.ColourOf(t);
                     c.a = t.id == live.Selected ? 1f : 0.55f;
                     float x = X(t.gps) - plot.x;
                     if (t.Preliminary) Dashed(d, x, y0, y0 + l.rect.height, c);      // (its box and class may still change)
@@ -326,7 +326,7 @@ namespace Picmap.Live
                             foreach (Rect o in placed) if (o.Overlaps(at)) { free = false; break; }
                             if (!free) continue;
                             placed.Add(at);
-                            d.Text(new Rect(tx, at.y, w + 4, 16), text, PicmapFont.Small, live.ClassColour(t.cls));
+                            d.Text(new Rect(tx, at.y, w + 4, 16), text, PicmapFont.Small, live.ColourOf(t));
                             put = true;
                         }
                         if (!put) NamesLeftOut++;

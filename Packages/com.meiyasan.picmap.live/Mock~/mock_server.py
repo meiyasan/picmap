@@ -575,6 +575,13 @@ class Mock(MiniRedis):
                     self.strip_rows[ref.code[i]].append(i)
         self.decoded = {}
         self.active = collections.defaultdict(list)          # glitches whose second still has to be sent
+        # trains of blips (--blip-trains): each detector's coming blips' peaks; the reference's blip-like classes
+        self.train_due = collections.defaultdict(list)
+        self.train_end = collections.defaultdict(float)
+        self.blip_classes = [k for k, name in enumerate(ref.classes) if name.replace(" ", "_") in ("Blip", "Repeating_Blips")
+                             and (self.strip_rows.get(k) if self.strip_rows else ref.of_class[k])]
+        if args.blip_trains > 0 and not self.blip_classes:
+            print("no Blip or Repeating_Blips class in the reference: no trains of blips", flush=True)
         self.live_cluster = {}                             # trigger id -> its cluster (renumbered at a refit)
         self.refitting = False
         self.names_version = 1
@@ -820,9 +827,21 @@ class Mock(MiniRedis):
         return pix
 
     # a trigger: a cluster, a reference glitch of it to stand next to, a shape drawn from its name
-    def make_trigger(self, ifo, t0, twin=None, wave=False):
+    def make_trigger(self, ifo, t0, twin=None, wave=False, blip_at=None):
         rnd = random
-        if wave and twin is None:
+        if blip_at is not None:
+            # one blip of a train: a Blip or a Repeating Blips of the reference (they look the same, one at a time)
+            novel = False
+            c = rnd.choice(self.blip_classes)
+            if self.strip_rows:
+                near = rnd.choice(self.strip_rows[c])
+                g = self.real_glitch(near, blip_at)
+            else:
+                dur = rnd.uniform(0.01, 0.08)
+                g = {"shape": "blip", "gps": blip_at, "dur": dur, "t": [blip_at - dur / 2, blip_at + dur / 2],
+                     "f": [rnd.uniform(30, 60), rnd.uniform(300, 2000)], "S": round(rnd.uniform(20, 3000), 1)}
+                near = rnd.choice(self.ref.of_class[c])
+        elif wave and twin is None:
             # an injected gravitational wave: a binary's inspiral, ending (the merger) late in this second
             dur = rnd.uniform(0.35, 0.8)
             peak = t0 + rnd.uniform(dur + 0.05, 0.97)
@@ -1041,6 +1060,21 @@ class Mock(MiniRedis):
                     # (0 by default; an accidental coincidence, for testing the display)
                     if random.random() < self.args.glitch_coinc:
                         twin = dict(info, id=entry["id"])
+                # a train of blips: the blips due in this second, then perhaps a new train, in this detector alone
+                for peak in [p for p in self.train_due[ifo] if p < t0 + 1]:
+                    entry, info = self.make_trigger(ifo, t0, blip_at=peak)
+                    glitches.append(info["glitch"])
+                    entries.append((entry, info))
+                self.train_due[ifo] = [p for p in self.train_due[ifo] if p >= t0 + 1]
+                # (a new train at least 5 s after the last one's end: closer, the two would read as one)
+                if (not self.train_due[ifo] and self.blip_classes and t0 >= self.train_end[ifo] + 5
+                        and random.random() < self.args.blip_trains / 60.0):
+                    every = random.uniform(0.25, 1.2)                # the train's own spacing, each gap within 10 % of it
+                    at = t0 + 1 + random.uniform(0.05, 0.95)
+                    for _ in range(random.randint(3, 7)):
+                        self.train_due[ifo].append(round(at, 4))
+                        at += every * random.uniform(0.9, 1.1)
+                    self.train_end[ifo] = self.train_due[ifo][-1]
                 self.active[ifo] = [g for g in self.active[ifo] if g["gps"] + 0.5 > t0] + glitches
                 strain, bands, tile = self.second(ifo, t0, [g for g in self.active[ifo] if g["gps"] - 0.5 < t0 + 1])
                 kinds = [("strain", dict(t0=t0, dt=0.001, n=1000, minmax=strain))]
@@ -1152,6 +1186,8 @@ async def main():
     ap.add_argument("--stages", type=float, default=0, help="seconds of future data before a trigger is final: each is sent "
                     "first as preliminary, then final (or, one in twenty, retracted); coincidences grow, then are final (0: each sent once, final)")
     ap.add_argument("--shift", default="", help="detectors put on another run's clock, e.g. K1=-3600,G1=-3600 (live:meta shift:<IFO>)")
+    ap.add_argument("--blip-trains", type=float, default=0, help="trains of blips a minute per detector: 3 to 7 blips (Blip or Repeating_Blips "
+                    "of the reference), one every 0.25 to 1.2 s, each sent as a trigger of its own (0: none)")
     ap.add_argument("--auto-refit", action="store_true", help="refit by itself when that many have come (else only when asked)")
     args = ap.parse_args()
     if args.seed is not None:

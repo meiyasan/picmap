@@ -65,6 +65,8 @@ namespace Picmap.Live
         public string stage = "";
         public bool Preliminary { get { return stage == "preliminary"; } }
         [System.NonSerialized] public bool counted;
+        /// <summary>The train of blips it is part of (see LiveTrain), or null.</summary>
+        [System.NonSerialized] public LiveTrain train;
         public string coincId;        // the coincidence it is part of (its source's id), or null   // counted once towards the next refit (its first place on the map)
 
         /// <summary>Its Gravity Spy ID: the catalogue's when the source gives one (`gravityspy_id`), else one made
@@ -93,6 +95,21 @@ namespace Picmap.Live
         /// glitch (novel); "Between classes" when it is near known glitches that do not agree on one class (the
         /// source's "no cluster"); "New family" for a cluster found live that has no name yet.</summary>
         public string Label
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(userLabel)) return userLabel.Replace('_', ' ');
+                // one of several blips in a row in its detector: the repetition is the class, not each blip's own
+                if (train != null) return LiveTrain.Name;
+                // a blip alone is a Blip, whatever its class says (one blip cannot show a repetition); it becomes
+                // part of a Repeating Blips when another follows within the gap
+                string own = OwnLabel;
+                return own == LiveTrain.Name ? "Blip" : own;
+            }
+        }
+
+        /// <summary>What it is by itself, without the blips round it (its class; see Label).</summary>
+        public string OwnLabel
         {
             get
             {
@@ -142,6 +159,8 @@ namespace Picmap.Live
             seconds.Clear();
             spectra.Clear();
             triggers.Clear();
+            trains.Clear();
+            trainsDue = true;
             byId.Clear();
             coincs.Clear();
             Newest = double.NaN;
@@ -262,6 +281,7 @@ namespace Picmap.Live
                 triggers.Insert(at < 0 ? ~at : at, t);
             }
             if (!fromSeconds && !(Math.Ceiling(t.t1) + 1 <= Newest)) Newest = Math.Ceiling(t.t1) + 1;     // triggers only: their span
+            trainsDue = true;
             return t;
         }
 
@@ -281,8 +301,57 @@ namespace Picmap.Live
             if (id == null || !byId.TryGetValue(id, out LiveTrigger t)) return false;
             byId.Remove(id);
             triggers.Remove(t);
+            trainsDue = true;
             foreach (string other in t.coinc) { LiveTrigger o = Trigger(other); if (o != null) o.coinc.Remove(id); }
             return true;
+        }
+
+        // -- trains: blips one after another in one detector ---------------------------------------------------
+
+        readonly List<LiveTrain> trains = new List<LiveTrain>();
+        bool trainsDue = true;
+        double trainGap = double.NaN;
+        public IReadOnlyList<LiveTrain> Trains { get { return trains; } }
+        /// <summary>To be called when a detection's class changed in place (a label given): trains are found again.</summary>
+        public void Relabelled() { trainsDue = true; }
+
+        /// <summary>Whether a detection is blip-like by itself: a Blip or a Repeating Blips. One detection cannot
+        /// tell the two apart (a Repeating Blips glitch's box is one blip: both last 0.05 s, median, in Gravity Spy),
+        /// so both are one kind here and the repetition is found from the times.</summary>
+        public static bool BlipLike(LiveTrigger t)
+        {
+            string c = t.OwnLabel;
+            return c == "Blip" || c == LiveTrain.Name;
+        }
+
+        /// <summary>Groups the blip-like detections into trains, when something changed since the last time (or
+        /// the gap did): in each detector, a blip-like detection within `gap` seconds of the one before joins its
+        /// train; a train of two or more is one Repeating Blips. Other detections between them do not break it.
+        /// A gap of 0 or less: no trains.</summary>
+        public void Regroup(double gap)
+        {
+            if (!trainsDue && gap == trainGap) return;
+            trainsDue = false;
+            trainGap = gap;
+            trains.Clear();
+            var open = new Dictionary<string, List<LiveTrigger>>();
+            foreach (LiveTrigger t in triggers)
+            {
+                t.train = null;
+                if (gap <= 0 || t.ifo == null || !BlipLike(t)) continue;
+                if (open.TryGetValue(t.ifo, out List<LiveTrigger> run) && t.gps - run[run.Count - 1].gps <= gap) { run.Add(t); continue; }
+                Close(run);
+                open[t.ifo] = new List<LiveTrigger> { t };
+            }
+            foreach (List<LiveTrigger> run in open.Values) Close(run);
+        }
+
+        void Close(List<LiveTrigger> run)
+        {
+            if (run == null || run.Count < 2) return;
+            var train = new LiveTrain(run);
+            foreach (LiveTrigger t in run) t.train = train;
+            trains.Add(train);
         }
 
         // -- coincidences: the same glitch in several detectors, as the source says (`coinc` events) --------------
@@ -386,6 +455,7 @@ namespace Picmap.Live
                 byId.Remove(triggers[0].id);
                 triggers.RemoveAt(0);
             }
+            if (gone.Count > 0) trainsDue = true;
             return gone;
         }
 
@@ -480,6 +550,34 @@ namespace Picmap.Live
     /// <summary>A coincidence: the same glitch seen by several detectors, as its source sends it. It grows while
     /// detectors' triggers come ("preliminary"), and is closed ("final") when the source says so, or when every
     /// detector's triggers are final past its GPS (their `final_to`): matched on GPS only, never on a timeout.</summary>
+    /// <summary>Blips one after another in one detector, each within the gap of the one before (see
+    /// LiveStore.Regroup): one Repeating Blips, however many blips it holds.</summary>
+    public class LiveTrain
+    {
+        public const string Name = "Repeating Blips";
+        public readonly List<LiveTrigger> blips;             // by time
+        public LiveTrain(List<LiveTrigger> blips) { this.blips = blips; }
+        public string Ifo { get { return blips[0].ifo; } }
+        public int Count { get { return blips.Count; } }
+        public LiveTrigger First { get { return blips[0]; } }
+        public LiveTrigger Last { get { return blips[blips.Count - 1]; } }
+        public double Span { get { return Last.gps - First.gps; } }
+        /// <summary>The median time between one blip and the next (s).</summary>
+        public double Spacing
+        {
+            get
+            {
+                var gaps = new List<double>();
+                for (int k = 1; k < blips.Count; k++) gaps.Add(blips[k].gps - blips[k - 1].gps);
+                gaps.Sort();
+                int m = gaps.Count / 2;
+                return gaps.Count % 2 == 1 ? gaps[m] : 0.5 * (gaps[m - 1] + gaps[m]);
+            }
+        }
+        /// <summary>"5, every 0.42 s".</summary>
+        public string Words { get { return Count + ", every " + Spacing.ToString(Spacing < 1 ? "0.00" : "0.0") + " s"; } }
+    }
+
     public class LiveCoinc
     {
         public string id, stage = "";

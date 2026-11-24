@@ -128,6 +128,15 @@ is there.
     **Confidence Goes In** (`p`). The legend counts it and the filters apply to it.
   - Detectors not in **Trained On** are marked "untrained".
   - A trigger whose novelty reaches **Novel From** stays marked.
+- **Trains of blips**: one detection cannot tell a Blip from a Repeating Blips (a Repeating Blips
+  glitch's box is one blip; both last 0.05 s, median, in Gravity Spy), so both are one blip-like kind,
+  and the repetition is found from the times.
+  - In each detector, a blip-like detection within **Blip Train Gap** seconds (2 by default) of the one
+    before joins its train; other detections between them do not break it.
+  - A train of two or more is one Repeating Blips: counted once by class, listed once at its newest blip
+    as "Repeating Blips (5, every 0.42 s)", drawn in the Repeating Blips colour. A blip alone reads Blip,
+    whatever class it was sent with. A label given by hand wins.
+  - **Blip Train Gap** 0: no trains. It is best set from the source's own gaps between blips.
 
 - **Picmap > Live > Timeline**: the whole time kept, one lane per class (plus
   "novel" and "untrained detector"), one bar per trigger of the detector shown.
@@ -357,6 +366,7 @@ python3 mock_server.py --ifos H1,L1,V1,K1 --rate 20 --password secret --propriet
 python3 mock_server.py --plain                           # only what weber has built: no bands, no refits
 python3 mock_server.py --seed 7 --seconds 24             # the same data every run, then still: for comparing screenshots
 python3 mock_server.py --refit-seconds 30                # a refit takes 30 s (its progress sent as `refit` events)
+python3 mock_server.py --blip-trains 2                   # two trains of 3 to 7 blips a minute per detector, 0.25 to 1.2 s apart
 python3 mock_server.py --bind 0.0.0.0                    # listened on from other machines, or inside a container shared by DevShare
 ```
 

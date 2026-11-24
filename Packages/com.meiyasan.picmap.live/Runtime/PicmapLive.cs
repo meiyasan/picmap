@@ -79,6 +79,8 @@ namespace Picmap.Live
         public string trainedOn = "H1,L1";
         [Tooltip("Novelty from which a trigger is marked as novel (~1 ordinary, >> 1 unlike anything known).")]
         public float novelFrom = 2f;
+        [Tooltip("Blip-like detections (Blip or Repeating Blips) in one detector, each within this many seconds of the one before, are one train: two or more are one Repeating Blips, counted and listed once. 0: no trains. To be set from the source's own gaps between blips.")]
+        public float blipTrainGap = 2f;
         [Tooltip("The reference dataset's value a trigger's cluster name goes in (to be coloured and filtered with the map's own).")]
         public string classField = "cluster_name";
         [Tooltip("The reference dataset's value holding each glitch's cluster (its number, as text).")]
@@ -495,6 +497,7 @@ namespace Picmap.Live
         void Tick()
         {
             if (this == null) return;
+            store.Regroup(blipTrainGap);
             PlacePending();
             if (Viewer != null)
             {
@@ -1613,7 +1616,7 @@ namespace Picmap.Live
         public void Label(string id, string label)
         {
             LiveTrigger t = store.Trigger(id);
-            if (t != null) t.userLabel = label;
+            if (t != null) { t.userLabel = label; store.Relabelled(); }
             if (LabelsAccepted) link.XAdd("labels", new Dictionary<string, string> { { "id", id }, { "label", label } });
             if (Changed != null) Changed();
         }
@@ -1648,6 +1651,13 @@ namespace Picmap.Live
         }
 
         /// <summary>The colour of a cluster name, as the map shows it.</summary>
+        /// <summary>A detection's colour: its class's; a train of blips', the Repeating Blips colour; a blip alone, the Blip colour.</summary>
+        public Color ColourOf(LiveTrigger t)
+        {
+            if (!string.IsNullOrEmpty(t.userLabel) || !LiveStore.BlipLike(t)) return ClassColour(t.cls);
+            return ClassColour(t.train != null ? "Repeating_Blips" : "Blip");
+        }
+
         public Color ClassColour(string cls)
         {
             PicmapViewer v = Viewer;

@@ -105,6 +105,7 @@ namespace Picmap.Live
                 if (t.coinc.Count > 0) coinc++;
                 if (t.p >= 0.5) confident++;
                 string c = ClassOf(t);
+                if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
             double worst = double.NaN;
@@ -162,6 +163,7 @@ namespace Picmap.Live
                 }
                 if (t.Preliminary) preliminary++;
                 string c = ClassOf(t);
+                if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
             double kept = double.IsNaN(s.Oldest) ? 0 : s.Newest - s.Oldest;
@@ -294,7 +296,9 @@ namespace Picmap.Live
             listRect = r;
             // (the detectors left out are not listed)
             var all = new List<LiveTrigger>();
-            foreach (LiveTrigger each in live.store.Triggers) if (compact ? Passes(each) : !Hidden(each)) all.Add(each);
+            // (a train of blips: one row, at its newest blip)
+            foreach (LiveTrigger each in live.store.Triggers)
+                if ((compact ? Passes(each) : !Hidden(each)) && (each.train == null || each.train.Last == each)) all.Add(each);
             listCount = all.Count;
             if (titled) d.Text(new Rect(r.x, r.y, r.width, Row), Upper(live.Manifest.Nouns) + ", newest first  (" + all.Count + ")", PicmapFont.Bold, Ink);
             Rect body = titled ? new Rect(r.x, r.y + Row + 2f, r.width - 8f, r.height - Row - 2f) : new Rect(r.x, r.y, r.width - 8f, r.height);
@@ -306,10 +310,10 @@ namespace Picmap.Live
             {
                 LiveTrigger t = all[all.Count - 1 - (first + k)];
                 Rect row = new Rect(body.x, body.y + k * Row, body.width, Row);
-                bool chosen = t.id == live.Selected, over = pointer.HasValue && row.Contains(pointer.Value);
+                bool chosen = t.id == live.Selected || (t.train != null && t.train.blips.Exists(b => b.id == live.Selected)), over = pointer.HasValue && row.Contains(pointer.Value);
                 if (chosen || over) d.Rect(row, chosen ? new Color(0.24f, 0.36f, 0.55f, 0.85f) : new Color(1f, 1f, 1f, 0.06f));
                 else if (k % 2 == 1) d.Rect(row, new Color(1f, 1f, 1f, 0.025f));
-                d.Rect(new Rect(row.x + 2f, row.y + 4f, 8f, 8f), live.ClassColour(t.cls));
+                d.Rect(new Rect(row.x + 2f, row.y + 4f, 8f, 8f), live.ColourOf(t));
                 string when = double.IsNaN(newest) ? t.gps.ToString("0.0") : (t.gps - newest).ToString("0.0") + " s";
                 d.Text(new Rect(row.x + 14f, row.y, 58f, Row), when, PicmapFont.Small, Dim);
                 // where: the detector that found it, then (dim) the others that saw it at the same time
@@ -323,7 +327,8 @@ namespace Picmap.Live
                 // what it is, and its band at the right, before how sure
                 float nameX = row.x + 176f, bandW = 82f, nameW = row.xMax - 52f - bandW - 6f - nameX;
                 // a preliminary one: its class may still change, said so and drawn dim
-                string label = t.Preliminary ? t.Label + "  (preliminary)" : t.Label;
+                string label = t.train != null && string.IsNullOrEmpty(t.userLabel) ? t.Label + " (" + t.train.Words + ")" : t.Label;
+                if (t.Preliminary) label += "  (preliminary)";
                 d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.novel ? Bad : Ink);
                 if (t.fHi > 0) d.Text(new Rect(row.xMax - 52f - bandW, row.y, bandW, Row), t.fLo.ToString("0") + "-" + t.fHi.ToString("0") + " Hz", PicmapFont.SmallRight, Dim);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);

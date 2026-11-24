@@ -85,7 +85,7 @@ namespace Picmap.Live
             // the triggers of the detector shown, in their classes' colours
             foreach (LiveTrigger t in live.store.Between(a, b, live.detector))
             {
-                Color c = live.ClassColour(t.cls);
+                Color c = live.ColourOf(t);
                 c.a = t.id == live.Selected ? 1f : 0.7f;
                 d.Rect(new Rect(X(t.gps) - 0.5f, r.y + 1f, 1f, r.height - 2f), c);
             }

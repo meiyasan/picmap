@@ -104,5 +104,39 @@ namespace Picmap.Live.Tests
             Assert.That(LiveManifest.Bad(four.Flag(1), bits), Is.EqualTo("injection"));
             Assert.That(LiveManifest.Bad(0u, bits), Is.EqualTo("not observing"));
         }
+
+        static LiveTrigger Glitch(LiveStore store, string ifo, double gps, string cls)
+        {
+            return store.Take(new Dictionary<string, object> { { "id", ifo + "-" + gps }, { "ifo", ifo }, { "gps", gps }, { "class", cls } }, null, 2.0);
+        }
+
+        [Test]
+        public void BlipsInARowAreOneRepeatingBlips()
+        {
+            var store = new LiveStore();
+            // H1: three blip-like ones 0.4 s apart (a Scattered Light between them does not break the train), then
+            // one 5 s later on its own; L1: one at the same time as the train, alone in its detector
+            LiveTrigger a = Glitch(store, "H1", 100.0, "Blip"), b = Glitch(store, "H1", 100.4, "Repeating_Blips");
+            Glitch(store, "H1", 100.6, "Scattered_Light");
+            LiveTrigger c = Glitch(store, "H1", 100.8, "Blip"), alone = Glitch(store, "H1", 105.8, "Blip"), other = Glitch(store, "L1", 100.2, "Blip");
+            store.Regroup(2.0);
+            Assert.That(store.Trains.Count, Is.EqualTo(1));
+            LiveTrain train = store.Trains[0];
+            Assert.That(train.blips, Is.EqualTo(new[] { a, b, c }));
+            Assert.That(train.Spacing, Is.EqualTo(0.4).Within(1e-9));
+            Assert.That(a.Label, Is.EqualTo("Repeating Blips"));
+            Assert.That(a.OwnLabel, Is.EqualTo("Blip"));
+            Assert.That(alone.train, Is.Null, "5 s after the last: a blip of its own");
+            Assert.That(alone.Label, Is.EqualTo("Blip"));
+            Assert.That(other.train, Is.Null, "another detector's blip is not part of H1's train");
+            // a lone Repeating Blips (the encoder's guess) is a blip like any other: a Blip
+            LiveTrigger lone = Glitch(store, "V1", 50, "Repeating_Blips");
+            store.Regroup(2.0);
+            Assert.That(lone.train, Is.Null);
+            Assert.That(lone.Label, Is.EqualTo("Blip"));
+            store.Regroup(0.3);
+            Assert.That(store.Trains.Count, Is.EqualTo(0), "a shorter gap than theirs: no train");
+            Assert.That(a.Label, Is.EqualTo("Blip"));
+        }
     }
 }
