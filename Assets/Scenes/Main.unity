@@ -171,7 +171,7 @@ MonoBehaviour:
   showReference: 1
   dataRoot: PicmapData_v3
   dataset: gravityspy_mj6
-  map: umap3
+  map: umap3_supervised
   colourBy: 
   filters: []
   showPictures: 0
@@ -202,7 +202,7 @@ MonoBehaviour:
   pictureSize: 0.094
   pointsGrow: 1
   showLabels: 1
-  mapSet: 
+  mapSet: own:umap_supervised
   layout: 0
   dimensions: 3
   showInside: 0
@@ -340,6 +340,7 @@ MonoBehaviour:
   keptPictureMinutes: 5
   detector: K1
   window: 8
+  homeSpan: 8
   shortestSpan: 0.25
   longestSpan: 64
   lowestFrequency: 0

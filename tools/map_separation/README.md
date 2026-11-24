@@ -16,6 +16,7 @@ Environment: a conda-forge one with umap-learn, scikit-learn and numpy (on the l
 | `fit_supervised3.py DATA_ROOT REFERENCE [OTHER ...]` | fits a 3-D supervised UMAP on all the reference's labels and adds it to the collections as the map `umap3_supervised` (group 'settings'); each `dataset.json` kept as `dataset.json.bak` |
 | `add_pca_maps.py DATA_ROOT COLLECTION [...]` | adds the feature space itself as the maps `pca2` and `pca3` (the first stored principal components, as they are), so the viewer lists the mapping "PCA" and its axes can be put on any component |
 | `render_maps.py COLLECTION OUT.png MAP [MAP ...]` | draws 3-D maps side by side, coloured by class (needs matplotlib-base) |
+| `holdout_discovery.py COLLECTION [CLASS ...]` | fits the label-taught map with one class's labels hidden, and says whether that class still forms a cluster of its own (together) or is absorbed by a known island (swallowed), against the label-free map |
 | `classifiers.py COLLECTION` | linear, MLP and gradient-boosting classifiers on the components (and the box), trained on train + val, scored on test |
 
 `COLLECTION` is a collection folder, e.g. `PicmapData_v3/gravityspy_mj6`.
@@ -24,3 +25,7 @@ Results on `gravityspy_mj6` (2026-11-24): the components 81.0 %, `umap3` 78.0 %,
 78.9 %, semi-supervised 79.2 to 79.7 %, the box alone 77.6 %, the best classifier 82.0 %. `umap2_supervised`'s
 93.7 % comes from having been taught the test glitches' labels too. The features, not the map's settings, are the
 limit; see starformer `tools/picmap_unity/FROM_LAPTOP_2026-11-24.md`.
+
+Discovery (2026-11-24): a class left unlabelled stays as much together on the label-taught map as on the label-free
+one (Whistle 84 % against 83 %, Koi Fish 71 / 71, Scattered Light 76 / 75, Tomte 77 / 76, 1080 Line 89 / 90; Helix is
+lost on both, 15 / 11), so `umap3_supervised` is the live map of `Assets/Scenes/Main.unity`.
