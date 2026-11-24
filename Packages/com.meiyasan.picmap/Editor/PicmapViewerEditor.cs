@@ -32,7 +32,9 @@ namespace Picmap
             foreach (SerializedProperty p in rest) EditorGUILayout.PropertyField(p, true);
             PicmapStyle.End();
         }
-        string mappingPicked;
+        // (not kept over a script reload: Unity keeps an Inspector alive through it and hands its text fields back
+        // empty, not null - an empty choice was then applied, and the viewer went back to its first mapping)
+        [System.NonSerialized] string mappingPicked;
         int planeTurned = -1;
 
         static string Clean(string s)
@@ -290,7 +292,7 @@ namespace Picmap
                     }
                     menu.DropDown(line);
                 }
-                if (mappingPicked != null) { setP.stringValue = mappingPicked; key = mappingPicked; mappingPicked = null; requestChanged = true; }
+                if (!string.IsNullOrEmpty(mappingPicked)) { setP.stringValue = mappingPicked; key = mappingPicked; mappingPicked = null; requestChanged = true; }
                 EditorGUI.BeginChangeCheck();
                 SerializedProperty dm = serializedObject.FindProperty("dimensions");
                 SerializedProperty lay = serializedObject.FindProperty("layout");
