@@ -6,13 +6,15 @@ own class. Test glitches never vote, so maps fitted with labels are judged on gl
 
 Environment: a conda-forge one with umap-learn, scikit-learn and numpy (on the laptop, `picmap-maps`):
 
-    conda create -n picmap-maps -c conda-forge --override-channels python=3.12 umap-learn scikit-learn numpy
+    conda create -n picmap-maps -c conda-forge --override-channels python=3.12 umap-learn scikit-learn numpy matplotlib-base
 
 | script | what it does |
 |---|---|
 | `score_maps.py COLLECTION [extra.npy ...]` | scores the collection's maps, its 50 principal components and any extra layouts; writes `scores.json` (per class, most confused pairs) |
 | `fit_variants.py COLLECTION OUT [name ...]` | fits 3-D UMAP variants of the components (label-free: neighbours, spread, metric, fewer or whitened components; semi-supervised with the test labels hidden) into `OUT/<name>.npy` |
 | `with_box.py COLLECTION` | the outline box's numbers (f_lo, f_hi, f_peak, duration, S) alone and added to the components; writes `box.npy` |
+| `fit_supervised3.py DATA_ROOT REFERENCE [OTHER ...]` | fits a 3-D supervised UMAP on all the reference's labels and adds it to the collections as the map `umap3_supervised` (group 'settings'); each `dataset.json` kept as `dataset.json.bak` |
+| `render_maps.py COLLECTION OUT.png MAP [MAP ...]` | draws 3-D maps side by side, coloured by class (needs matplotlib-base) |
 | `classifiers.py COLLECTION` | linear, MLP and gradient-boosting classifiers on the components (and the box), trained on train + val, scored on test |
 
 `COLLECTION` is a collection folder, e.g. `PicmapData_v3/gravityspy_mj6`.
