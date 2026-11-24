@@ -4,7 +4,7 @@ namespace Picmap.Live
 {
     /// <summary>The streams of each detector, a row each: its state (the producer's `state` events), when its
     /// strain, bands and wavelet tiles last came (green under 3 s, amber under 10 s, red older, grey never), how
-    /// far behind and how fast the producer works; then when triggers last came. In the Summary and the Streams tab.</summary>
+    /// far behind and how fast the producer works; then when triggers last came. In the Summary and the Live tab.</summary>
     public static class LiveStreamTable
     {
         static readonly Color Ink = new Color(0.86f, 0.88f, 0.92f);

@@ -8,7 +8,7 @@ namespace Picmap
     /// <summary>
     /// The Picmap window (the Scene view's Picmap toolbar; also Window > Picmap): its parts in tabs - the item held
     /// in the map (its picture, as large as the window), the viewer's settings, its writer, and what other packages
-    /// add (Picmap Live adds Streams: where the data come from, and the time series). The map itself stays in the
+    /// add (Picmap Live adds Live: where the data come from and its settings; the time series are Picmap > Live > Traces). The map itself stays in the
     /// Scene view, the Game view and Picmap > Map.
     /// </summary>
     public class PicmapMainWindow : EditorWindow
@@ -83,11 +83,23 @@ namespace Picmap
         /// Inspector itself only a card leading here (Card), so no setting is shown in two places.</summary>
         public static bool Hosting { get; private set; }
 
+        /// <summary>The Inspector of an object drawn here, whole, kept between draws in e. It is made again when
+        /// the object is another or was destroyed (leaving Play makes the scene's objects again), and when the object
+        /// goes while it is drawn, the windows are drawn again with the new one, never with a dead one.</summary>
+        public static void Host(UnityEngine.Object target, Type type, ref Editor e)
+        {
+            if (e != null && e.target != target) { DestroyImmediate(e); e = null; }
+            if (target == null) return;
+            Editor.CreateCachedEditor(target, type, ref e);
+            Host(e);
+            if (e != null && e.target == null) UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+        }
+
         /// <summary>An Inspector drawn here, whole.</summary>
         public static void Host(Editor e)
         {
             Hosting = true;
-            try { e.OnInspectorGUI(); }
+            try { if (e != null && e.target != null) e.OnInspectorGUI(); }
             finally { Hosting = false; }
         }
 
@@ -150,8 +162,7 @@ namespace Picmap
             if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(60f))) Selection.activeGameObject = v.gameObject;
             EditorGUILayout.EndHorizontal();
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            Editor.CreateCachedEditor(v, typeof(PicmapViewerEditor), ref viewerEditor);
-            Host(viewerEditor);
+            Host(v, typeof(PicmapViewerEditor), ref viewerEditor);
             EditorGUILayout.EndScrollView();
         }
 
@@ -168,8 +179,7 @@ namespace Picmap
                 return;
             }
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            Editor.CreateCachedEditor(writer, typeof(PicmapWriterEditor), ref writerEditor);
-            Host(writerEditor);
+            Host(writer, typeof(PicmapWriterEditor), ref writerEditor);
             EditorGUILayout.EndScrollView();
         }
 

@@ -6,9 +6,9 @@ using UnityEngine;
 namespace Picmap.Live
 {
     /// <summary>
-    /// The Picmap window's Streams tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
+    /// The Picmap window's Live tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
     /// stream, a Redis (a producer, DevShare's forward, any Redis), an archive - its state, each stream's last
-    /// arrival, the map and its refit; and under them the time series, with the player. The built-in test stream is
+    /// arrival, the map and its refit. The time series and the player are a window of their own (Picmap > Live > Traces). The built-in test stream is
     /// started and stopped here, and comes back after a script reload when it was running.
     /// </summary>
     [InitializeOnLoad]
@@ -18,8 +18,7 @@ namespace Picmap.Live
         static readonly string[] Sources = { "Built-in test stream", "Redis", "Archive" };
         static LiveTestOptions options;
         static string problem = "";
-        static readonly LiveTracesView traces = new LiveTracesView();
-        static readonly PicmapDraw draw = new PicmapDraw(), table = new PicmapDraw();
+        static readonly PicmapDraw table = new PicmapDraw();
         static Vector2 scroll;
         static PicmapMainWindow shown;
         static double lastRepaint;
@@ -27,7 +26,7 @@ namespace Picmap.Live
         static PicmapLiveStreams()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;             // an import worker runs start-up code too
-            PicmapMainWindow.AddTab("Streams", 20, Tab);
+            PicmapMainWindow.AddTab("Live", 20, Tab);
             AssemblyReloadEvents.beforeAssemblyReload += LiveTestServer.StopCurrent;   // its port free again for after the reload
             EditorApplication.quitting += LiveTestServer.StopCurrent;
             PicmapLive.Changed += Repaint;
@@ -38,14 +37,14 @@ namespace Picmap.Live
         // the tab shown again at most four times a second for the live data
         static void Repaint()
         {
-            if (shown == null || shown.Chosen != "Streams") return;
+            if (shown == null || shown.Chosen != "Live") return;
             double now = EditorApplication.timeSinceStartup;
             if (now - lastRepaint < 0.25) return;
             lastRepaint = now;
             shown.Repaint();
         }
 
-        public static void Open() { PicmapMainWindow.Open("Streams"); }
+        public static void Open() { PicmapMainWindow.Open("Live"); }
 
         /// <summary>The built-in test stream's settings, kept on this machine.</summary>
         public static LiveTestOptions Options
@@ -96,28 +95,15 @@ namespace Picmap.Live
                 if (GUILayout.Button("Add it to the Picmap Viewer", GUILayout.Width(200f))) PicmapLiveMenu.Add();
                 return;
             }
-            LivePlayerBar.Keys(live);
-            float plot = Mathf.Max(220f, w.position.height * 0.45f);
-            scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.Height(Mathf.Max(120f, w.position.height - plot - 70f)));
+            // the settings only: the time series and the player are Picmap > Live > Traces (the Player section's Traces)
+            scroll = EditorGUILayout.BeginScrollView(scroll);
             Source(live);
             Server();
             Streams(live);
             Map(live);
             // Picmap Live's own settings (player, placing, encoder): its Inspector, here
-            Editor.CreateCachedEditor(live, typeof(PicmapLiveEditor), ref liveEditor);
-            PicmapMainWindow.Host(liveEditor);
+            PicmapMainWindow.Host(live, typeof(PicmapLiveEditor), ref liveEditor);
             EditorGUILayout.EndScrollView();
-
-            // the time series, from wherever they come, with the player
-            GUILayout.Space(4f);
-            EditorGUILayout.BeginHorizontal();
-            LivePlayerBar.Draw(live, false);
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(LivePlayerBar.State(live), EditorStyles.miniLabel);
-            EditorGUILayout.EndHorizontal();
-            if (Event.current.type == EventType.MouseMove) w.Repaint();
-            Rect r = GUILayoutUtility.GetRect(100f, plot, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            LiveDrawGui.Show(traces, live, draw, r, w);
         }
 
         static int SourceOf(PicmapLive live)
@@ -284,7 +270,7 @@ namespace Picmap.Live
     using UnityEditor.Toolbars;
     using UnityEngine.UIElements;
 
-    /// <summary>The Picmap toolbar's Streams button: the Picmap window on its Streams tab.</summary>
+    /// <summary>The Picmap toolbar's Live button: the Picmap window on its Live tab.</summary>
     [EditorToolbarElement(Id, typeof(SceneView))]
     class PicmapStreamsButton : EditorToolbarButton
     {
@@ -303,8 +289,8 @@ namespace Picmap.Live
                     lx = x; ly = y;
                 }
             });
-            tooltip = "Picmap Live: streams - where the data come from, each stream's state, the map, and the time series";
-            clicked += () => PicmapMainWindow.Open("Streams");
+            tooltip = "Picmap Live: where the data come from, each stream's state, the map, and its settings";
+            clicked += () => PicmapMainWindow.Open("Live");
         }
     }
 

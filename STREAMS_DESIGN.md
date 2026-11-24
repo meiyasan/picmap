@@ -121,7 +121,7 @@ nor depends on it, and contains no ROOT, so Picmap can be sold on its own.
    **Status (2026-10-19):** built.
    - **Test server:** `Runtime/TestServer/`; checked end to end in batch mode with Picmap Live's own
      client (data, real strips, triggers, coincidences, stats, a refit to v2, a rename, MONITOR).
-   - **Window:** the Picmap window with its Viewer, Writer and Streams tabs, opened from the Scene view's
+   - **Window:** the Picmap window with its Item, Viewer, Writer and Live tabs, opened from the Scene view's
      Picmap toolbar (map, pen, wave and mast icons; also Window > Picmap); it compiles, and has not
      been seen on screen yet.
 2. **The manifest, with the `reference` and `flags` views,** on the mock first, then weber.

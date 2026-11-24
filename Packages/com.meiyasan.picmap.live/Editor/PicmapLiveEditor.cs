@@ -13,13 +13,14 @@ namespace Picmap.Live
         public override void OnInspectorGUI()
         {
             PicmapLive l = (PicmapLive)target;
+            if (l == null) return;                              // its object destroyed (leaving Play): nothing to show
             serializedObject.Update();
             string state = l.State == LiveRedis.State.Open ? "open · " + l.Mode + " · " + string.Join(" ", l.Detectors)
                          : l.State == LiveRedis.State.Off ? "off" : "connecting" + (l.Problem.Length > 0 ? " · " + l.Problem : "");
             bool archive = l.source == PicmapLive.Source.Archive;
             if (archive) state = l.ArchiveNote.Length > 0 ? "archive · " + l.ArchiveNote : "archive";
-            if (!PicmapMainWindow.Hosting) { PicmapMainWindow.Card(state, "Streams"); return; }
-            // the source is the Streams tab's own section, above this one in the window
+            if (!PicmapMainWindow.Hosting) { PicmapMainWindow.Card(state, "Live"); return; }
+            // the source is the Live tab's own section, above this one in the window
             LiveStore s = l.store;
             int kept = double.IsNaN(s.Oldest) ? 0 : (int)(s.Newest - s.Oldest);
             if (PicmapStyle.Section("live.player", "Player", l.detector + " · " + (l.Following ? "live" : "browsing") + " · " + kept + " s kept", "The detector shown, the traces' span, how much is kept to browse."))

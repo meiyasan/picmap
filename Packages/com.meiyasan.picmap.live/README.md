@@ -49,13 +49,14 @@ the mock, or weber through the tunnel below).
 - **mast:** the built-in test stream, lit while it runs (a click starts or stops it).
 
 A choice there is the viewer's own setting: undone with Undo, saved with the scene. The map, pen and wave
-icons open the **Picmap window** on that tab (also Window > Picmap). Its Streams tab has
+icons open the **Picmap window** on that tab (also Window > Picmap). Its Live tab has
 these sections:
 - **Source:** the built-in test stream, a Redis (host, port, password file), or an archive.
 - **Built-in Test Stream:** start / stop, its options and its log.
 - **Streams:** each detector's streams and when each last came.
 - **Map:** the version, new events towards the next refit, a refit under way, and **Refit now**.
-- Under them, the time series with the player.
+- Picmap Live's own settings: Player, Zoom and scales, State vector, Placing, Encoder.
+The time series and the player are a window of their own, **Picmap > Live > Traces** (also the Player section's Traces button).
 
 **What a source's streams are** comes from its manifest, the Redis hash `picmap:manifest`: one field per
 stream, a JSON object giving
@@ -177,7 +178,7 @@ it is) and holds:
 - the viewer on the `glitches_ssl` map, with Picmap Live;
 - the Canvas in columns (below), its words set in the scene ("Glitches found");
 - the built-in test stream (`PicmapLiveTestStream`), started in Play mode and in a build. In edit mode,
-  start it from the Streams tab.
+  start it from the Live tab.
 
 Its Live points at 127.0.0.1:6380; point it at a real stream instead, and the panels follow.
 
@@ -196,7 +197,7 @@ way, so it looks and behaves the same everywhere. The recommended set-up:
 
 - **The map's scene holds the map only**: the viewer and Picmap Live, no Canvas.
 - **For working on it** (edit mode), **Picmap > Live > Workspace**:
-  - the Picmap window on its Streams tab, and the Live windows docked together: Traces, Wavelet,
+  - the Picmap window on its Live tab, and the Live windows docked together: Traces, Wavelet,
     Summary, Trigger, Clusters, Timeline, Player;
   - in the Scene view, the player (**Picmap Live**) and the legend as overlays: overlays hold settings
     and controls only, the plots are in windows.

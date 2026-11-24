@@ -109,11 +109,12 @@ namespace Picmap.Live
         }
     }
 
-    /// <summary>Picmap > Live > Traces: the traces panel (LiveTracesView) in a window, its options in the
-    /// toolbar above it. Click: the cursor there; click a mark: that trigger; drag: back or forth in time.</summary>
+    /// <summary>Picmap > Live > Traces: the time series (LiveTracesView) as large as the window, the player above
+    /// them; their settings are in the Picmap window's Live tab. Click: the cursor there; click a mark: that
+    /// trigger; drag: back or forth in time; the wheel: the span sideways, a lane's scale up and down.</summary>
     public class PicmapLiveTracesWindow : PicmapLivePanel
     {
-        [SerializeField] LiveTracesView view = new LiveTracesView();
+        readonly LiveTracesView view = new LiveTracesView();
         readonly PicmapDraw draw = new PicmapDraw();
 
         [MenuItem("Picmap/Live/Traces", false, 81)]
@@ -123,20 +124,14 @@ namespace Picmap.Live
 
         protected override void Body()
         {
-            Event e = Event.current;
-            if (e.type == EventType.MouseMove) Repaint();                 // the readout follows the mouse
+            if (Event.current.type == EventType.MouseMove) Repaint();     // the readout follows the mouse
+            GUILayout.Space(2f);
             EditorGUILayout.BeginHorizontal();
             LivePlayerBar.Draw(live, false);
-            GUILayout.Space(12);
-            for (int k = 0; k < LiveTracesView.Series.Length; k++) view.shown[k] = GUILayout.Toggle(view.shown[k], LiveTracesView.Series[k], EditorStyles.miniButton, GUILayout.Width(64));
-            view.showCwt = GUILayout.Toggle(view.showCwt, "CWT", EditorStyles.miniButton, GUILayout.Width(50));
-            GUILayout.Space(10);
-            view.separate = GUILayout.Toolbar(view.separate ? 1 : 0, new[] { "overlaid", "separate" }, EditorStyles.miniButton, GUILayout.Width(130)) == 1;
             GUILayout.FlexibleSpace();
-            GUILayout.Label(LivePlayerBar.State(live) + "  ·  " + live.window.ToString("0") + " s shown", EditorStyles.miniLabel);
+            GUILayout.Label(LivePlayerBar.State(live), EditorStyles.miniLabel);
             EditorGUILayout.EndHorizontal();
-
-            Rect all = GUILayoutUtility.GetRect(100, 100, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            Rect all = GUILayoutUtility.GetRect(100f, 100f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             LiveDrawGui.Show(view, live, draw, all, this);
         }
     }

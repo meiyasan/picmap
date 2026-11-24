@@ -56,13 +56,13 @@ namespace Picmap.Live
         public static void CanvasHere() { Selection.activeGameObject = Make(); }
 
         /// <summary>Picmap > Live > Workspace: the editor set for working on the map - the Picmap window on its
-        /// Streams tab, the Live windows docked together, and in the Scene view the player and the legend as
+        /// Live tab, the Live windows docked together, and in the Scene view the player and the legend as
         /// overlays (settings and controls only: the plots are in windows).</summary>
         [MenuItem("Picmap/Live/Workspace", false, 89)]
         public static void Workspace()
         {
             PicmapLiveMenu.All();
-            PicmapMainWindow.Open("Streams");
+            PicmapMainWindow.Open("Live");
             SceneView sv = SceneView.lastActiveSceneView;
             if (sv == null) return;
             foreach (string id in new[] { "picmap-live-player", "picmap-legend" })

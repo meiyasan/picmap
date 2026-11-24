@@ -362,7 +362,7 @@ namespace Picmap.Live
         public PicmapViewer Viewer
         {
             // its own object's viewer; on an object of its own, the scene's (the one shown)
-            get { if (viewer == null) viewer = GetComponent<PicmapViewer>(); if (viewer == null) viewer = PicmapViewer.Showing; return viewer; }
+            get { if (this == null) return null; if (viewer == null) viewer = GetComponent<PicmapViewer>(); if (viewer == null) viewer = PicmapViewer.Showing; return viewer; }
         }
 
         void OnEnable()
