@@ -531,6 +531,7 @@ namespace Picmap.Live
             // a count or a class pressed: the map shows those detections alone, the reference glitches hidden; put
             // back when the choice is cleared (unless the map had been cleared before: then it stays so)
             bool filtered = listPart.view.Filtered;
+            v.liveMarkerHidden = filtered;       // no circle round the newest one while a part is shown: it is not what is looked at
             if (filtered && !v.itemsHidden) { v.HideItems(true); hiddenByFilter = true; }
             else if (!filtered && hiddenByFilter) { v.HideItems(false); hiddenByFilter = false; }    // (even before its hiding took effect: it comes a frame later)
             lastAgain = 0; Again();

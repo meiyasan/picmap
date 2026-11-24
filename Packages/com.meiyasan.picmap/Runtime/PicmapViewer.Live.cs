@@ -82,6 +82,9 @@ namespace Picmap
 
         /// <summary>The item added while running that is held (by id): drawn large and white, framed. Null: none.</summary>
         public string LiveHeld { get; private set; }
+        /// <summary>The circle round the held item left out (a screen showing a chosen part of the items, where the
+        /// one held is only the newest, not what is looked at).</summary>
+        [NonSerialized] public bool liveMarkerHidden;
         string liveHover;
 
         /// <summary>One item added while running held (null: none), as selected elsewhere; not told back.</summary>
@@ -126,7 +129,7 @@ namespace Picmap
             if (liveItems.Count == 0) return;
             Quaternion r = Rot();
             int k;
-            if (LiveHeld != null && liveIndex.TryGetValue(LiveHeld, out k) && LiveOnMap(liveItems[k])) Marker(place(r * LiveAt(liveItems[k])));
+            if (!liveMarkerHidden && LiveHeld != null && liveIndex.TryGetValue(LiveHeld, out k) && LiveOnMap(liveItems[k])) Marker(place(r * LiveAt(liveItems[k])));
             liveHover = mouseOverMap && hover < 0 ? PickLive(place, mouse, 9f, out float _) : null;
             if (liveHover == null || !liveIndex.TryGetValue(liveHover, out k)) return;
             LiveItem item = liveItems[k];
