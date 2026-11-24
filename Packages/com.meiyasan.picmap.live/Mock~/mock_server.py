@@ -584,6 +584,15 @@ class Mock(MiniRedis):
                                         cwt=json.dumps(dict(rows=ROWS, cols_per_s=COLS, f_lo=F_LO, f_hi=F_HI, betas=[3, 30, 300], s_floor=S_FLOOR, s_sat=S_SAT)),
                                         reference=json.dumps(dict(collection=ref.collection, map=ref.map, map_version=1)),
                                         labels=1 if args.labels else 0)
+        # a replay put on another run's clock (weber's --shift): its detectors announced, their coincidences not physical
+        for part in (args.shift or "").split(","):
+            if "=" in part:
+                ifo, sec = part.split("=", 1)
+                self.hashes["live:meta"]["shift:" + ifo.strip()] = float(sec)
+        # preliminary, then final triggers (--stages): those sent as preliminary, waiting for their final pass
+        self.pending = []
+        self.coincs = {}                    # first trigger's id -> {ids, gps}: coincidences not final yet
+        self.retracted = set()
         # what the streams are, for a display that knows none by name (Picmap's LiveManifest)
         log_axis = dict(label="frequency", units="Hz", scale="log", **{"from": 1, "to": 8192})
         man = {"_": json.dumps(dict(version=1, noun="glitch", nouns="glitches", group="detector", groups="detectors", about="made-up LIGO-like data: the Picmap mock")),
@@ -936,6 +945,71 @@ class Mock(MiniRedis):
                 draw_glitch(tile, COLS, ROWS, g, t0, t0 + 1)
         return bytes(strain), bytes(bands), bytes(tile)
 
+    async def final(self, entry, info):
+        """A trigger as final: sent (again, under its id), placed, counted towards the next refit."""
+        tid = entry["id"]
+        if self.args.stages > 0:
+            entry = dict(entry, stage="final")
+        await self.xadd("triggers", entry, TRIGGERS_LEN)
+        self.live_xyz[tid] = tuple(info["xyz"])
+        self.live_cluster[tid] = int(entry["cluster"])
+        while len(self.live_xyz) > 5000:
+            self.live_xyz.popitem(last=False)
+        self.added_since_fit += 1
+        self.hashes["live:meta"]["added_since_fit"] = self.added_since_fit
+        if self.args.auto_refit and self.added_since_fit >= self.args.refit_after:
+            asyncio.ensure_future(self.refit())
+        if self.args.stages == 0:
+            coinc = json.loads(entry["coinc"])
+            if coinc:
+                await self.xadd("events", dict(kind="coinc", ids=json.dumps([tid] + coinc)), 10_000)
+
+    async def coinc_of(self, entry, stage):
+        """A coincidence (--stages): under the id of its first trigger, its triggers so far (those not retracted),
+        its stage; sent again as it grows, shrinks or becomes final."""
+        coinc = json.loads(entry["coinc"])
+        if not coinc:
+            return
+        first = coinc[0]
+        for key, had in self.coincs.items():          # (a wave goes on from detector to detector: one coincidence)
+            if first in had["ids"]:
+                first = key
+                break
+        c = self.coincs.setdefault(first, dict(ids=[first], gps=entry["gps"]))
+        if entry["id"] not in c["ids"]:
+            c["ids"].append(entry["id"])
+        await self.send_coinc(first, stage)
+
+    async def send_coinc(self, first, stage):
+        c = self.coincs[first]
+        ids = [i for i in c["ids"] if i not in self.retracted]
+        await self.xadd("events", dict(kind="coinc", id="coinc-" + first, ids=json.dumps(ids), stage=stage, gps=round(c["gps"], 4)), 10_000)
+
+    async def final_pass(self, final_to):
+        """Every preliminary trigger whose future data are now there: final, or (one in twenty) retracted; then the
+        coincidences all of whose triggers are past final_to are final too."""
+        due = [p for p in self.pending if p[0] <= final_to]
+        self.pending = [p for p in self.pending if p[0] > final_to]
+        touched = set()
+        for gps, entry, info in due:
+            tid = entry["id"]
+            if random.random() < 0.05:
+                self.retracted.add(tid)
+                await self.xadd("triggers", dict(id=tid, ifo=entry["ifo"], gps=entry["gps"], stage="retracted"), TRIGGERS_LEN)
+            else:
+                await self.final(entry, info)
+            for key, had in self.coincs.items():
+                if tid in had["ids"]:
+                    touched.add(key)
+        for first in touched:
+            c = self.coincs.get(first)
+            if c is None:
+                continue
+            waiting = any(p[1]["id"] in c["ids"] for p in self.pending)
+            await self.send_coinc(first, "preliminary" if waiting else "final")
+            if not waiting:
+                del self.coincs[first]
+
     async def run(self):
         tick = 0
         self.next_wave = self.gps0 + 10
@@ -1006,21 +1080,27 @@ class Mock(MiniRedis):
                         self.set("glitch:%s:strip" % tid, png(512, 128, strip), PNG_TTL)
                         for v in VIEWS:
                             self.set("glitch:%s:view:%s" % (tid, v), png(512, 512, self.view(g, float(v), 512, tid)), PNG_TTL)
-                    await self.xadd("triggers", entry, TRIGGERS_LEN)
                     self.made[ifo] += 1
-                    self.live_xyz[tid] = tuple(info["xyz"])
-                    self.live_cluster[tid] = int(entry["cluster"])
-                    while len(self.live_xyz) > 5000:
-                        self.live_xyz.popitem(last=False)
-                    self.added_since_fit += 1
-                    self.hashes["live:meta"]["added_since_fit"] = self.added_since_fit
-                    if self.args.auto_refit and self.added_since_fit >= self.args.refit_after:
-                        asyncio.ensure_future(self.refit())
-                    coinc = json.loads(entry["coinc"])
-                    if coinc:
-                        await self.xadd("events", dict(kind="coinc", ids=json.dumps([tid] + coinc)), 10_000)
-                await self.xadd("events", dict(kind="stats", ifo=ifo, gps=t0 + 1, seconds=round(random.uniform(0.6, 0.75), 3), triggers=self.made[ifo],
-                                               lag=round(2 + random.uniform(0.5, 1.0), 2)), 10_000)
+                    if self.args.stages > 0:
+                        # found on a little future data: sent at once as preliminary (the student's class, no place on
+                        # the map), then again under the same id once its future data are there (final_pass)
+                        prelim = {k: v for k, v in entry.items() if k not in ("xyz", "pcs", "neighbors", "map_version")}
+                        prelim["stage"] = "preliminary"
+                        prelim["conf"] = round(entry["conf"] * random.uniform(0.7, 1.0), 3)
+                        await self.xadd("triggers", prelim, TRIGGERS_LEN)
+                        self.pending.append((entry["gps"], entry, info))
+                        await self.coinc_of(entry, "preliminary")
+                    else:
+                        await self.final(entry, info)
+                stats = dict(kind="stats", ifo=ifo, gps=t0 + 1, seconds=round(random.uniform(0.6, 0.75), 3), triggers=self.made[ifo],
+                             lag=round(2 + random.uniform(0.5, 1.0), 2))
+                if self.args.stages > 0:
+                    # its triggers are final up to here; the whole delay is the wait for the future data and the work
+                    stats["final_to"] = round(t0 + 1 - self.args.stages, 3)
+                    stats["latency"] = round(stats["lag"] + self.args.stages, 2)
+                await self.xadd("events", stats, 10_000)
+            if self.args.stages > 0:
+                await self.final_pass(t0 + 1 - self.args.stages)
             if self.args.map_every and time.time() - last_map > self.args.map_every:
                 last_map = time.time()
                 asyncio.ensure_future(self.refit())
@@ -1064,6 +1144,9 @@ async def main():
     ap.add_argument("--channels", type=int, default=3, help="channels of the bands and planes of the wavelet tiles (3: the three betas; 6: six Q planes...)")
     ap.add_argument("--seed", type=int, default=None, help="the same glitches at the same times every run (for comparing screenshots)")
     ap.add_argument("--seconds", type=int, default=0, help="stop producing after this many seconds of data (0: never)")
+    ap.add_argument("--stages", type=float, default=0, help="seconds of future data before a trigger is final: each is sent "
+                    "first as preliminary, then final (or, one in twenty, retracted); coincidences grow, then are final (0: each sent once, final)")
+    ap.add_argument("--shift", default="", help="detectors put on another run's clock, e.g. K1=-3600,G1=-3600 (live:meta shift:<IFO>)")
     ap.add_argument("--auto-refit", action="store_true", help="refit by itself when that many have come (else only when asked)")
     args = ap.parse_args()
     if args.seed is not None:

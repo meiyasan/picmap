@@ -200,6 +200,9 @@ namespace Picmap.Live
             redis.Added += Requested;
         }
 
+        // the planes sent each second (bands: a min and a max each; cwt: a picture's red, green and blue), named from this count
+        const int Planes = 3;
+
         // what the streams are, for a display that knows none by name (LiveManifest): GW words, as this is a GW sample
         void WriteManifest()
         {
@@ -214,8 +217,8 @@ namespace Picmap.Live
             {
                 m["strain:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "series" }, { "group", ifo }, { "label", "strain (whitened)" }, { "units", "σ" }, { "layout", "minmax" } }));
                 m["bands:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "series" }, { "group", ifo }, { "label", "what each beta sees above the noise" }, { "units", "σ" },
-                                                                                       { "channels", new List<object> { "R β=3", "G β=30", "B β=300" } }, { "layout", "minmax" } }));
-                m["cwt:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "tiles" }, { "group", ifo }, { "label", "CWT" }, { "channels", new List<object> { "β=3", "β=30", "β=300" } }, { "axis", logAxis } }));
+                                                                                       { "channels", new List<object>(LiveManifest.DefaultChannels(Planes, true)) }, { "layout", "minmax" } }));
+                m["cwt:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "tiles" }, { "group", ifo }, { "label", "CWT" }, { "channels", new List<object>(LiveManifest.DefaultChannels(Planes, false)) }, { "axis", logAxis } }));
                 m["qscan:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "reference" }, { "group", ifo }, { "label", "Q-transform (made up)" }, { "format", "png" }, { "axis", logAxis } }));
                 m["state:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "flags" }, { "group", ifo }, { "label", "state vector" },
                     { "bits", new List<object> { new Dictionary<string, object> { { "name", "observing" }, { "good", true } }, new Dictionary<string, object> { { "name", "hardware injection" }, { "good", false } } } } }));

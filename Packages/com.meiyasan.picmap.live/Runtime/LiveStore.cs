@@ -59,6 +59,13 @@ namespace Picmap.Live
         public int mapVersion = 1;    // the fit it was placed in: its xyz and cluster are that fit's
         public string userLabel;      // what the user said it is (sent to the server)
         public string gravityspyId;   // the source's own, when the glitch is one of the Gravity Spy catalogue's
+        /// <summary>Its stage as the source sends it: "preliminary" (found on a little future data: its box and class
+        /// may change, no place on the map yet), "final", or "" (a source that sends each trigger once, final).
+        /// The same id sent again replaces it; "retracted" removes it.</summary>
+        public string stage = "";
+        public bool Preliminary { get { return stage == "preliminary"; } }
+        [System.NonSerialized] public bool counted;
+        public string coincId;        // the coincidence it is part of (its source's id), or null   // counted once towards the next refit (its first place on the map)
 
         /// <summary>Its Gravity Spy ID: the catalogue's when the source gives one (`gravityspy_id`), else one made
         /// here in the same form - ten letters and digits - from what the detection is (its detector and time), so
@@ -136,6 +143,7 @@ namespace Picmap.Live
             spectra.Clear();
             triggers.Clear();
             byId.Clear();
+            coincs.Clear();
             Newest = double.NaN;
             fromSeconds = false;
             newestMs.Clear();
@@ -212,6 +220,9 @@ namespace Picmap.Live
             LiveTrigger t;
             bool known = byId.TryGetValue(id, out t);
             if (!known) t = new LiveTrigger { id = id };
+            // sent again (preliminary, then final): its time may have moved, so it is put in its place again
+            if (known && h.Num("gps") != t.gps) { triggers.Remove(t); known = false; byId.Remove(id); }
+            t.stage = h.Str("stage");
             t.ifo = h.Str("ifo");
             t.gps = h.Num("gps");
             List<object> span = h.List("t"), band = h.List("f"), xyz = h.List("xyz"), nb = h.List("neighbors");
@@ -263,6 +274,59 @@ namespace Picmap.Live
         }
 
         /// <summary>The other detectors that saw the same thing at the same time ("L1 + V1"), "" when none.</summary>
+        /// <summary>A trigger taken back by its source ("retracted"): gone from the store, and from the others'
+        /// coincidences. False when it was not kept.</summary>
+        public bool Remove(string id)
+        {
+            if (id == null || !byId.TryGetValue(id, out LiveTrigger t)) return false;
+            byId.Remove(id);
+            triggers.Remove(t);
+            foreach (string other in t.coinc) { LiveTrigger o = Trigger(other); if (o != null) o.coinc.Remove(id); }
+            return true;
+        }
+
+        // -- coincidences: the same glitch in several detectors, as the source says (`coinc` events) --------------
+
+        readonly Dictionary<string, LiveCoinc> coincs = new Dictionary<string, LiveCoinc>();
+        public IEnumerable<LiveCoinc> Coincs { get { return coincs.Values; } }
+        public LiveCoinc Coinc(string id) { return id != null && coincs.TryGetValue(id, out LiveCoinc c) ? c : null; }
+
+        /// <summary>A coincidence as sent (again): its triggers now, its stage, its GPS. The triggers it had and no longer
+        /// has are unjoined (returned, as pairs, for the map); one with fewer than two triggers is let go.</summary>
+        public List<KeyValuePair<string, string>> TakeCoinc(string cid, List<string> ids, string stage, double gps)
+        {
+            var parted = new List<KeyValuePair<string, string>>();
+            coincs.TryGetValue(cid, out LiveCoinc c);
+            if (c != null)
+                foreach (string a in c.ids)
+                    if (!ids.Contains(a))
+                        foreach (string b in c.ids)
+                        {
+                            if (a == b) continue;
+                            LiveTrigger ta = Trigger(a), tb = Trigger(b);
+                            if (ta != null) ta.coinc.Remove(b);
+                            if (tb != null) tb.coinc.Remove(a);
+                            parted.Add(new KeyValuePair<string, string>(a, b));
+                        }
+            if (ids.Count < 2) { coincs.Remove(cid); return parted; }
+            if (c == null) { c = new LiveCoinc { id = cid }; coincs[cid] = c; }
+            c.ids.Clear(); c.ids.AddRange(ids);
+            c.stage = stage;
+            if (double.IsNaN(gps)) { gps = double.NaN; foreach (string a in ids) { LiveTrigger t = Trigger(a); if (t != null && (double.IsNaN(gps) || t.gps < gps)) gps = t.gps; } }
+            c.gps = gps;
+            foreach (string a in ids)
+            {
+                LiveTrigger t = Trigger(a);
+                if (t == null) continue;
+                foreach (string b in ids) if (b != a && !t.coinc.Contains(b)) t.coinc.Add(b);
+                t.coincId = cid;
+            }
+            return parted;
+        }
+
+        /// <summary>The coincidence a trigger is part of, or null.</summary>
+        public LiveCoinc CoincOf(LiveTrigger t) { return t != null ? Coinc(t.coincId) : null; }
+
         public string Also(LiveTrigger t)
         {
             var names = new List<string>();
@@ -411,5 +475,15 @@ namespace Picmap.Live
             else for (int k = triggers.Count - 1; k >= 0; k--) if (triggers[k].gps < t - 1e-6 && (ifo == null || triggers[k].ifo == ifo)) return triggers[k];
             return null;
         }
+    }
+
+    /// <summary>A coincidence: the same glitch seen by several detectors, as its source sends it. It grows while
+    /// detectors' triggers come ("preliminary"), and is closed ("final") when the source says so, or when every
+    /// detector's triggers are final past its GPS (their `final_to`): matched on GPS only, never on a timeout.</summary>
+    public class LiveCoinc
+    {
+        public string id, stage = "";
+        public double gps;
+        public readonly List<string> ids = new List<string>();
     }
 }

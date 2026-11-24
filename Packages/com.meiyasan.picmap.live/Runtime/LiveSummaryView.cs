@@ -143,7 +143,7 @@ namespace Picmap.Live
         {
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
-            int novel = 0, common = 0;
+            int novel = 0, common = 0, pending = 0, unphysical = 0, preliminary = 0;
             var kinds = new List<string>();
             var perKind = new Dictionary<string, int>();
             var byClass = new Dictionary<string, int>();
@@ -154,7 +154,13 @@ namespace Picmap.Live
                 if (!perKind.ContainsKey(kind)) { perKind[kind] = 0; if (kind.Length > 0) kinds.Add(kind); }
                 perKind[kind]++;
                 if (t.novel) novel++;
-                if (t.coinc.Count > 0) common++;
+                if (t.coinc.Count > 0)
+                {
+                    common++;
+                    if (live.Pending(s.CoincOf(t))) pending++;
+                    if (!live.Physical(t)) unphysical++;
+                }
+                if (t.Preliminary) preliminary++;
                 string c = ClassOf(t);
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
@@ -165,16 +171,20 @@ namespace Picmap.Live
             // (1.5x: half again faster than real time; under 1x it falls behind)
             double slowest = double.NaN;
             foreach (string g in live.Detectors) { double wk = live.Work(g); if (!double.IsNaN(wk) && wk > 0 && (double.IsNaN(slowest) || wk > slowest)) slowest = wk; }
-            if (!double.IsNaN(slowest) && !double.IsNaN(live.Cursor)) where = "processing " + Speed(slowest) + "  ·  " + where;
-            d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, live.Following ? (double.IsNaN(slowest) || slowest < 1.0 ? Good : Bad) : Dim);
+            bool silent = live.Following && live.Silent;        // the source stopped: said, in red, in place of "live"
+            if (silent) where = PicmapLive.SilenceText(live.Silence);
+            else if (!double.IsNaN(slowest) && !double.IsNaN(live.Cursor)) where = "processing " + Speed(slowest) + "  ·  " + where;
+            d.Text(new Rect(x, y + 2f, w, 16f), where, PicmapFont.SmallTopRight, silent ? Bad : live.Following ? (double.IsNaN(slowest) || slowest < 1.0 ? Good : Bad) : Dim);
             y += 24f;
             // the numbers that matter, large: one per kind of thing found, then what several detectors share and
             // what is like nothing known
             var tiles = new List<(string big, string what, Color c, string key)>();
             perKind.TryGetValue("", out int usual);
-            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : ""), Ink, ""));
+            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : "") + (preliminary > 0 ? ", " + preliminary + " preliminary" : ""), Ink, ""));
             foreach (string kind in kinds) tiles.Add((perKind[kind].ToString(), kind + (perKind[kind] == 1 ? "" : "s"), Wave, kind));
-            tiles.Add((common.ToString(), "common to several " + live.Manifest.GroupNouns, Ink, "\ncommon"));
+            // (still growing: some detector's triggers not final up to their time; with a time-shifted detector: not physical)
+            tiles.Add((common.ToString() + (pending > 0 ? " (" + pending + " pending)" : ""),
+                       "common to several " + live.Manifest.GroupNouns + (unphysical > 0 ? ", " + unphysical + " not physical" : ""), Ink, "\ncommon"));
             tiles.Add((novel.ToString(), "unlike any known class", novel > 0 ? Bad : Ink, "\nnovel"));
             float tile = w / tiles.Count, th = area.height >= 300f ? 56f : area.height >= 220f ? 42f : 32f;
             PicmapFont big = area.height >= 300f ? PicmapFont.Huge : area.height >= 220f ? PicmapFont.Big : PicmapFont.Title;
@@ -197,13 +207,40 @@ namespace Picmap.Live
             groupRows.Clear();
             var perGroup = new Dictionary<string, int>();
             foreach (LiveTrigger t in s.Triggers) perGroup[t.ifo] = perGroup.TryGetValue(t.ifo, out int had) ? had + 1 : 1;
-            // two columns, filled down then across; more than the room holds scroll with the wheel
-            int cols = w >= 380f ? 2 : 1, count = live.Detectors.Count;
+            // each line's words first, so the columns are chosen by what they hold: two when every line fits in
+            // half the width, else one; when one is still too narrow, the shorter "84 · 2.6 s · 1.5x"
+            int count = live.Detectors.Count;
+            var words = new string[count]; var tails = new string[count]; var shorts = new string[count]; var colours = new Color[count];
+            float wordW = 0f, tailW = 0f, shortW = 0f;
+            for (int k = 0; k < count; k++)
+            {
+                string ifo = live.Detectors[k];
+                float age = live.SilenceOf(ifo);
+                bool data = !float.IsNaN(age) && age < PicmapLive.SilentAfter, stopped = !float.IsNaN(age) && !data, off = hide != null && hide.Contains(ifo);
+                // its state as the time series show it: the state vector at the cursor (none sent: "receiving")
+                LiveState st = live.StateAt(ifo, double.IsNaN(live.Cursor) ? s.Newest : live.Cursor);
+                string said = st == LiveState.Unknown ? "receiving" : StateWord(live, ifo, st);
+                words[k] = off ? "left out" : stopped ? "no data " + Mathf.FloorToInt(age) + " s" : !data ? "no data" : said;
+                colours[k] = off ? Off : stopped ? Bad : !data ? Off : st == LiveState.Unknown ? Dim : PicmapLive.StateColour(st);
+                perGroup.TryGetValue(ifo, out int n);
+                double lag = live.Lag(ifo); double work = live.Work(ifo);
+                bool lagged = !off && !double.IsNaN(lag), worked = !off && work > 0;
+                string shifted = live.Shifted(ifo) ? "time-shifted  ·  " : "";
+                tails[k] = shifted + n + " found" + (lagged ? "  ·  " + lag.ToString("0.0") + " s behind" : "") + (worked ? "  ·  " + Speed(work) : "");
+                shorts[k] = (shifted.Length > 0 ? "shifted · " : "") + n + (lagged ? " · " + lag.ToString("0.0") + " s" : "") + (worked ? " · " + Speed(work) : "");
+                wordW = Mathf.Max(wordW, d.Size(words[k], PicmapFont.Small).x);
+                tailW = Mathf.Max(tailW, d.Size(tails[k], PicmapFont.Small).x);
+                shortW = Mathf.Max(shortW, d.Size(shorts[k], PicmapFont.Small).x);
+            }
+            const float Head = 60f, Space = 12f;                    // the square and the name; between the parts
+            float need = Head + wordW + Space + tailW;
+            int cols = count > 1 && (w - 16f) / 2f >= need ? 2 : 1;
+            float colW = (w - (cols - 1) * 16f) / cols;
+            bool brief = colW < need;
             int rowsAll = (count + cols - 1) / cols;
             int rowsShown = Mathf.Clamp(rowsAll, 1, 4);
             groupScroll = Mathf.Clamp(groupScroll, 0f, Mathf.Max(0, rowsAll - rowsShown));
             int firstRow = Mathf.FloorToInt(groupScroll);
-            float colW = (w - (cols - 1) * 16f) / cols;
             groupRect = new Rect(x - 4f, y, w + 8f, rowsShown * GroupRow);
             groupRowsAll = rowsAll; groupRowsShown = rowsShown;
             for (int k = 0; k < count; k++)
@@ -211,21 +248,15 @@ namespace Picmap.Live
                 int row = k / cols, col = k % cols;
                 if (row < firstRow || row >= firstRow + rowsShown) continue;
                 string ifo = live.Detectors[k];
+                bool off = hide != null && hide.Contains(ifo);
                 float gx = x + col * (colW + 16f), gy = y + (row - firstRow) * GroupRow;
-                float age = live.Age("strain:" + ifo);
-                bool data = age >= 0f && age < 5f, observing = live.Observing(ifo), off = hide != null && hide.Contains(ifo);
-                string word = off ? "left out" : !data ? "no data" : !live.StateKnown(ifo) ? "receiving" : observing ? "observing" : "not observing";
-                Color c = off || !data ? Off : observing ? Good : Bad;
                 Rect line = new Rect(gx - 4f, gy, colW + 8f, GroupRow);
                 if (pointer.HasValue && line.Contains(pointer.Value)) d.Rect(line, new Color(1f, 1f, 1f, 0.06f));
-                d.Rect(new Rect(gx, gy + 5f, 10f, 10f), c);
+                d.Rect(new Rect(gx, gy + 5f, 10f, 10f), colours[k]);
                 d.Text(new Rect(gx + 16f, gy, 44f, GroupRow), ifo, PicmapFont.Title, off ? Off : Ink);
-                d.Text(new Rect(gx + 60f, gy + 2f, 100f, GroupRow), word, PicmapFont.Small, off ? Off : c);
-                perGroup.TryGetValue(ifo, out int n);
-                double lag = live.Lag(ifo);
-                string tail = n + " found" + (!off && !double.IsNaN(lag) ? "  ·  " + lag.ToString("0.0") + " s behind" : "")
-                            + (!off && live.Work(ifo) > 0 ? "  ·  " + Speed(live.Work(ifo)) : "");
-                d.Text(new Rect(gx + 160f, gy + 2f, colW - 160f, GroupRow), tail, PicmapFont.SmallTopRight, off ? Off : Dim);
+                d.Text(new Rect(gx + Head, gy + 2f, wordW + 4f, GroupRow), words[k], PicmapFont.Small, colours[k]);
+                float tx = gx + Head + wordW + Space;
+                d.Text(new Rect(tx, gy + 2f, Mathf.Max(0f, gx + colW - tx), GroupRow), brief ? shorts[k] : tails[k], PicmapFont.SmallTopRight, off ? Off : Dim);
                 groupRows.Add(new KeyValuePair<Rect, string>(line, ifo));
             }
             if (rowsAll > rowsShown)
@@ -242,6 +273,15 @@ namespace Picmap.Live
             float listW = both ? w * 0.6f - 8f : w;
             List(live, d, new Rect(x, y, listW, area.yMax - 8f - y), pointer, false);
             if (both) Clusters(live, d, byClass, new Rect(x + w * 0.6f + 8f, y, w * 0.4f - 8f, area.yMax - 8f - y));
+        }
+
+        // a state in one or two words, from the bits' names: "observing", "locked", "not locked"
+        static string StateWord(PicmapLive live, string ifo, LiveState st)
+        {
+            if (st == LiveState.Observing) return live.StateWords(ifo, st).ToLowerInvariant();
+            string w = live.StateWords(ifo, st).ToLowerInvariant();
+            int comma = w.IndexOf(',');
+            return comma > 0 ? w.Substring(0, comma) : w;
         }
 
         static readonly Color Wave = new Color(1f, 0.85f, 0.4f);
@@ -273,12 +313,18 @@ namespace Picmap.Live
                 string when = double.IsNaN(newest) ? t.gps.ToString("0.0") : (t.gps - newest).ToString("0.0") + " s";
                 d.Text(new Rect(row.x + 14f, row.y, 58f, Row), when, PicmapFont.Small, Dim);
                 // where: the detector that found it, then (dim) the others that saw it at the same time
+                // (a coincidence still waiting: the detectors it waits for, with "?"; with a time-shifted one: not physical)
                 string also = live.store.Also(t);
+                List<string> awaited = live.AwaitedBy(live.store.CoincOf(t));
+                bool physical = live.Physical(t);
                 d.Text(new Rect(row.x + 72f, row.y, 26f, Row), t.ifo, PicmapFont.Small, Ink);
-                if (also.Length > 0) d.Text(new Rect(row.x + 98f, row.y, 74f, Row), Cut(d, "+ " + also, 74f), PicmapFont.Small, Dim);
+                string with = (also.Length > 0 ? "+ " + also : "") + (awaited.Count > 0 ? " " + string.Join(" ", awaited) + "?" : "") + (!physical ? " (shifted)" : "");
+                if (with.Length > 0) d.Text(new Rect(row.x + 98f, row.y, 74f, Row), Cut(d, with.Trim(), 74f), PicmapFont.Small, physical ? Dim : Off);
                 // what it is, and its band at the right, before how sure
                 float nameX = row.x + 176f, bandW = 82f, nameW = row.xMax - 52f - bandW - 6f - nameX;
-                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, t.Label, nameW), PicmapFont.Small, t.novel ? Bad : Ink);
+                // a preliminary one: its class may still change, said so and drawn dim
+                string label = t.Preliminary ? t.Label + "  (preliminary)" : t.Label;
+                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.novel ? Bad : Ink);
                 if (t.fHi > 0) d.Text(new Rect(row.xMax - 52f - bandW, row.y, bandW, Row), t.fLo.ToString("0") + "-" + t.fHi.ToString("0") + " Hz", PicmapFont.SmallRight, Dim);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);
                 rows.Add(new KeyValuePair<Rect, string>(row, t.id));

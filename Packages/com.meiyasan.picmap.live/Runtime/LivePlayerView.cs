@@ -24,7 +24,7 @@ namespace Picmap.Live
         /// <summary>Where the cursor is, in a few words: "H1 · paused · GPS 1437300103.25 · −4.8 s".</summary>
         public static string StateText(PicmapLive live)
         {
-            string what = live.Following ? "live" : live.Playing ? "playing ×" + live.Speed : "paused";
+            string what = live.Following ? (live.Silent ? PicmapLive.SilenceText(live.Silence) : "live") : live.Playing ? "playing ×" + live.Speed : "paused";
             return live.detector + "  ·  " + what + "  ·  GPS " + (double.IsNaN(live.Cursor) ? "-" : live.Cursor.ToString("0.00")) +
                    (live.Following || double.IsNaN(live.Cursor) ? "" : "  ·  " + (live.Cursor - live.store.Newest).ToString("0.0") + " s");
         }
@@ -44,8 +44,9 @@ namespace Picmap.Live
             Button(d, next, false, next.Contains(at), true); Next(d, next);
             x += 3 * B + Gap;
             back = new Rect(x, y, 40f, H);
-            Button(d, back, live.Following, back.Contains(at), !live.Following);
-            d.Text(back, "live", PicmapFont.BoldCentre, live.Following ? Dim : Ink);
+            bool lit = live.Following && !live.Silent;               // a stopped source is not live, even followed
+            Button(d, back, lit, back.Contains(at), !live.Following);
+            d.Text(back, "live", PicmapFont.BoldCentre, lit ? Dim : Ink);
             x += 40f + 2f;
             speed = new Rect(x, y, 40f, H);
             Button(d, speed, false, speed.Contains(at), true);

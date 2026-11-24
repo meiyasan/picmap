@@ -114,6 +114,22 @@ nor depends on it, and contains no ROOT, so Picmap can be sold on its own.
    (float32, or float64 with `bytes` 8: a strain PSD in 1/Hz is below what a float32 holds) spaced evenly along the stream's `axis` (log or linear, `from` - `to`); it stands until the next one.
    Drawn for every group on one log-log plot in the map's place (the PSD button).
 6. **`map`**: refit progress (already proposed as `refit` events), and the map's points.
+7. **Stages** (planned on weber, 2026-11-24; the display and the mock take them now):
+   - **A trigger's `stage`**: `preliminary` (found on a little future data: the student's class, no `xyz` yet), then the
+     same `id` again with `final` (place, class, neighbours), or `retracted` (gone: off the list, the map and the
+     counts). None: each trigger is sent once, final. A trigger sent again replaces the one kept, and counts once
+     towards the next refit. Preliminary ones are dashed in the time series and the timeline, "(preliminary)" in the list.
+   - **A `coinc` event**: `ids` (its triggers so far), `id` (the coincidence's own, the same each time it is sent
+     again), `stage` (`preliminary` while it may grow or shrink, `final`), `gps`. Triggers it no longer holds are
+     unjoined. Without `id` it is named from its triggers, as before.
+   - **`stats`**: `final_to` (the GPS up to which a detector's triggers are final) and `latency` (the whole delay,
+     shown as that detector's "s behind" in place of `lag`). A preliminary coincidence is pending while some
+     detector's `final_to` is before its GPS: matched on GPS only, closed on `final_to`, never on a timeout. The
+     list names the detectors it waits for ("H1?"); the count reads "306 (12 pending)".
+   - **`live:meta shift:<IFO>`**: seconds a replay was moved by; non-zero, the detector reads "time-shifted" and its
+     coincidences are counted as not physical (software injections excepted).
+   - **The mock**: `--stages SECONDS` sends each trigger as preliminary, then final after SECONDS of data (one in
+     twenty retracted), coincidences growing, `final_to` and `latency`; `--shift IFO=SECONDS` announces a shift.
 
 ## Order of work (proposed)
 

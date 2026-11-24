@@ -30,7 +30,7 @@ H1  L1  V1  K1   (one reader per detector, in parallel; or GWF files / a directo
      -> 12-channel picture: Morse CWT beta 3 / 30 / 300 (R / G / B) x fixed windows 0.5 / 1 / 2 / 4 s
      -> self-supervised encoder (512 numbers) -> PCA 50 -> map position, cluster, novelty
      -> coincidences between detectors
-  -> Redis on weber (port 6390, localhost only) --SSH tunnel--> the laptop
+  -> Redis on weber (port 6391, localhost only) --SSH tunnel--> the laptop
   -> Unity: Picmap Live (you)
 ```
 
@@ -158,7 +158,7 @@ the project, in StreamingAssets, in a build, in logs or in an error message. No 
 
 ## Connecting to weber (when its producer runs)
 
-On the laptop: `ssh -N -L 6380:localhost:6390 fermi-weber` (weber's Redis listens on 6390; 6380 locally,
+On the laptop: `ssh -N -L 6380:localhost:6391 fermi-weber` (weber's Redis listens on 6391; 6380 locally,
 in case a local Redis already uses 6379); connect Unity to `localhost:6380`. The reference collection (`glitches_ssl`,
 the self-supervised map of the isolated glitches) will be exported in Picmap's format and copied
 with `scp`.

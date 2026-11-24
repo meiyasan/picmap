@@ -118,6 +118,7 @@ namespace Picmap.Live
                     float x = X(t.gps) - track.x;
                     // the usual thing: the lane's lower two thirds; anything else: its whole height
                     float top = special ? y0 + 1f : y0 + laneH * 0.34f;
+                    if (t.Preliminary) { LiveTracesView.Dashed(d, x, top, y0 + laneH - 1f, c); continue; }     // (it may still change)
                     d.Line(x, top, x, y0 + laneH - 1f, c);
                     if (special || t.id == live.Selected) d.Line(x + 1f, top, x + 1f, y0 + laneH - 1f, c);
                 }

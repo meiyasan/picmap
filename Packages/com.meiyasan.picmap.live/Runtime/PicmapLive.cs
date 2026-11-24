@@ -174,8 +174,9 @@ namespace Picmap.Live
         string referenceCollection = "", referenceMap = "";
         int mapVersion;
         int connectionsSeen;
-        string hostUsed;
-        int portUsed;
+        float silentDrawn;
+        string hostUsed, hostWas;                         // the server read now; the one read last (kept while off)
+        int portUsed, portWas;
         float lastTick;
 
         // the cursor: following the newest data (live), or held where the user put it (browse)
@@ -202,6 +203,50 @@ namespace Picmap.Live
         public int MapVersion { get { return mapVersion; } }
         public long Received { get { return link.Received; } }
         public double Lag(string ifo) { double v; return lag.TryGetValue(ifo, out v) ? v : double.NaN; }
+        /// <summary>The GPS up to which a detector's triggers are final (its `stats` `final_to`); NaN when the source
+        /// does not say (then every trigger is taken as final when it comes).</summary>
+        public double FinalTo(string ifo) { double v; return finalTo.TryGetValue(ifo, out v) ? v : double.NaN; }
+        readonly Dictionary<string, double> finalTo = new Dictionary<string, double>();
+
+        /// <summary>Triggers taken back by the source ("retracted") since connecting.</summary>
+        public int Retracted { get; private set; }
+
+        /// <summary>The detectors a coincidence still waits for: those whose triggers are not yet final up to its GPS
+        /// (their `final_to` before it). None when it is final, or when the source gives no `final_to`.</summary>
+        public List<string> AwaitedBy(LiveCoinc c)
+        {
+            var who = new List<string>();
+            if (c == null || c.stage == "final" || c.stage == "") return who;
+            foreach (string g in ifos) { double f = FinalTo(g); if (!double.IsNaN(f) && f < c.gps) who.Add(g); }
+            return who;
+        }
+
+        /// <summary>A coincidence that may still change: sent as preliminary, and some detector not yet final up to
+        /// its GPS. Closed on GPS only (every detector's final_to past it), never on a timeout: a detector that stops
+        /// moves its final_to past the gap.</summary>
+        public bool Pending(LiveCoinc c)
+        {
+            if (c == null || c.stage != "preliminary") return false;
+            bool anySaid = false;
+            foreach (string g in ifos) { double f = FinalTo(g); if (double.IsNaN(f)) continue; anySaid = true; if (f < c.gps) return true; }
+            return !anySaid;               // (no final_to from any detector: pending until the source says final)
+        }
+
+        /// <summary>Seconds a detector's replay was moved by (`live:meta shift:<IFO>`), 0 for none.</summary>
+        public double Shift(string ifo) { double v; return shift.TryGetValue(ifo, out v) ? v : 0.0; }
+        public bool Shifted(string ifo) { return Shift(ifo) != 0.0; }
+        readonly Dictionary<string, double> shift = new Dictionary<string, double>();
+
+        /// <summary>A coincidence that means something: false when one of its detectors is time-shifted (put on another
+        /// run's clock), except for software injections, which are made in each detector's data.</summary>
+        public bool Physical(LiveTrigger t)
+        {
+            if (t == null) return true;
+            if (t.kind == "software injection") return true;
+            if (Shifted(t.ifo)) return t.coinc.Count == 0;
+            foreach (string o in t.coinc) { LiveTrigger ot = store.Trigger(o); if (ot != null && Shifted(ot.ifo)) return false; }
+            return true;
+        }
         /// <summary>Seconds the producer works on each second of a detector's data (smoothed): below 1, it keeps up.</summary>
         public double Work(string ifo) { double v; return work.TryGetValue(ifo, out v) ? v : double.NaN; }
         /// <summary>Triggers the producer has found in a detector's data since it started (its own count).</summary>
@@ -336,6 +381,35 @@ namespace Picmap.Live
         /// "events"); below 0: never since connecting.</summary>
         public float Age(string stream) { float t; return seen.TryGetValue(stream, out t) ? Time.realtimeSinceStartup - t : -1f; }
 
+        /// <summary>Seconds without data after which a source is shown as stopped ("no data for N s", "live" off):
+        /// more than a producer's gaps between bursts (weber's G1 sends up to 8 s apart).</summary>
+        public const float SilentAfter = 10f;
+
+        /// <summary>Seconds since a detector's streams last brought anything; NaN while none has come since connecting.</summary>
+        public float SilenceOf(string ifo)
+        {
+            float best = float.NaN, now = Time.realtimeSinceStartup;
+            string tail = ":" + ifo;
+            foreach (var kv in seen) if (kv.Key.EndsWith(tail)) { float a = now - kv.Value; if (float.IsNaN(best) || a < best) best = a; }
+            return best;
+        }
+
+        /// <summary>Seconds since any detector last brought anything (the liveliest one's); NaN while none has come.</summary>
+        public float Silence
+        {
+            get
+            {
+                float best = float.NaN;
+                foreach (string g in ifos) { float a = SilenceOf(g); if (!float.IsNaN(a) && (float.IsNaN(best) || a < best)) best = a; }
+                return best;
+            }
+        }
+
+        /// <summary>The source has stopped: something came once, and nothing for SilentAfter seconds now.</summary>
+        public bool Silent { get { float s = Silence; return !float.IsNaN(s) && s >= SilentAfter; } }
+
+        public static string SilenceText(float seconds) { return "no data for " + Mathf.FloorToInt(seconds) + " s"; }
+
         string Meta(string key, string or = "")
         {
             string v;
@@ -458,7 +532,9 @@ namespace Picmap.Live
             bool connect = Running;          // (not without Play, when the screen is to run only while the game plays)
             if (connect && (hostUsed != host || portUsed != port || link.Now == LiveRedis.State.Off))
             {
-                hostUsed = host; portUsed = port;
+                // another server: nothing of the one before is kept (its detectors, seconds, triggers, map points)
+                if (hostWas != null && (hostWas != host || portWas != port)) Forget();
+                hostUsed = hostWas = host; portUsed = portWas = port;
                 link.CatchUpSeconds = (int)(keptMinutes * 60f);
                 link.CatchUpPictures = (int)Mathf.Min(keptPictureMinutes * 60f, 32f);
                 link.Start(host, port, Password());
@@ -493,6 +569,8 @@ namespace Picmap.Live
             // the cursor left outside what is kept (the source started again, or the time it stood at was let go): live again
             if (!Following && !double.IsNaN(Cursor) && !double.IsNaN(store.Newest) && (Cursor > store.Newest + 2.0 || Cursor < store.Oldest - 2.0)) { Follow(); any = true; }
             else if (Step(dt)) any = true;
+            // a stopped source: drawn again each second, so "no data for N s" counts
+            if (Silent && now - silentDrawn >= 1f) { silentDrawn = now; any = true; }
             if (any)
             {
                 // (the pictures round the cursor stay, however old: they are what is looked at)
@@ -508,10 +586,24 @@ namespace Picmap.Live
         void SwitchSource()
         {
             sourceUsed = source;
+            Forget();
+            if (source == Source.Archive)
+                pictures.fetch = (path, done) => { Task.Run(() => { byte[] b = null; try { if (File.Exists(path)) b = File.ReadAllBytes(path); } catch (Exception) { } done(b); }); return true; };
+            else pictures.fetch = (key, done) => { link.Get(key, done); return true; };
+        }
+
+        /// <summary>Everything shown so far let go and the link closed: a new source, or another server (even at the
+        /// same address, a tunnel taking a stopped test stream's port), begins from nothing.</summary>
+        public void Forget()
+        {
             link.Stop();
             hostUsed = null;
+            hostWas = null;
             archiveRead = null;
             meta = null;
+            lastSecond.Clear();
+            AbandonRefit("");
+            addedSinceFit = 0; askAgainFrom = 0;
             store.Clear();
             asked.Clear();
             waiting.Clear();
@@ -520,12 +612,19 @@ namespace Picmap.Live
             ifos.Clear();
             clusterNames.Clear();
             renaming.Clear();
+            observing.Clear();
+            seen.Clear();
+            finalTo.Clear();
+            lag.Clear();
+            shift.Clear();
+            Retracted = 0;
+            stateOf.Clear();
+            pendingPlaces = null;
+            mapVersion = 0;
             Selected = null;
             Follow();
             if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
-            if (source == Source.Archive)
-                pictures.fetch = (path, done) => { Task.Run(() => { byte[] b = null; try { if (File.Exists(path)) b = File.ReadAllBytes(path); } catch (Exception) { } done(b); }); return true; };
-            else pictures.fetch = (key, done) => { link.Get(key, done); return true; };
+            if (Changed != null) Changed();
         }
 
         /// <summary>The archive read again (its folder may have new triggers).</summary>
@@ -716,6 +815,9 @@ namespace Picmap.Live
         void ReadMeta()
         {
             ReadList(Meta("ifos"), ifos);
+            shift.Clear();
+            foreach (string g in ifos)
+                if (double.TryParse(Meta("shift:" + g, "0"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sh) && sh != 0.0) shift[g] = sh;
             Dictionary<string, object> r = LiveJson.Parse(Meta("reference", "{}")) as Dictionary<string, object>;
             referenceCollection = r.Str("collection");
             referenceMap = r.Str("map");
@@ -807,7 +909,21 @@ namespace Picmap.Live
             }
             else if (s == "triggers")
             {
-                LiveTrigger t = store.Take(TriggerHeader(e), TrainedOn(), novelFrom);
+                Dictionary<string, object> th = TriggerHeader(e);
+                if (th.Str("stage") == "retracted")
+                {
+                    // taken back by its source: gone from the list, the map, the counts and the coincidences
+                    string id = th.Str("id");
+                    if (store.Remove(id))
+                    {
+                        if (Viewer != null) Viewer.RemoveLive(id);
+                        waiting.RemoveAll(w => w.id == id);
+                        if (Selected == id) Selected = null;
+                        Retracted++;
+                    }
+                    return;
+                }
+                LiveTrigger t = store.Take(th, TrainedOn(), novelFrom);
                 if (t.cluster >= 0) t.cls = t.clusterName = NameOf(t.cluster);      // its cluster's name now, not when it was placed
                 if (!classes.Contains(t.cls)) classes.Add(t.cls);
                 if (e.history) { if (Viewer != null && t.hasXyz) Viewer.MoveLive(t.id, referenceMap, t.xyz); }
@@ -820,7 +936,13 @@ namespace Picmap.Live
                 if (e.catchUp && kind != "stats") { }          // events from before: only their stats (how the producer goes) are still news
                 else if (kind == "stats")
                 {
-                    lag[ifo] = e.Num("lag", double.NaN);
+                    // how far behind its data are: the whole delay (`latency`, data to trigger) when the source gives
+                    // it, else its own lag; each detector its own (weber: K1 about 29 s, G1 37-42 s)
+                    double latency = e.Num("latency", double.NaN);
+                    lag[ifo] = !double.IsNaN(latency) ? latency : e.Num("lag", double.NaN);
+                    // up to where its triggers are final (preliminary ones may still change before it)
+                    double fin = e.Num("final_to", double.NaN);
+                    if (!double.IsNaN(fin)) finalTo[ifo] = fin;
                     double sec = e.Num("seconds", double.NaN);
                     if (!double.IsNaN(sec)) work[ifo] = work.TryGetValue(ifo, out double was) && !double.IsNaN(was) ? 0.9 * was + 0.1 * sec : sec;
                     double n = e.Num("triggers", double.NaN);
@@ -830,19 +952,19 @@ namespace Picmap.Live
                 else if (kind == "state") observing[ifo] = e.Num("observing", 1) > 0;
                 else if (kind == "coinc")
                 {
-                    List<object> ids = LiveJson.Parse(e.Str("ids", "[]")) as List<object>;
-                    if (ids != null)
-                        foreach (object a in ids)
-                        {
-                            LiveTrigger t = store.Trigger(a as string);
-                            if (t == null) continue;
-                            foreach (object b in ids)
-                            {
-                                if (b as string == t.id) continue;
-                                if (!t.coinc.Contains(b as string)) t.coinc.Add(b as string);
-                                if (Viewer != null) Viewer.LinkLive(t.id, b as string);       // joined on the map
-                            }
-                        }
+                    // the same glitch in several detectors: `ids` its triggers so far; sent again under the same `id` as
+                    // detectors' triggers come or vanish ("preliminary"), then "final" (none: a source that sends each
+                    // once, final, its id made from its triggers)
+                    List<object> got = LiveJson.Parse(e.Str("ids", "[]")) as List<object>;
+                    var ids = new List<string>();
+                    if (got != null) foreach (object a in got) if (a is string id && !ids.Contains(id)) ids.Add(id);
+                    var sorted = new List<string>(ids); sorted.Sort(StringComparer.Ordinal);
+                    string cid = e.Str("id", "");
+                    if (cid.Length == 0) cid = string.Join("+", sorted);
+                    foreach (var part in store.TakeCoinc(cid, ids, e.Str("stage"), e.Num("gps", double.NaN)))
+                        if (Viewer != null) Viewer.UnlinkLive(part.Key, part.Value);
+                    if (Viewer != null)
+                        foreach (string a in ids) foreach (string b in ids) if (a != b) Viewer.LinkLive(a, b);       // joined on the map
                 }
                 else if (kind == "map") { mapCame = true; Refitted((int)e.Num("map_version", mapVersion + 1)); }
                 else if (kind == "names") namesDue = true;
@@ -912,7 +1034,8 @@ namespace Picmap.Live
             if (!t.hasXyz) return;
             // placed, never refitted: after enough new ones the producer is asked once to fit the map again
             // (the ones read back on connecting came before: the producer's own count says how many those are)
-            if (isNew) addedSinceFit++;
+            if (isNew && !t.counted) addedSinceFit++;           // (a final sent again, or after its preliminary, counts once)
+            t.counted = true;
             if (askRefit && !refitAsked && AddedSinceFit >= RefitAfter && AddedSinceFit >= askAgainFrom) RequestRefit();
             if (v == null) return;
             // While the screen follows the data, the cursor is "now": a detection still ahead of it (the stream

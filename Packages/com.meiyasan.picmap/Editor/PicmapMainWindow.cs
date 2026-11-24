@@ -88,7 +88,9 @@ namespace Picmap
         /// goes while it is drawn, the windows are drawn again with the new one, never with a dead one.</summary>
         public static void Host(UnityEngine.Object target, Type type, ref Editor e)
         {
-            if (e != null && e.target != target) { DestroyImmediate(e); e = null; }
+            // (by reference: leaving Play makes the scene's objects again under the same instance ids, so == takes the
+            // dead one for the new one and Unity's cache would keep an Inspector of nothing)
+            if (e != null && (e.target == null || !ReferenceEquals(e.target, target))) { DestroyImmediate(e); e = null; }
             if (target == null) return;
             Editor.CreateCachedEditor(target, type, ref e);
             Host(e);

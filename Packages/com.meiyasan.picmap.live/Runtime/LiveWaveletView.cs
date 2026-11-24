@@ -85,7 +85,7 @@ namespace Picmap.Live
                 d.Picture(planes[i], pic, uv, false);
             }
             live.SourceBand(live.detector, out double lo, out double hi);            // the pictures' band: 1 Hz to fs/2
-            for (int i = 0; i < ks.Length; i++) { LiveAxes.Frequency(d, planes[i], lo, hi); if (ks[i] >= 0) LiveCwtPicture.PlaneName(d, planes[i], ks[i]); }
+            for (int i = 0; i < ks.Length; i++) { LiveAxes.Frequency(d, planes[i], lo, hi); if (ks[i] >= 0) LiveCwtPicture.PlaneName(d, planes[i], LiveCwtPicture.PlaneNameOf(live, live.detector, ks[i]), LiveCwtPicture.Hues[ks[i]]); }
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
             Rect pl0 = plot;
             Func<double, float> X = t => pl0.x + (float)((t - start) / span) * pl0.width;
@@ -191,7 +191,7 @@ namespace Picmap.Live
                         d.Picture(r, v, new Rect(0, 0, 1, 1), false, tint);
                     }
                     else d.Text(new Rect(r.x + 4, r.y + 4, r.width - 8, 18), state == "loading" ? "loading..." : state, PicmapFont.Small, PicmapDraw.Own);
-                    if (k == 0 && ks[j] >= 0) LiveCwtPicture.PlaneName(d, r, ks[j]);
+                    if (k == 0 && ks[j] >= 0) LiveCwtPicture.PlaneName(d, r, LiveCwtPicture.PlaneNameOf(live, live.detector, ks[j]), LiveCwtPicture.Hues[ks[j]]);
                     if (j == ks.Length - 1) d.Text(new Rect(r.x, r.yMax + 2, side, 16), Views[k] + " s", PicmapFont.SmallCentre, PicmapDraw.Own);
                 }
             }

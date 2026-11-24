@@ -488,6 +488,7 @@ namespace Picmap.Live
             {
                 if (v.itemsHidden) v.HideItems(false);
                 else { v.ClearLive(); v.HideItems(true); }
+                hiddenByFilter = false;          // (Clear decides now)
             }
             MapClears++;
             MapChanged();
@@ -527,8 +528,15 @@ namespace Picmap.Live
             // the detections follow the list's own choice (its words for a class are not all the dataset's)
             v.liveFilterExempt = field;
             v.RefilterLive();
+            // a count or a class pressed: the map shows those detections alone, the reference glitches hidden; put
+            // back when the choice is cleared (unless the map had been cleared before: then it stays so)
+            bool filtered = listPart.view.Filtered;
+            if (filtered && !v.itemsHidden) { v.HideItems(true); hiddenByFilter = true; }
+            else if (!filtered && hiddenByFilter) { v.HideItems(false); hiddenByFilter = false; }    // (even before its hiding took effect: it comes a frame later)
             lastAgain = 0; Again();
         }
+
+        bool hiddenByFilter;                 // the reference glitches hidden by a choice in the list, not by Clear
 
         static string SameName(string c) { return (c ?? "").Replace('_', ' ').Trim().ToLowerInvariant(); }
 
@@ -784,7 +792,7 @@ namespace Picmap.Live
             if (liveButton != null && live != null)
             {
                 string state = LiveState(live);
-                string wanted = state == "off" ? "OFF" : state == "behind" ? "GO LIVE" : state == "replay" ? "REPLAY" : "LIVE";
+                string wanted = state == "off" ? "OFF" : state == "behind" ? "GO LIVE" : state == "replay" ? "REPLAY" : state == "silent" ? "NO DATA" : "LIVE";
                 if (state != liveFor || liveButton.text != wanted)
                 {
                     liveFor = state;
@@ -792,6 +800,7 @@ namespace Picmap.Live
                     liveButton.EnableInClassList("behind", state == "behind");
                     liveButton.EnableInClassList("replay", state == "replay");
                     liveButton.EnableInClassList("live", state == "live");
+                    liveButton.EnableInClassList("silent", state == "silent");
                 }
             }
             if (clock != null)
@@ -806,11 +815,13 @@ namespace Picmap.Live
         string liveFor;
 
         /// <summary>What the live button says: "live" (following a live stream), "replay" (following a replayed
-        /// one), "behind" (held at an earlier time, or playing through it), "off" (not connected, or not running without Play).</summary>
+        /// one), "behind" (held at an earlier time, or playing through it), "silent" (following, but nothing has come for
+        /// PicmapLive.SilentAfter seconds: the source stopped), "off" (not connected, or not running without Play).</summary>
         public static string LiveState(PicmapLive live)
         {
             if (!live.Running || live.State != LiveRedis.State.Open) return "off";
             if (!live.Following) return "behind";
+            if (live.Silent) return "silent";
             return live.Mode == "replay" || live.Mode == "archive" ? "replay" : "live";
         }
 

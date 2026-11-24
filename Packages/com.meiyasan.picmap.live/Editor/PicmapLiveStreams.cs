@@ -132,6 +132,10 @@ namespace Picmap.Live
                     live.source = PicmapLive.Source.Producer;
                     if (now == 0) { live.host = "127.0.0.1"; live.port = Options.port; if (LiveTestServer.Current == null) StartServer(); }
                 }
+                // a Redis or an archive chosen: the built-in test stream stopped, so it is not what is read (it listens
+                // on 6380, the tunnel's own port), and what it sent is let go with it (PicmapLive.Forget)
+                if (now != 0 && LiveTestServer.Current != null) StopServer();
+                live.Forget();
                 src = now;
             }
             if (src == 1)
@@ -163,6 +167,13 @@ namespace Picmap.Live
                 if (GUILayout.Button("Read again", EditorStyles.miniButton, GUILayout.Width(72f))) live.ReloadArchive();
                 EditorGUILayout.EndHorizontal();
             }
+            if (src == 1 && LiveTestServer.Current != null && live.port == Options.port && Local(live.host))
+            {
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.HelpBox("The built-in test stream listens on " + live.host + ":" + live.port + ": this reads it, not a tunnel to that port.", MessageType.Warning);
+                if (GUILayout.Button("Stop it", GUILayout.Width(60f), GUILayout.Height(38f))) StopServer();
+                EditorGUILayout.EndHorizontal();
+            }
             if (live.Proprietary) EditorGUILayout.HelpBox("LVK proprietary data: nothing received is written anywhere.", MessageType.Warning);
             if (src != 2)
             {
@@ -175,6 +186,8 @@ namespace Picmap.Live
             }
             PicmapStyle.End();
         }
+
+        static bool Local(string host) { return host == "127.0.0.1" || host == "localhost" || host == "::1"; }
 
         static void Server()
         {

@@ -102,11 +102,10 @@ is there.
   - Dragging the slider browses; **live** follows the newest data again.
   - The Scene view overlay (**Overlays > Picmap Live**) says where the cursor is, switches
     the detector and holds the same buttons and slider, beside the map.
-- **Picmap > Live > Traces**: the whitened strain (the true time series), what each beta sees in it
-  above the noise (R, G, B), and the wavelet picture (CWT), on one time axis, as the driver-action
-  viewer shows its three axes and its CWT.
-  - **overlaid** (default): the strain and R, G, B in one lane, the same zero and scale (±10 σ), the
-    strain under and the betas over it, all half transparent; **separate**: one lane each.
+- **Picmap > Live > Traces**: the screen's left block in a window, with the editor's own controls: tabs for
+  **Time series**, **CWT** and **Q-transform**; a switch per detector (every detector in lanes; one stays); a
+  switch per channel, a line of its colour under it; the player. The views are the screen's own
+  (`LiveTracesView`, its lanes as wavelet pictures, `LiveReferenceView`).
   - Live, the plots glide: a play-head runs with the clock about 1.2 s behind the newest data (which
     comes a second at a time) and eases back in step at each second. Measured with Unity in front: each
     frame's step equals the time between frames to 0.9 ms (median), no jump. An editor in the background
@@ -260,13 +259,13 @@ The client is a small RESP2 one over a socket (`Runtime/LiveRedis.cs`): nothing 
 To weber, two ways. The password stays in `~/.config/picmap/redis.pass` (mode 600, never in the
 project) and AUTH is sent either way:
 
-- **An SSH tunnel:** `ssh -N -L 6380:localhost:6390 fermi-weber`, then host `localhost`, port 6380.
+- **An SSH tunnel:** `ssh -N -L 6380:localhost:6391 fermi-weber`, then host `localhost`, port 6380 (weber's Redis listens on 6391; 6390 is another user's). The built-in test stream listens on 6380 too: stop it first, or Picmap Live says so.
 - **Through DevShare**, with no tunnel of one's own; see `../../DEVSHARE_PLAN.md`.
   - **On weber:** `devshare share --keep FILE --duration none` shares the Redis under a name, for
-    example `redis.weber.test`, port 6390. The Redis is declared by hand in its `devshare.toml`:
-    `{ host = "redis.weber.test", port = 6390, target = "127.0.0.1:6390" }`.
+    example `redis.weber.test`, port 6391. The Redis is declared by hand in its `devshare.toml`:
+    `{ host = "redis.weber.test", port = 6391, target = "127.0.0.1:6391" }`.
   - **On the Mac:** join it once, with `devshare join` or the DevShare app. In Picmap Live, set
-    host `redis.weber.test`, port 6390.
+    host `redis.weber.test`, port 6391.
   - **After a lost link:** DevShare rejoins by itself, and Picmap Live reconnects within seconds.
   - **When the name does not resolve,** Picmap Live says "no computer named redis.weber.test: not
     joined to the DevShare session, or it has ended?".
@@ -277,10 +276,10 @@ project) and AUTH is sent either way:
 - **DevShare's SSH route** (Mac app only, no session, no relay; the simplest on your own Mac):
   1. **On weber:** put a `devshare.toml` in a folder, for example `~/picmap`:
      `[environments.picmap]`, `kind = "service"`,
-     `services = [{ host = "redis.weber.local", port = 6390, target = "127.0.0.1:6390" }]`.
+     `services = [{ host = "redis.weber.local", port = 6391, target = "127.0.0.1:6391" }]`.
   2. **In the DevShare app:** + → **Watch a server folder…** → `fermi-weber:~/picmap`. It goes
      through your ssh config, so through the jump host too, and forwards weber's Redis to the Mac.
-  3. **In Picmap Live:** host `127.0.0.1`, port 6390. The port must be free on the Mac, and the app
+  3. **In Picmap Live:** host `127.0.0.1`, port 6391. The port must be free on the Mac, and the app
      must be running.
 - **With the producer stopped,** the data kept in Redis still loads: the last kept minutes of every
   stream, the triggers, the browsing. The Summary shows each stream's age in red, as nothing new

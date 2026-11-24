@@ -13,7 +13,6 @@ namespace Picmap.Live
     [Serializable]
     public class LiveTracesView : LiveView
     {
-        public static readonly string[] Series = { "strain", "channel 1", "channel 2", "channel 3" };      // (a source names its own in its manifest)
         public static readonly Color[] SeriesColour = { new Color(0.92f, 0.93f, 0.96f), new Color(1f, 0.38f, 0.34f), new Color(0.35f, 0.92f, 0.45f), new Color(0.42f, 0.6f, 1f) };
         static readonly float[] Scale = { 10f, 6f, 6f, 6f };       // each one's half-height alone: fixed, never fitted to the panel
         const float Overlaid = 10f;                                // all of them together: one scale, the strain's
@@ -106,9 +105,14 @@ namespace Picmap.Live
         {
             if (k == 0) return "strain";
             int n = Channels(live, ifo);
-            List<string> names = live.Manifest.Channels("bands:" + ifo);
-            if (names.Count == n && names[k - 1].Length > 0) return names[k - 1];
-            return n == 3 ? Series[k] : "channel " + k;
+            List<string> names = live.Manifest.Channels("bands:" + ifo, n, true);
+            return k - 1 < names.Count ? names[k - 1] : "channel " + k;
+        }
+
+        /// <summary>A preliminary detection's mark: a dashed line, 4 drawn, 4 left out.</summary>
+        public static void Dashed(PicmapDraw d, float x, float from, float to, Color c)
+        {
+            for (float y = from; y < to; y += 8f) d.Line(x, y, x, Mathf.Min(to, y + 4f), c);
         }
 
         static Color Colour(int k, int n)
@@ -229,7 +233,8 @@ namespace Picmap.Live
                     Color c = live.ClassColour(t.cls);
                     c.a = t.id == live.Selected ? 1f : 0.55f;
                     float x = X(t.gps) - plot.x;
-                    d.Line(x, y0, x, y0 + l.rect.height, c);
+                    if (t.Preliminary) Dashed(d, x, y0, y0 + l.rect.height, c);      // (its box and class may still change)
+                    else d.Line(x, y0, x, y0 + l.rect.height, c);
                 }
             }
             d.EndLines();

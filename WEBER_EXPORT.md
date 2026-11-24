@@ -35,7 +35,7 @@ Expected glitches in the analysed 60 s (GPS 1437300212â€“1437300272): H1 1 (95â€
 
 ```
 mkdir -p ~/.config/picmap && scp fermi-weber:.config/starformer/redis.pass ~/.config/picmap/redis.pass && chmod 600 ~/.config/picmap/redis.pass
-ssh -N -L 6380:localhost:6390 fermi-weber        # Unity connects to localhost:6380, AUTH with that password
+ssh -N -L 6380:localhost:6391 fermi-weber        # Unity connects to localhost:6380, AUTH with that password
 ```
 
 Stream layout and display design: `tools/picmap_unity/LIVE_PROMPT.md` in starformer (also the brief for the Unity agent).

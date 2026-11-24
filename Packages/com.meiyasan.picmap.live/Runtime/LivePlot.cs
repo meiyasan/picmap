@@ -128,7 +128,6 @@ namespace Picmap.Live
 
         // one beta alone: black, through its own colour, to white at the strongest
         public static readonly Color[] Hues = { new Color(1f, 0.36f, 0.3f), new Color(0.3f, 0.92f, 0.42f), new Color(0.4f, 0.6f, 1f) };
-        public static readonly string[] Names = { "channel 1", "channel 2", "channel 3" };      // (a source names its own in its manifest)
         static readonly Color32[][] Ramps = MakeRamps();
 
         static Color32[][] MakeRamps()
@@ -163,9 +162,8 @@ namespace Picmap.Live
         public static string PlaneNameOf(PicmapLive live, string ifo, int k)
         {
             int n = live.store.Planes(ifo);
-            List<string> names = live.Manifest.Channels(live.Manifest.StreamOf("tiles", ifo));
-            if (names.Count == n && k < names.Count && names[k].Length > 0) return names[k];
-            return n == 3 && k < 3 ? Names[k] : "channel " + (k + 1);
+            List<string> names = live.Manifest.Channels(live.Manifest.StreamOf("tiles", ifo), n, false);
+            return k < names.Count ? names[k] : "channel " + (k + 1);
         }
 
         static readonly string[] SwitchNames = { "superimposed", "separate" };
@@ -199,9 +197,6 @@ namespace Picmap.Live
             for (int i = 0; i < n; i++) r[i] = new Rect(pic.x, pic.y + i * (h + Gap), pic.width, h);
             return r;
         }
-
-        /// <summary>A plane's name in its own colour, top-left.</summary>
-        public static void PlaneName(PicmapDraw d, Rect plane, int k) { d.Text(new Rect(plane.x + 4, plane.y + 2, 120, 16), Names[k], PicmapFont.Bold, Hues[k]); }
 
         /// <summary>A plane's name in a colour, top-left.</summary>
         public static void PlaneName(PicmapDraw d, Rect plane, string name, Color colour) { d.Text(new Rect(plane.x + 4, plane.y + 2, 160, 16), name, PicmapFont.Bold, colour); }

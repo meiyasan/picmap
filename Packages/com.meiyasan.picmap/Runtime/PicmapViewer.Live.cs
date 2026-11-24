@@ -446,6 +446,16 @@ namespace Picmap
             dirty = true;
         }
 
+        /// <summary>The line between two added items taken away (a coincidence that lost one of them).</summary>
+        public void UnlinkLive(string a, string b)
+        {
+            if (a == null || b == null || a == b) return;
+            string key = string.CompareOrdinal(a, b) < 0 ? a + "\n" + b : b + "\n" + a;
+            if (!liveLinkSet.Remove(key)) return;
+            liveLinks.RemoveAll(l => (l.Key == a && l.Value == b) || (l.Key == b && l.Value == a));
+            dirty = true;
+        }
+
         /// <summary>How many links between added items there are.</summary>
         public int LiveLinkCount { get { return liveLinks.Count; } }
         /// <summary>How many of them were drawn the last time (both ends shown and passing the filters).</summary>

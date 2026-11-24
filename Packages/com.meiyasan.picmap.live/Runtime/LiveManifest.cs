@@ -84,6 +84,35 @@ namespace Picmap.Live
             return names;
         }
 
+        /// <summary>The names of n planes a source sends without naming them, as the mock's channel_names(n): three
+        /// are its betas (series: "R β=3", "G β=30", "B β=300"; pictures: "β=3", "β=30", "β=300"); any other number
+        /// is spread over Q 1 - 316 ("Q 1", "Q 3.16", "Q 10", "Q 31.62", "Q 100", "Q 316.23" for six).</summary>
+        public static List<string> DefaultChannels(int n, bool series)
+        {
+            var names = new List<string>();
+            if (n == 3)
+            {
+                if (series) names.AddRange(new[] { "R β=3", "G β=30", "B β=300" });
+                else names.AddRange(new[] { "β=3", "β=30", "β=300" });
+                return names;
+            }
+            for (int j = 0; j < n; j++)
+            {
+                double q = System.Math.Round(System.Math.Pow(10.0, 2.5 * j / System.Math.Max(1, n - 1)), 2);
+                names.Add("Q " + q.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return names;
+        }
+
+        /// <summary>A stream's n channel names: its own when it declares n, else DefaultChannels.</summary>
+        public List<string> Channels(string stream, int n, bool series)
+        {
+            List<string> names = Channels(stream);
+            List<string> made = DefaultChannels(n, series);
+            if (names.Count == n) for (int k = 0; k < n; k++) if (names[k].Length > 0) made[k] = names[k];
+            return made;
+        }
+
         /// <summary>The first stream of a kind in a group, or null.</summary>
         public string StreamOf(string kind, string group)
         {

@@ -104,4 +104,5 @@
 .live-btn.live { background-color: #2f9e57; }
 .live-btn.replay { background-color: #d98a2b; color: #1b1205; }
 .live-btn.behind { background-color: #d0483a; }
+.live-btn.silent { background-color: #3a3f4a; color: #ff6b5e; }
 .live-btn:hover { opacity: 0.85; }

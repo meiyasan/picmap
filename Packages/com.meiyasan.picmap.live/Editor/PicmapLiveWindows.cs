@@ -109,30 +109,87 @@ namespace Picmap.Live
         }
     }
 
-    /// <summary>Picmap > Live > Traces: the time series (LiveTracesView) as large as the window, the player above
-    /// them; their settings are in the Picmap window's Live tab. Click: the cursor there; click a mark: that
-    /// trigger; drag: back or forth in time; the wheel: the span sideways, a lane's scale up and down.</summary>
+    /// <summary>Picmap > Live > Traces: the screen's left block in a window, with the editor's own controls: tabs for
+    /// Time series, CWT and Q-transform; a switch per detector; a switch per channel, a line of its colour under it;
+    /// the player. Under them the views the screen draws: the time series (LiveTracesView), the same lanes as wavelet
+    /// pictures, or the Q-transform at the cursor (LiveReferenceView), every detector in lanes. Its settings are in the
+    /// Picmap window's Live tab.</summary>
     public class PicmapLiveTracesWindow : PicmapLivePanel
     {
-        readonly LiveTracesView view = new LiveTracesView();
+        static readonly string[] Panes = { "Time series", "CWT", "Q-transform" };
+
+        readonly LiveTracesView traces = new LiveTracesView { everyDetector = true, noSwitch = true, showCwt = false };
+        readonly LiveReferenceView reference = new LiveReferenceView { everyDetector = true };
         readonly PicmapDraw draw = new PicmapDraw();
+        readonly List<string> hidden = new List<string>();          // detectors left out, in every tab
+        readonly List<int> hiddenChannels = new List<int>();         // channels left out, by their place
+        [SerializeField] int pane;                                   // 0 time series, 1 CWT, 2 Q-transform
 
         [MenuItem("Picmap/Live/Traces", false, 81)]
         public static void Open() { GetWindow<PicmapLiveTracesWindow>("Live Traces"); }
 
-        void OnDestroy() { view.Dispose(); }
+        void OnDestroy() { traces.Dispose(); }
 
         protected override void Body()
         {
+            traces.hide = reference.hide = hidden;
+            traces.hideChannels = hiddenChannels;
             if (Event.current.type == EventType.MouseMove) Repaint();     // the readout follows the mouse
             GUILayout.Space(2f);
+            // the tabs, as the screen's: what the block shows
+            EditorGUILayout.BeginHorizontal();
+            pane = GUILayout.Toolbar(pane, Panes, EditorStyles.toolbarButton, GUILayout.Width(270f));
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+            Switches();
             EditorGUILayout.BeginHorizontal();
             LivePlayerBar.Draw(live, false);
             GUILayout.FlexibleSpace();
             GUILayout.Label(LivePlayerBar.State(live), EditorStyles.miniLabel);
             EditorGUILayout.EndHorizontal();
+            if (traces.pictures != (pane == 1)) traces.pictures = pane == 1;
             Rect all = GUILayoutUtility.GetRect(100f, 100f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            LiveDrawGui.Show(view, live, draw, all, this);
+            if (pane == 2) LiveDrawGui.Show(reference, live, draw, all, this);
+            else LiveDrawGui.Show(traces, live, draw, all, this);
+        }
+
+        // a switch per detector (the last one shown stays), then a switch per channel with a line of its colour under
+        // it, shown or left out of the series and the pictures alike; the channels go to a row of their own when the
+        // window is too narrow for both
+        void Switches()
+        {
+            hidden.RemoveAll(g => { foreach (string d in live.Detectors) if (d == g) return false; return true; });     // (another source's)
+            string first = live.Detectors.Count > 0 ? live.Detectors[0] : null;
+            int planes = first != null ? live.store.Planes(first) : 0;
+            hiddenChannels.RemoveAll(k => k >= planes);
+            var names = new List<string>();
+            for (int k = 0; k < planes; k++) names.Add(LiveCwtPicture.PlaneNameOf(live, first, k));
+            GUIStyle style = EditorStyles.miniButton;
+            float ifoW = 0f, chW = 0f;
+            foreach (string ifo in live.Detectors) ifoW += Mathf.Max(30f, style.CalcSize(new GUIContent(ifo)).x + 8f) + 2f;
+            foreach (string n in names) chW += Mathf.Max(30f, style.CalcSize(new GUIContent(n)).x + 8f) + 2f;
+            bool oneRow = ifoW + 12f + chW < position.width - 8f;
+            EditorGUILayout.BeginHorizontal();
+            foreach (string ifo in live.Detectors)
+            {
+                bool on = !hidden.Contains(ifo);
+                bool now = GUILayout.Toggle(on, ifo, style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(ifo)).x + 8f)));
+                if (now != on) { if (now) hidden.Remove(ifo); else if (hidden.Count < live.Detectors.Count - 1) hidden.Add(ifo); }
+            }
+            if (oneRow) GUILayout.Space(12f);
+            else { GUILayout.FlexibleSpace(); EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(); }
+            for (int k = 0; k < planes; k++)
+            {
+                bool on = !hiddenChannels.Contains(k);
+                bool now = GUILayout.Toggle(on, names[k], style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(names[k])).x + 8f)));
+                Rect r = GUILayoutUtility.GetLastRect();
+                Color c = LiveCwtPicture.Hue(k, planes);
+                if (!on) c.a = 0.35f;
+                EditorGUI.DrawRect(new Rect(r.x + 3f, r.yMax - 2f, r.width - 6f, 2f), c);
+                if (now != on) { if (now) hiddenChannels.Remove(k); else hiddenChannels.Add(k); }
+            }
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
         }
     }
 
