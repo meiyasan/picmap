@@ -583,6 +583,16 @@ class Mock(MiniRedis):
         if args.blip_trains > 0 and not self.blip_classes:
             print("no Blip or Repeating_Blips class in the reference: no trains of blips", flush=True)
         self.live_cluster = {}                             # trigger id -> its cluster (renumbered at a refit)
+        # a kind of glitch the reference does not hold (--new-kind): a place of its own on the map, a look of its own.
+        # A refit groups the live glitches no cluster holds (group_families): a group is a new family, a cluster with
+        # no name, until a person names it (rename) or dismisses it (dismiss)
+        self.families = {}                                 # family's cluster id -> its centre on the map
+        self.dismissed = []                                # centres of the families dismissed: not proposed again
+        self.next_family = 1000                            # (above every cluster of the reference)
+        self.wave_ids = set()
+        self.kind_spot = self.empty_spot() if args.new_kind > 0 else None
+        if self.kind_spot:
+            print("a new kind of glitch, %.0f %% of them, at %s on the map" % (100 * args.new_kind, ", ".join("%.2f" % v for v in self.kind_spot)), flush=True)
         self.refitting = False
         self.names_version = 1
         self.hashes["cluster_names"] = {str(k): v for k, v in ref.cluster_names.items()}
@@ -690,6 +700,23 @@ class Mock(MiniRedis):
             self.hashes["live:meta"]["names_version"] = self.names_version
             await self.xadd("events", dict(kind="names", names_version=self.names_version, changed=json.dumps([int(cid)])), 10_000)
             print("cluster %s renamed %r (names v%d)" % (cid, name, self.names_version), flush=True)
+        elif stream == "requests" and fields.get("kind") == b"dismiss":
+            # a new family the person says is no class: its glitches back to no cluster, not proposed again
+            cid = fields.get("cluster", b"").decode()
+            fid = int(cid) if cid.isdigit() else None
+            if fid not in self.families or self.hashes["cluster_names"].get(cid, ""):
+                print("dismiss refused:", cid, "(not an unnamed new family)", flush=True)
+                return
+            await asyncio.sleep(0.3)
+            self.dismissed.append(self.families.pop(fid))
+            for tid, c in self.live_cluster.items():
+                if c == fid:
+                    self.live_cluster[tid] = -1
+            self.hashes["cluster_names"].pop(cid, None)
+            self.names_version += 1
+            self.hashes["live:meta"]["names_version"] = self.names_version
+            await self.xadd("events", dict(kind="dismissed", cluster=fid, names_version=self.names_version), 10_000)
+            print("family %d dismissed" % fid, flush=True)
         elif stream == "requests" and fields.get("kind") == b"refit":
             print("refit asked: map version", fields.get("map_version", b"?").decode(), "with", fields.get("added", b"?").decode(), "new", flush=True)
             if self.args.plain:
@@ -727,16 +754,10 @@ class Mock(MiniRedis):
         self.ref.hi = [max(p[k] for p in self.ref.xyz) for k in range(3)]
         for tid in self.live_xyz:
             self.live_xyz[tid] = turn(self.live_xyz[tid])
-        # a family found: the 120 reference glitches nearest a novel live glitch (or a random one) make a new
-        # cluster - what a refit with new glitches taken in can do
-        new_id = None
-        if self.ref.cluster:
-            new_id = max(self.ref.cluster) + 1
-            novel = [tid for tid in self.live_xyz if tid in self.novel_ids]
-            centre = self.live_xyz[novel[-1]] if novel else random.choice(self.ref.xyz)
-            near = sorted(range(len(self.ref.xyz)), key=lambda i: sum((self.ref.xyz[i][k] - centre[k]) ** 2 for k in range(3)))[:120]
-            for i in near:
-                self.ref.cluster[i] = new_id
+        if self.kind_spot:
+            self.kind_spot = list(turn(self.kind_spot))
+        self.families = {fid: turn(p) for fid, p in self.families.items()}
+        self.dismissed = [turn(p) for p in self.dismissed]
         # then every cluster numbered anew (HDBSCAN numbers them arbitrarily at each fit); cluster_map says which
         # old cluster each new one continues ("" for the new family), and the names follow the new numbers
         old_ids = sorted(set(c for c in (self.ref.cluster or []) if c >= 0))
@@ -746,8 +767,8 @@ class Mock(MiniRedis):
         old_names = self.hashes["cluster_names"]
         cluster_map, names = {}, {}
         for old, new in renumber.items():
-            cluster_map[str(new)] = "" if old == new_id else str(old)
-            names[str(new)] = "" if old == new_id else old_names.get(str(old), "")
+            cluster_map[str(new)] = str(old)
+            names[str(new)] = old_names.get(str(old), "")
         if self.ref.cluster:
             self.ref.cluster = [renumber[c] if c >= 0 else -1 for c in self.ref.cluster]
         if not self.ref.cluster:
@@ -755,8 +776,18 @@ class Mock(MiniRedis):
             names = dict(old_names)
             cluster_map = {k: k for k in old_names}
         else:
+            # (the families found live keep their numbers here; a real refit numbers them anew with the others)
             for tid in list(self.live_cluster):
-                self.live_cluster[tid] = renumber.get(self.live_cluster[tid], -1)
+                c = self.live_cluster[tid]
+                self.live_cluster[tid] = renumber.get(c, c if c in self.families else -1)
+        for fid in self.families:
+            names[str(fid)] = old_names.get(str(fid), "")
+            cluster_map[str(fid)] = str(fid)
+        # the new families: groups of the live glitches no cluster holds, each a cluster with no name
+        made = self.group_families()
+        for fid, size in made:
+            names[str(fid)] = ""
+            cluster_map[str(fid)] = ""
         self.map_version += 1
         v = self.map_version
         self.set("map:%d:reference" % v, b"".join(struct.pack("<3f", *p) for p in self.ref.xyz), ex=86400)
@@ -765,7 +796,6 @@ class Mock(MiniRedis):
         self.hashes["map:%d:cluster_map" % v] = cluster_map
         self.hashes["map:%d:live" % v] = {tid: struct.pack("<3f", *p) + struct.pack("<i", self.live_cluster.get(tid, -1)) for tid, p in self.live_xyz.items()}
         self.hashes["cluster_names"] = names
-        new_id = renumber.get(new_id, new_id)
         meta = self.hashes["live:meta"]
         meta["reference"] = json.dumps(dict(collection=self.ref.collection, map=self.ref.map, map_version=v))
         self.added_since_fit = 0
@@ -774,7 +804,8 @@ class Mock(MiniRedis):
         meta["names_version"] = self.names_version
         await self.xadd("events", dict(kind="names", names_version=self.names_version, changed=json.dumps(sorted(int(k) for k in names))), 10_000)
         await self.xadd("events", dict(kind="map", map_version=v), 10_000)
-        print("map refitted: version", v, "(%d reference, %d live, new cluster %s)" % (len(self.ref.xyz), len(self.live_xyz), new_id), flush=True)
+        print("map refitted: version", v, "(%d reference, %d live; new families: %s)" % (len(self.ref.xyz), len(self.live_xyz),
+              ", ".join("%d (%d glitches)" % m for m in made) or "none"), flush=True)
         self.refitting = False
 
     def real_glitch(self, i, peak):
@@ -827,9 +858,76 @@ class Mock(MiniRedis):
         return pix
 
     # a trigger: a cluster, a reference glitch of it to stand next to, a shape drawn from its name
-    def make_trigger(self, ifo, t0, twin=None, wave=False, blip_at=None):
+    def empty_spot(self):
+        """A place inside the map's box (its middle 80 %) far from every reference glitch: the farthest of 300 tried."""
+        pts = self.ref.xyz[::max(1, len(self.ref.xyz) // 3000)]
+        lo, hi = self.ref.lo, self.ref.hi
+        best, far = None, -1.0
+        for _ in range(300):
+            p = [lo[k] + (hi[k] - lo[k]) * random.uniform(0.1, 0.9) for k in range(3)]
+            d = min((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 for q in pts)
+            if d > far:
+                best, far = p, d
+        return best
+
+    def family_reach(self):
+        """How near two glitches of one family are on the map: 5 % of the box's diagonal."""
+        return 0.05 * math.dist(self.ref.lo, self.ref.hi)
+
+    def family_at(self, xyz):
+        """The family a glitch placed here joins (the producer's placement into the clusters of the last fit), or -1."""
+        best, d = -1, self.family_reach()
+        for fid, centre in self.families.items():
+            if math.dist(xyz, centre) <= d:
+                best, d = fid, math.dist(xyz, centre)
+        return best
+
+    def group_families(self):
+        """New families among the live glitches no cluster holds (injections left out): a density grouping in the
+        map's space, as HDBSCAN's (a glitch with at least 5 others within reach is a core; cores within reach of each
+        other, and the glitches round them, are one group). A group of at least --family-min becomes a family: a new
+        cluster with no name. One where a family was dismissed is not proposed again. Returns [(id, size)]."""
+        eps = self.family_reach()
+        free = [t for t, c in self.live_cluster.items() if c < 0 and t not in self.wave_ids and t in self.live_xyz]
+        pts = {t: self.live_xyz[t] for t in free}
+        near = {t: [u for u in free if math.dist(pts[t], pts[u]) <= eps] for t in free}
+        seen, made = set(), []
+        for t in free:
+            if t in seen or len(near[t]) < 6:
+                continue
+            group, todo = set(), [t]
+            while todo:
+                u = todo.pop()
+                if u in group:
+                    continue
+                group.add(u)
+                if len(near[u]) >= 6:
+                    todo.extend(near[u])
+            seen |= group
+            if len(group) < self.args.family_min:
+                continue
+            centre = tuple(sum(pts[u][k] for u in group) / len(group) for k in range(3))
+            if any(math.dist(centre, d) <= eps for d in self.dismissed):
+                continue
+            fid = self.next_family
+            self.next_family += 1
+            self.families[fid] = centre
+            for u in group:
+                self.live_cluster[u] = fid
+            made.append((fid, len(group)))
+        return made
+
+    def make_trigger(self, ifo, t0, twin=None, wave=False, blip_at=None, kind=False):
         rnd = random
-        if blip_at is not None:
+        if kind and twin is None:
+            # the new kind: an arch high in the band, like no class of the reference
+            novel = True
+            c, near = 0, None
+            dur = rnd.uniform(0.2, 0.4)
+            peak = t0 + rnd.uniform(dur / 2 + 0.02, 1 - dur / 2 - 0.02)
+            g = {"shape": "arch", "gps": peak, "dur": dur, "t": [peak - dur / 2, peak + dur / 2],
+                 "f": [rnd.uniform(600, 700), rnd.uniform(1100, 1300)], "S": round(rnd.uniform(15, 80), 1), "kind": True}
+        elif blip_at is not None:
             # one blip of a train: a Blip or a Repeating Blips of the reference (they look the same, one at a time)
             novel = False
             c = rnd.choice(self.blip_classes)
@@ -889,6 +987,9 @@ class Mock(MiniRedis):
         if twin is not None and (novel or wave):
             # the same thing seen by another detector: placed beside the first, not somewhere else on the map
             xyz = [twin["xyz"][k] + rnd.gauss(0, 0.015) for k in range(3)]
+        elif g.get("kind"):
+            spread = 0.012 * math.dist(self.ref.lo, self.ref.hi)
+            xyz = [self.kind_spot[k] + rnd.gauss(0, spread) for k in range(3)]
         elif novel or wave:
             xyz = [rnd.uniform(self.ref.lo[k], self.ref.hi[k]) for k in range(3)]
         else:
@@ -900,6 +1001,9 @@ class Mock(MiniRedis):
         cluster = -1 if novel or wave else (self.ref.cluster[near] if self.ref.cluster else c)
         if novel:
             self.novel_ids.add(tid)
+            cluster = self.family_at(xyz)             # far from the reference, but perhaps in a family found live
+        if wave:
+            self.wave_ids.add(tid)
         entry = dict(id=tid, ifo=ifo, gps=round(g["gps"], 4), t0=round(g["t"][0], 4), t1=round(g["t"][1], 4),
                      f_lo=round(g["f"][0], 2), f_hi=round(g["f"][1], 2), S=g["S"], conf=round(conf, 3), others=0,
                      cluster=cluster, name="Software Injection" if wave else "" if novel else self.hashes["cluster_names"].get(str(cluster), name),
@@ -1052,7 +1156,7 @@ class Mock(MiniRedis):
                     entries.append((entry, info))
                     twin = dict(info, id=entry["id"])
                 elif random.random() < self.args.rate / 60.0:
-                    entry, info = self.make_trigger(ifo, t0)
+                    entry, info = self.make_trigger(ifo, t0, kind=self.kind_spot is not None and random.random() < self.args.new_kind)
                     glitches.append(info["glitch"])
                     entries.append((entry, info))
                     # a glitch belongs to one detector: only a wave (an injection) is seen by several at the same
@@ -1188,6 +1292,9 @@ async def main():
     ap.add_argument("--shift", default="", help="detectors put on another run's clock, e.g. K1=-3600,G1=-3600 (live:meta shift:<IFO>)")
     ap.add_argument("--blip-trains", type=float, default=0, help="trains of blips a minute per detector: 3 to 7 blips (Blip or Repeating_Blips "
                     "of the reference), one every 0.25 to 1.2 s, each sent as a trigger of its own (0: none)")
+    ap.add_argument("--new-kind", type=float, default=0, help="share of glitches of a kind the reference does not hold, all in one "
+                    "place of the map: a refit finds them as a new family to name or dismiss (0: none)")
+    ap.add_argument("--family-min", type=int, default=8, help="glitches a group needs to be proposed as a new family at a refit")
     ap.add_argument("--auto-refit", action="store_true", help="refit by itself when that many have come (else only when asked)")
     args = ap.parse_args()
     if args.seed is not None:

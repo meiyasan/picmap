@@ -47,6 +47,7 @@ namespace Picmap.Live
             if (onlyKind == null) return true;
             if (onlyKind == "\ncommon") return t.coinc.Count > 0;
             if (onlyKind == "\nnovel") return t.novel;
+            if (onlyKind == "\nfamily") return t.NewFamily;
             return (t.kind ?? "") == onlyKind;
         }
 
@@ -144,7 +145,8 @@ namespace Picmap.Live
         {
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
-            int novel = 0, common = 0, pending = 0, unphysical = 0, preliminary = 0;
+            int novel = 0, common = 0, pending = 0, unphysical = 0, preliminary = 0, inFamilies = 0;
+            var families = new HashSet<int>();
             var kinds = new List<string>();
             var perKind = new Dictionary<string, int>();
             var byClass = new Dictionary<string, int>();
@@ -162,6 +164,7 @@ namespace Picmap.Live
                     if (!live.Physical(t)) unphysical++;
                 }
                 if (t.Preliminary) preliminary++;
+                if (t.NewFamily) { inFamilies++; families.Add(t.cluster); }
                 string c = ClassOf(t);
                 if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
@@ -188,6 +191,9 @@ namespace Picmap.Live
             tiles.Add((common.ToString() + (pending > 0 ? " (" + pending + " pending)" : ""),
                        "common to several " + live.Manifest.GroupNouns + (unphysical > 0 ? ", " + unphysical + " not physical" : ""), Ink, "\ncommon"));
             tiles.Add((novel.ToString(), "unlike any known class", novel > 0 ? Bad : Ink, "\nnovel"));
+            // suggested new classes: families the source found among the live glitches, waiting for a name
+            tiles.Add((families.Count.ToString(), families.Count == 1 ? "new family to name, " + inFamilies + " found" : "new families to name" + (inFamilies > 0 ? ", " + inFamilies + " found" : ""),
+                       families.Count > 0 ? Fresh : Ink, "\nfamily"));
             float tile = w / tiles.Count, th = area.height >= 300f ? 56f : area.height >= 220f ? 42f : 32f;
             PicmapFont big = area.height >= 300f ? PicmapFont.Huge : area.height >= 220f ? PicmapFont.Big : PicmapFont.Title;
             if (tileRects == null) tileRects = new List<KeyValuePair<Rect, string>>();
@@ -287,6 +293,7 @@ namespace Picmap.Live
         }
 
         static readonly Color Wave = new Color(1f, 0.85f, 0.4f);
+        static readonly Color Fresh = new Color(0.45f, 0.85f, 1f);       // new families, waiting for a name
 
         // every glitch kept, newest first, a row each: when, where, what, how sure; it scrolls
         void List(PicmapLive live, PicmapDraw d, Rect r, Vector2? pointer, bool titled = true)
@@ -329,7 +336,7 @@ namespace Picmap.Live
                 // a preliminary one: its class may still change, said so and drawn dim
                 string label = t.train != null && string.IsNullOrEmpty(t.userLabel) ? t.Label + " (" + t.train.Words + ")" : t.Label;
                 if (t.Preliminary) label += "  (preliminary)";
-                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.novel ? Bad : Ink);
+                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.NewFamily ? Fresh : t.novel ? Bad : Ink);
                 if (t.fHi > 0) d.Text(new Rect(row.xMax - 52f - bandW, row.y, bandW, Row), t.fLo.ToString("0") + "-" + t.fHi.ToString("0") + " Hz", PicmapFont.SmallRight, Dim);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);
                 rows.Add(new KeyValuePair<Rect, string>(row, t.id));

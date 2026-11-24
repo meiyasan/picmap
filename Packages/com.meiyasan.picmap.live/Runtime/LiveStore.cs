@@ -108,16 +108,21 @@ namespace Picmap.Live
             }
         }
 
+        /// <summary>In a cluster the source found among the live glitches and nobody has named yet: a suggested
+        /// new class, to be named or dismissed.</summary>
+        public bool NewFamily { get { return cluster >= 0 && cls == "(unnamed)" && string.IsNullOrEmpty(userLabel); } }
+
         /// <summary>What it is by itself, without the blips round it (its class; see Label).</summary>
         public string OwnLabel
         {
             get
             {
                 if (!string.IsNullOrEmpty(userLabel)) return userLabel.Replace('_', ' ');
-                if (novel) return "Unlike any known class";
+                // (far from every known glitch, but perhaps in a family found among the live ones: then that family)
+                if (novel && cluster < 0) return "Unlike any known class";
                 if (string.IsNullOrEmpty(cls) || cls == "no cluster") return "Between classes";
                 // a cluster with no name yet: a family found among the live glitches, not one known before
-                if (cls == "(unnamed)") return "New family";
+                if (NewFamily) return "New family";
                 return cls.Replace('_', ' ');
             }
         }

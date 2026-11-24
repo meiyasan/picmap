@@ -138,5 +138,22 @@ namespace Picmap.Live.Tests
             Assert.That(store.Trains.Count, Is.EqualTo(0), "a shorter gap than theirs: no train");
             Assert.That(a.Label, Is.EqualTo("Blip"));
         }
+
+        [Test]
+        public void AFamilyFoundLiveReadsNewFamilyUntilNamed()
+        {
+            // far from every known glitch, in no cluster: unlike any known class
+            var t = new LiveTrigger { id = "H1-1", cluster = -1, cls = "no cluster", novel = true };
+            Assert.That(t.Label, Is.EqualTo("Unlike any known class"));
+            Assert.That(t.NewFamily, Is.False);
+            // a refit put it in a family with no name: a suggested new class, though still far from the reference
+            t.cluster = 1000; t.cls = "(unnamed)";
+            Assert.That(t.NewFamily, Is.True);
+            Assert.That(t.Label, Is.EqualTo("New family"));
+            // named: that class
+            t.cls = "Tilted Arch";
+            Assert.That(t.NewFamily, Is.False);
+            Assert.That(t.Label, Is.EqualTo("Tilted Arch"));
+        }
     }
 }

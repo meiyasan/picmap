@@ -971,6 +971,7 @@ namespace Picmap.Live
                 }
                 else if (kind == "map") { mapCame = true; Refitted((int)e.Num("map_version", mapVersion + 1)); }
                 else if (kind == "names") namesDue = true;
+                else if (kind == "dismissed") { Dismissed((int)e.Num("cluster", -1)); namesDue = true; }
             }
         }
 
@@ -1097,6 +1098,48 @@ namespace Picmap.Live
         }
 
         static double NowSeconds() { return DateTime.UtcNow.Ticks / 1e7; }
+
+        /// <summary>The new families: clusters the source found among the live glitches with no name yet (suggested
+        /// new classes), each with its detections kept, largest first.</summary>
+        public List<(int id, int count, LiveTrigger newest)> NewFamilies()
+        {
+            var by = new Dictionary<int, (int count, LiveTrigger newest)>();
+            foreach (LiveTrigger t in store.Triggers)
+                if (t.NewFamily) by[t.cluster] = (by.TryGetValue(t.cluster, out var f) ? f.count + 1 : 1, t);
+            var all = new List<(int, int, LiveTrigger)>();
+            foreach (var kv in by) all.Add((kv.Key, kv.Value.count, kv.Value.newest));
+            all.Sort((a, b) => b.Item2 != a.Item2 ? b.Item2.CompareTo(a.Item2) : a.Item1.CompareTo(b.Item1));
+            return all;
+        }
+
+        /// <summary>A new family said to be no class: its detections back to no cluster here at once, and the source
+        /// told (`requests kind dismiss cluster <id>`), which does the same, does not propose it again, and confirms
+        /// with a `dismissed` event.</summary>
+        public void Dismiss(int cluster)
+        {
+            RenameProblem = "";
+            if (source == Source.Archive) { RenameProblem = "an archive has no producer to dismiss with"; return; }
+            if (cluster < 0) return;
+            Dismissed(cluster);
+            link.XAdd("requests", new Dictionary<string, string> { { "kind", "dismiss" }, { "cluster", cluster.ToString() } });
+        }
+
+        // a family dismissed (here, or by the source's `dismissed` event): its detections in no cluster
+        void Dismissed(int cluster)
+        {
+            if (cluster < 0) return;
+            clusterNames.Remove(cluster);
+            renaming.Remove(cluster);
+            PicmapViewer v = Viewer;
+            foreach (LiveTrigger t in store.Triggers)
+            {
+                if (t.cluster != cluster) continue;
+                t.cluster = -1;
+                t.cls = t.clusterName = "no cluster";
+                if (v != null && t.hasXyz) v.AddLive(t.id, referenceMap, t.xyz, new Dictionary<string, string> { { classField, t.cls } });
+            }
+            if (Changed != null) Changed();
+        }
 
         // the producer's naming read again (on connecting, after a `names` event): every cluster it names shown so
         float namesAsked = -10f;

@@ -163,3 +163,27 @@ All optional: a producer that sends none of them is shown as before.
 
 The mock does all of this (`--channels`, `--wave-every`, `--dataset`, `--field`); Picmap's built-in test
 stream does not yet.
+
+## New families: named or dismissed (2026-11-24): planned (*mock*)
+
+A suggested new class is a new family: a cluster a refit found among the live glitches (`cluster_map`
+"" for it), with no name in `cluster_names`. Nothing new is needed to propose one; the display counts
+them and offers to name or dismiss each.
+
+- Finding them, on the producer (the recipe of `tools/map_separation/discover_candidates.py`): the live
+  glitches no known cluster holds (novelty above the reference's 99th percentile, or no cluster), grouped
+  by HDBSCAN (`min_cluster_size` about 10 to 30, `min_samples` 10) on the UMAP 10-D with the reference;
+  a group the reference hardly reaches becomes a cluster with no name. Best kept only when it comes back
+  in both halves of the time kept (a real kind returns). New glitches later placed in it carry its id.
+- Naming: as any cluster, `XADD requests kind rename cluster <id> name <name>`.
+- **Dismissing** (new): `XADD requests kind dismiss cluster <id>`, for an unnamed new family only. The
+  producer puts its glitches back to no cluster (-1, also in `map:<v>:live` at the next refit), removes
+  the id from `cluster_names`, remembers where it was so the next refits do not propose it again, bumps
+  `names_version` and sends `events {kind: dismissed, cluster: <id>, names_version}`. The display has
+  already done the same on its side; the event tells the other displays.
+- "Refit now" is the existing `requests kind refit`.
+
+The mock does it with `--new-kind P` (a share P of glitches of a kind the reference lacks, all in one
+place of the map) and `--family-min` (8): a density grouping of the unclustered live glitches at each
+refit, in the map's space; families numbered from 1000.
+

@@ -333,8 +333,9 @@ namespace Picmap.Live
             bool here = v != null && v.Dataset != null && v.Dataset.folder == live.ReferenceCollection;
             if (!here) EditorGUILayout.HelpBox("Show the reference map (" + live.ReferenceCollection + ") to count and select the known glitches of each cluster.", MessageType.None);
             if (live.RenameProblem.Length > 0) EditorGUILayout.HelpBox(live.RenameProblem, MessageType.Warning);
-            GUILayout.Label("A refit numbers the clusters anew; their names follow them.", EditorStyles.miniLabel);
             scroll = EditorGUILayout.BeginScrollView(scroll);
+            NewFamilies();
+            GUILayout.Label("A refit numbers the clusters anew; their names follow them.", EditorStyles.miniLabel);
             foreach (var c in all)
             {
                 if (unnamedOnly && c.name != PicmapLive.Unnamed) continue;
@@ -353,6 +354,46 @@ namespace Picmap.Live
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
+        }
+
+        string[] typedNames = new string[0];
+
+        // Suggested new classes: the families a refit found among the live glitches, with no name yet. Each is named
+        // (it becomes a class, everywhere) or dismissed (its glitches go back to no cluster, and it is not proposed
+        // again); "Refit now" asks the source to cluster again at once, taking in the glitches since.
+        void NewFamilies()
+        {
+            var families = live.NewFamilies();
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(new GUIContent("Suggested new classes  (" + families.Count + ")",
+                "Clusters the source found among the live glitches at its last refit, no name yet: name one to make it a class, or dismiss it."), EditorStyles.boldLabel);
+            GUILayout.FlexibleSpace();
+            string stage = live.RefitAsked ? (live.RefitStage.Length > 0 ? live.RefitStage + (live.RefitProgress >= 0 ? " " + Mathf.RoundToInt(live.RefitProgress * 100f) + " %" : "") : "refit asked") : "";
+            if (stage.Length > 0) GUILayout.Label(stage, EditorStyles.miniLabel);
+            using (new EditorGUI.DisabledScope(live.RefitAsked || live.source == PicmapLive.Source.Archive || live.State != LiveRedis.State.Open))
+                if (GUILayout.Button(new GUIContent("Refit now", "Ask the source to fit the map and find the clusters again now, with the glitches come since."), EditorStyles.miniButton, GUILayout.Width(70)))
+                    live.RequestRefit();
+            EditorGUILayout.EndHorizontal();
+            if (families.Count == 0) GUILayout.Label("none: a refit finds them among the glitches no class holds", EditorStyles.miniLabel);
+            if (typedNames.Length != families.Count) typedNames = new string[families.Count];
+            for (int k = 0; k < families.Count; k++)
+            {
+                var f = families[k];
+                EditorGUILayout.BeginHorizontal();
+                Rect sw = GUILayoutUtility.GetRect(12, 16, GUILayout.Width(12));
+                EditorGUI.DrawRect(new Rect(sw.x + 1, sw.y + 4, 9, 9), live.ColourOf(f.newest));
+                GUILayout.Label(f.id.ToString(), EditorStyles.miniLabel, GUILayout.Width(36));
+                GUILayout.Label(f.count + " found  ·  " + Mathf.RoundToInt((float)f.newest.fLo) + "-" + Mathf.RoundToInt((float)f.newest.fHi) + " Hz", EditorStyles.miniLabel, GUILayout.Width(130));
+                // a name typed and Enter (or the field let go): named
+                string typed = EditorGUILayout.DelayedTextField(typedNames[k] ?? "", GUILayout.MinWidth(100));
+                if (typed.Trim().Length > 0) { live.Rename(f.id, typed); typedNames[k] = ""; }
+                if (GUILayout.Button(new GUIContent("show", "Select its newest glitch: on the map, the traces and the card."), EditorStyles.miniButton, GUILayout.Width(40)))
+                { live.Select(f.newest.id); live.MoveTo(f.newest.gps); }
+                if (GUILayout.Button(new GUIContent("dismiss", "No class: its glitches go back to no cluster, and the source does not propose it again."), EditorStyles.miniButton, GUILayout.Width(54)))
+                    live.Dismiss(f.id);
+                EditorGUILayout.EndHorizontal();
+            }
+            EditorGUILayout.Space(6);
         }
     }
 }

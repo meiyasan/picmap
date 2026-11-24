@@ -168,6 +168,14 @@ is there.
   after 8 s if refused. Tested against the mock: 145 glitches of cluster 23 renamed while the 569
   other "1400_Ripple" glitches kept theirs; a refused rename back in 8 s; a refit's new cluster (120
   glitches, unnamed) named.
+- **Suggested new classes** (top of Picmap > Live > Clusters, and a "new families to name" count in
+  the Detections block): the families a refit found among the live glitches no class holds, each
+  shown with its size and band. Type a name to make it a class (a rename); "dismiss" says it is no
+  class (`requests kind dismiss cluster <id>`: its glitches go back to no cluster at once, and the
+  source does not propose it again, confirmed by a `dismissed` event); "show" selects its newest
+  glitch; "Refit now" asks the source to cluster again at once. The count, pressed, shows their
+  detections alone on the list and the map. A glitch far from every known one reads "Unlike any
+  known class" until a refit puts it in a family ("New family"), and that family's name once named.
 - **Refit after enough new glitches**: placing never refits the map. The display counts the
   glitches placed since the last fit against **Refit After** (1024; the producer's `refit_after`
   wins) and asks the producer once when it is reached; **Refit now** in the Inspector asks at
@@ -366,6 +374,7 @@ python3 mock_server.py --ifos H1,L1,V1,K1 --rate 20 --password secret --propriet
 python3 mock_server.py --plain                           # only what weber has built: no bands, no refits
 python3 mock_server.py --seed 7 --seconds 24             # the same data every run, then still: for comparing screenshots
 python3 mock_server.py --refit-seconds 30                # a refit takes 30 s (its progress sent as `refit` events)
+python3 mock_server.py --new-kind 0.15 --refit-seconds 6 # 15 % of a kind the reference lacks: a refit proposes it as a new family
 python3 mock_server.py --blip-trains 2                   # two trains of 3 to 7 blips a minute per detector, 0.25 to 1.2 s apart
 python3 mock_server.py --bind 0.0.0.0                    # listened on from other machines, or inside a container shared by DevShare
 ```
