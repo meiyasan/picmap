@@ -276,7 +276,8 @@ The client is a small RESP2 one over a socket (`Runtime/LiveRedis.cs`): nothing 
 To weber, two ways. The password stays in `~/.config/picmap/redis.pass` (mode 600, never in the
 project) and AUTH is sent either way:
 
-- **An SSH tunnel:** `ssh -N -L 6380:localhost:6391 fermi-weber`, then host `localhost`, port 6380 (weber's Redis listens on 6391; 6390 is another user's). The built-in test stream listens on 6380 too: stop it first, or Picmap Live says so.
+- **An SSH tunnel:** in Picmap > Live, Source Redis, set SSH Tunnel `fermi-weber` and Remote Port 6391 (port 6380 here): the editor opens `ssh -N -L 6380:localhost:6391 fermi-weber` itself while the source is followed, closes it with the source, and shows ssh's error when it fails (weber's Redis listens on 6391; 6390 is another user's). The built-in test stream listens on 6380 too: stop it first, or Picmap Live says so.
+- **What is happening:** under the source, one sentence says what it is doing and what to do when nothing comes (nothing listening: the mock's command for this scene, to copy; connected but silent: the producer is not sending). Restart lets go of everything received, starts the test stream or the tunnel again and reads from the beginning; Stop stops reading.
 - **Through DevShare**, with no tunnel of one's own; see `../../DEVSHARE_PLAN.md`.
   - **On weber:** `devshare share --keep FILE --duration none` shares the Redis under a name, for
     example `redis.weber.test`, port 6391. The Redis is declared by hand in its `devshare.toml`:

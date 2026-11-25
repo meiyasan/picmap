@@ -15,7 +15,7 @@ namespace Picmap.Live
     public static class PicmapLiveStreams
     {
         const string RunKey = "Picmap.Live.TestServer.Running", OptKey = "Picmap.Live.TestServer.Options", SourceKey = "Picmap.Live.Streams.Source";
-        static readonly string[] Sources = { "Built-in test stream", "Redis", "Archive" };
+        static readonly string[] Sources = { "Built-in", "Redis", "Archive" };   // short: the three share the window's width
         static LiveTestOptions options;
         static string problem = "";
         static readonly PicmapDraw table = new PicmapDraw();
@@ -96,13 +96,15 @@ namespace Picmap.Live
                 return;
             }
             // the settings only: the time series and the player are Picmap > Live > Traces (the Player section's Traces)
-            scroll = EditorGUILayout.BeginScrollView(scroll);
+            scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);     // no sideways scrolling: text wraps to the window
+            EditorGUILayout.BeginVertical(GUILayout.Width(Mathf.Max(200f, w.position.width - 30f)));
             Source(live);
             Server();
             Streams(live);
             Map(live);
             // Picmap Live's own settings (player, placing, encoder): its Inspector, here
             PicmapMainWindow.Host(live, typeof(PicmapLiveEditor), ref liveEditor);
+            EditorGUILayout.EndVertical();
             EditorGUILayout.EndScrollView();
         }
 
@@ -135,6 +137,7 @@ namespace Picmap.Live
                 // a Redis or an archive chosen: the built-in test stream stopped, so it is not what is read (it listens
                 // on 6380, the tunnel's own port), and what it sent is let go with it (PicmapLive.Forget)
                 if (now != 0 && LiveTestServer.Current != null) StopServer();
+                if (now != 1) LiveTunnel.Stop();
                 live.Forget();
                 src = now;
             }
@@ -144,7 +147,15 @@ namespace Picmap.Live
                 string host = EditorGUILayout.TextField(new GUIContent("Host", "127.0.0.1 for DevShare's forward or a local Redis; a name a DevShare session gives (.test)."), live.host);
                 int port = EditorGUILayout.IntField("Port", live.port);
                 string pass = EditorGUILayout.TextField(new GUIContent("Password File", "A file holding the password, outside the project; empty: none sent."), live.passwordFile);
-                if (EditorGUI.EndChangeCheck()) { Undo.RecordObject(live, "Picmap Live source"); live.host = host; live.port = port; live.passwordFile = pass; }
+                string tunnel = EditorGUILayout.TextField(new GUIContent("SSH Tunnel", "An ssh host (an alias of ~/.ssh/config: fermi-weber for weber's producer). The editor opens the tunnel itself, from Port here to Remote Port there, and keeps it open while this source is followed. Empty: none (a Redis on this computer, or DevShare's forward)."), live.tunnelTo);
+                int remote = live.tunnelRemotePort;
+                if (!string.IsNullOrEmpty(tunnel)) remote = EditorGUILayout.IntField(new GUIContent("Remote Port", "The Redis port on the ssh host (weber's producer: 6391)."), live.tunnelRemotePort);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(live, "Picmap Live source");
+                    live.host = host; live.port = port; live.passwordFile = pass; live.tunnelTo = tunnel.Trim(); live.tunnelRemotePort = remote;
+                    if (!string.IsNullOrEmpty(live.tunnelTo) && !Local(live.host)) live.host = "127.0.0.1";     // a tunnel ends on this computer
+                }
             }
             else if (src == 2)
             {
@@ -175,16 +186,128 @@ namespace Picmap.Live
                 EditorGUILayout.EndHorizontal();
             }
             if (live.Proprietary) EditorGUILayout.HelpBox("LVK proprietary data: nothing received is written anywhere.", MessageType.Warning);
+            // what is happening, in words, and what to do about it
+            string copy;
+            MessageType kind;
+            string say = Explain(live, src, out kind, out copy);
+            if (say.Length > 0) EditorGUILayout.HelpBox(say, kind);
+            if (src != 2 && !Application.isPlaying && !live.runOutsidePlay && GUILayout.Button(new GUIContent("Read it without Play", "Turn on Run Outside Play: the source is read in the editor too."), GUILayout.Width(160f)))
+            {
+                Undo.RecordObject(live, "Run Outside Play");
+                live.runOutsidePlay = true;
+            }
+            if (copy.Length > 0)
+            {
+                EditorGUILayout.BeginHorizontal();
+                GUIStyle wrap = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true };
+                float cw = Mathf.Max(120f, EditorGUIUtility.currentViewWidth - 80f);
+                EditorGUILayout.SelectableLabel(copy, wrap, GUILayout.Width(cw), GUILayout.Height(wrap.CalcHeight(new GUIContent(copy), cw)));
+                if (GUILayout.Button("Copy", EditorStyles.miniButton, GUILayout.Width(44f))) EditorGUIUtility.systemCopyBuffer = copy;
+                EditorGUILayout.EndHorizontal();
+            }
             if (src != 2)
             {
                 EditorGUILayout.BeginHorizontal();
-                bool on = GUILayout.Toggle(live.connect, "Connect", EditorStyles.miniButton, GUILayout.Width(70f));
-                if (on != live.connect) { Undo.RecordObject(live, "Connect"); live.connect = on; }
-                GUILayout.Label(live.State == LiveRedis.State.Open ? live.Mode + "  ·  " + string.Join(" ", live.Detectors) + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received"
-                              : live.State == LiveRedis.State.Off ? "off" : "connecting to " + live.host + ":" + live.port + (live.Problem.Length > 0 ? " (" + live.Problem + ")" : ""), EditorStyles.miniLabel);
+                bool on = src == 0 ? LiveTestServer.Current != null && live.connect : live.connect;
+                if (GUILayout.Button(new GUIContent(on ? "Restart" : "Start", on
+                        ? "Let go of everything received, " + (src == 0 ? "start the test stream again" : string.IsNullOrEmpty(live.tunnelTo) ? "and connect again" : "open the tunnel again") + " and read from the beginning."
+                        : "Start reading this source."), GUILayout.Width(80f)))
+                    Restart(live, src);
+                using (new EditorGUI.DisabledScope(!on))
+                    if (GUILayout.Button(new GUIContent("Stop", "Stop reading (and stop the test stream or close the tunnel)."), GUILayout.Width(60f)))
+                    {
+                        Undo.RecordObject(live, "Stop");
+                        live.connect = false;
+                        if (src == 0) StopServer();
+                        LiveTunnel.Stop();
+                    }
                 EditorGUILayout.EndHorizontal();
             }
             PicmapStyle.End();
+        }
+
+        /// <summary>Everything received let go and the source read again from the beginning: the test stream started
+        /// anew, or the tunnel opened anew, and the link connected again.</summary>
+        public static void Restart(PicmapLive live, int src)
+        {
+            Undo.RecordObject(live, "Restart");
+            live.connect = true;
+            if (src == 0) { live.host = "127.0.0.1"; live.port = Options.port; StopServer(); StartServer(); }
+            else if (!string.IsNullOrEmpty(live.tunnelTo)) LiveTunnel.Start(live.tunnelTo, live.port, live.tunnelRemotePort);
+            live.Forget();
+        }
+
+        /// <summary>What the source is doing, in one or two sentences, and what to do when nothing comes; `copy` a
+        /// command to run elsewhere ("" none).</summary>
+        static string Explain(PicmapLive live, int src, out MessageType kind, out string copy)
+        {
+            kind = MessageType.Info;
+            copy = "";
+            bool open = live.State == LiveRedis.State.Open;
+            string got = open ? live.Mode + "  ·  " + string.Join(" ", live.Detectors) + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received" : "";
+            if (src == 2) return "";
+            if (src == 0)
+            {
+                if (LiveTestServer.Current == null) { kind = MessageType.Warning; return "The test stream is stopped. Start makes up detector data in this editor; nothing has to run anywhere else."; }
+                if (!live.connect) return "The test stream runs, but is not read. Start reads it.";
+                return open ? "Made-up data from this editor: " + got : "Connecting to the test stream...";
+            }
+            string at = live.host + ":" + live.port;
+            if (!live.connect)
+            {
+                kind = MessageType.Warning;
+                return "Stopped. Start " + (string.IsNullOrEmpty(live.tunnelTo) ? "connects to " + at : "opens the tunnel to " + live.tunnelTo + " and reads its Redis") + ".";
+            }
+            if (!Application.isPlaying && !live.runOutsidePlay) { kind = MessageType.Warning; return "Read only while playing (Run Outside Play is off): press Play."; }
+            if (!string.IsNullOrEmpty(live.tunnelTo))
+            {
+                string there = live.tunnelTo + "'s port " + live.tunnelRemotePort;
+                if (open && live.Detectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + there + " through the tunnel, but nothing has come yet: is the producer there sending?"; }
+                if (open) return "Receiving from " + there + " through the tunnel: " + got;
+                if (!LiveTunnel.Running(live.tunnelTo, live.port, live.tunnelRemotePort))
+                {
+                    if (LiveTunnel.Error.Length > 0)
+                    {
+                        kind = MessageType.Error;
+                        copy = LiveTunnel.Command(live.tunnelTo, live.port, live.tunnelRemotePort);
+                        return "The tunnel to " + live.tunnelTo + " did not open: " + LiveTunnel.Error + ". It is tried again every 10 s; the same command in a terminal shows more.";
+                    }
+                    return "Opening the tunnel to " + live.tunnelTo + "...";
+                }
+                if (LiveTunnel.Age < 8) return "Tunnel to " + live.tunnelTo + " open; connecting...";
+                kind = MessageType.Warning;
+                return "The tunnel to " + live.tunnelTo + " is open, but nothing answers at " + there + (live.Problem.Length > 0 ? " (" + live.Problem + ")" : "") + ". Is the producer running there?";
+            }
+            if (open && live.Detectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + at + ", but nothing has come yet: is the producer sending?"; }
+            if (open) return "Receiving from " + at + ": " + got;
+            kind = MessageType.Warning;
+            if (Local(live.host))
+            {
+                copy = MockCommand(live);
+                return "Nothing listens at " + at + ". Either start the mock on this computer with the command below (made-up data, Python), " +
+                       "or give an SSH Tunnel (fermi-weber, Remote Port 6391) to read weber's producer.";
+            }
+            return "Connecting to " + at + (live.Problem.Length > 0 ? ": " + live.Problem : "...");
+        }
+
+        // the Python mock on this computer, for this scene's reference collection and map, on the port read
+        static string MockCommand(PicmapLive live)
+        {
+            string mock = System.IO.Path.GetFullPath("Packages/com.meiyasan.picmap.live/Mock~/mock_server.py");
+            UnityEditor.PackageManager.PackageInfo pkg = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PicmapLive).Assembly);
+            if (pkg != null) mock = System.IO.Path.Combine(pkg.resolvedPath, "Mock~", "mock_server.py");
+            string cmd = "python3 -I \"" + mock + "\" --port " + live.port;
+            PicmapViewer v = live.Viewer;
+            if (v != null)
+            {
+                string root = string.IsNullOrEmpty(v.dataRoot) ? Application.streamingAssetsPath + "/Picmap"
+                    : System.IO.Path.IsPathRooted(v.dataRoot) ? v.dataRoot : System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), v.dataRoot));
+                cmd += " --data \"" + root + "\"";
+                if (!string.IsNullOrEmpty(v.dataset)) cmd += " --dataset " + v.dataset;
+                if (!string.IsNullOrEmpty(v.map)) cmd += " --map " + v.map;
+            }
+            if (!string.IsNullOrEmpty(live.classField)) cmd += " --field " + live.classField;
+            return cmd;
         }
 
         static bool Local(string host) { return host == "127.0.0.1" || host == "localhost" || host == "::1"; }
