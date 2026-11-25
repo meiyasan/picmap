@@ -303,6 +303,31 @@ namespace Picmap
         /// <summary>Whether the map shown is the dataset's principal components (a stored PCA map, or chosen axes).</summary>
         public bool ShowingPca { get { return livePca || (ds != null && MapOf(mapName).method == "pca" && MapOf(mapName).group != "planes"); } }
 
+        /// <summary>For a PCA map shown: the components on its axes and the share of the variance they hold, as
+        /// "components 1, 2, 3 · 24 % of the variance" (the rest of the variance is not seen on it); "" otherwise.</summary>
+        public string PcaSummary
+        {
+            get
+            {
+                if (ds == null || !ShowingPca) return "";
+                PicMap m = MapOf(mapName);
+                int dims = livePca ? (pcAxis[2] >= 0 ? 3 : 2) : m.dims;
+                float[] share = ds.pc_variance;
+                if (!livePca && variances.TryGetValue(m.name, out float[] own)) share = own;
+                var axes = new List<string>();
+                float held = 0f;
+                bool known = share != null;
+                for (int a = 0; a < dims; a++)
+                {
+                    int k = livePca ? pcAxis[a] : a;
+                    if (k < 0) continue;
+                    axes.Add((k + 1).ToString());
+                    if (share != null && k < share.Length) held += share[k]; else known = false;
+                }
+                return "components " + string.Join(", ", axes) + (known ? " · " + (100f * held).ToString("0") + " % of the variance" : "");
+            }
+        }
+
         // an item's place on a PCA map from its own components (false: it has none, or not that many)
         bool PcaAt(LiveItem item, out Vector3 at)
         {

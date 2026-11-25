@@ -112,10 +112,10 @@ namespace Picmap.Live
                 if (!string.IsNullOrEmpty(userLabel)) return userLabel.Replace('_', ' ');
                 // one of several blips in a row in its detector: the repetition is the class, not each blip's own
                 if (train != null) return LiveTrain.Name;
-                // a blip alone is a Blip, whatever its class says (one blip cannot show a repetition); it becomes
-                // part of a Repeating Blips when another follows within the gap
+                // one alone reads as the single kind, whatever its class says (one cannot show a repetition); it
+                // becomes part of a train when another follows within the gap
                 string own = OwnLabel;
-                return own == LiveTrain.Name ? "Blip" : own;
+                return LiveTrain.Single.Length > 0 && LiveTrain.IsMember(own) ? LiveTrain.Single : own;
             }
         }
 
@@ -353,11 +353,7 @@ namespace Picmap.Live
         /// <summary>Whether a detection is blip-like by itself: a Blip or a Repeating Blips. One detection cannot
         /// tell the two apart (a Repeating Blips glitch's box is one blip: both last 0.05 s, median, in Gravity Spy),
         /// so both are one kind here and the repetition is found from the times.</summary>
-        public static bool BlipLike(LiveTrigger t)
-        {
-            string c = t.OwnLabel;
-            return c == "Blip" || c == LiveTrain.Name;
-        }
+        public static bool BlipLike(LiveTrigger t) { return LiveTrain.IsMember(t.OwnLabel); }
 
         /// <summary>Groups the blip-like detections into trains, when something changed since the last time (or
         /// the gap did): in each detector, a blip-like detection within `gap` seconds of the one before joins its
@@ -589,7 +585,29 @@ namespace Picmap.Live
     /// LiveStore.Regroup): one Repeating Blips, however many blips it holds.</summary>
     public class LiveTrain
     {
-        public const string Name = "Repeating Blips";
+        /// <summary>What a train is called (Gravity Spy: "Repeating Blips"); set from Picmap Live's Trains settings.</summary>
+        public static string Name { get; private set; } = "Repeating Blips";
+        /// <summary>What one member alone reads as ("Blip"; empty: its own class).</summary>
+        public static string Single { get; private set; } = "Blip";
+        static HashSet<string> members = new HashSet<string> { "Blip", "Repeating Blips" };
+        static string read = "Blip,Repeating Blips|Repeating Blips|Blip";
+
+        /// <summary>The classes that make trains (by name, "_" read as a space; empty: no trains), the train's name and
+        /// what one alone reads as. True when this changed what was set.</summary>
+        public static bool Configure(string membersCsv, string name, string single)
+        {
+            string key = (membersCsv ?? "") + "|" + (name ?? "") + "|" + (single ?? "");
+            if (key == read) return false;
+            read = key;
+            members = new HashSet<string>();
+            foreach (string m in (membersCsv ?? "").Split(',')) if (m.Trim().Length > 0) members.Add(m.Trim().Replace('_', ' '));
+            Name = string.IsNullOrEmpty(name) ? "Repeated" : name.Replace('_', ' ');
+            Single = (single ?? "").Replace('_', ' ');
+            return true;
+        }
+
+        /// <summary>Whether a class (as shown, "_" as spaces) makes trains.</summary>
+        public static bool IsMember(string label) { return label != null && members.Count > 0 && (members.Contains(label) || label == Name); }
         public readonly List<LiveTrigger> blips;             // by time
         public LiveTrain(List<LiveTrigger> blips) { this.blips = blips; }
         public string Ifo { get { return blips[0].ifo; } }

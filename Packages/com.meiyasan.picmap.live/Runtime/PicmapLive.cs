@@ -83,8 +83,14 @@ namespace Picmap.Live
         public string trainedOn = "";
         [Tooltip("Novelty from which a trigger is marked as novel (~1 ordinary, >> 1 unlike anything known).")]
         public float novelFrom = 2f;
-        [Tooltip("Blip-like detections (Blip or Repeating Blips) in one detector, each within this many seconds of the one before, are one train: two or more are one Repeating Blips, counted and listed once. 0: no trains. To be set from the source's own gaps between blips.")]
+        [Tooltip("Detections of the Train Classes in one group, each within this many seconds of the one before, are one train: two or more are counted and listed once, under the Train Name. 0: no trains. To be set from the source's own gaps.")]
         public float blipTrainGap = 2f;
+        [Tooltip("The classes one detection of cannot tell apart from a repetition of it (Gravity Spy: Blip, Repeating Blips), separated by commas: they are grouped into trains by their times. Empty: no trains.")]
+        public string trainClasses = "Blip,Repeating_Blips";
+        [Tooltip("What a train of two or more is called (Gravity Spy: Repeating Blips).")]
+        public string trainName = "Repeating_Blips";
+        [Tooltip("What one of the Train Classes alone reads as (Gravity Spy: Blip). Empty: its own class.")]
+        public string trainSingle = "Blip";
         [Tooltip("The reference dataset's value a trigger's cluster name goes in (to be coloured and filtered with the map's own).")]
         public string classField = "cluster_name";
         [Tooltip("The reference dataset's value holding each glitch's cluster (its number, as text).")]
@@ -501,6 +507,7 @@ namespace Picmap.Live
         void Tick()
         {
             if (this == null) return;
+            if (LiveTrain.Configure(trainClasses, trainName, trainSingle)) store.Relabelled();
             store.Regroup(blipTrainGap);
             PlacePending();
             GuessNearest();
@@ -1777,10 +1784,22 @@ namespace Picmap.Live
         public Color ColourOf(LiveTrigger t)
         {
             if (!string.IsNullOrEmpty(t.userLabel) || !LiveStore.BlipLike(t)) return ClassColour(t.cls);
-            return ClassColour(t.train != null ? "Repeating_Blips" : "Blip");
+            string shown = t.train != null ? LiveTrain.Name : LiveTrain.Single;
+            return shown.Length > 0 ? ClassColour(CategoryNamed(shown)) : ClassColour(t.cls);
         }
 
-        public Color ClassColour(string cls)
+        // the class field's category shown as `shown` ("_" and spaces alike); `shown` itself when it has none
+        string CategoryNamed(string shown)
+        {
+            PicmapViewer v = Viewer;
+            if (v != null && v.Dataset != null && v.Dataset.fields != null)
+                foreach (PicField f in v.Dataset.fields)
+                    if (f.name == classField && f.categories != null)
+                        foreach (string c in f.categories) if (c.Replace('_', ' ') == shown) return c;
+            return shown;
+        }
+
+                public Color ClassColour(string cls)
         {
             PicmapViewer v = Viewer;
             if (v != null && v.Dataset != null) return v.CategoryColour(classField, cls);

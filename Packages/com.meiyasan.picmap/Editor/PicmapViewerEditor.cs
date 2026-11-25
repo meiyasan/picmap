@@ -217,7 +217,8 @@ namespace Picmap
         static string ShowSummary(PicmapViewer v, PicDataset ds)
         {
             if (ds == null) return "no dataset open";
-            string s = ds.folder + " · " + v.MappingShortTitle(v.CurrentMapping) + " · " + PicmapViewer.LayoutName(v.Planes);
+            string pca = v.PcaSummary;
+            string s = ds.folder + " · " + v.MappingShortTitle(v.CurrentMapping) + (pca.Length > 0 ? " · " + pca : "") + " · " + PicmapViewer.LayoutName(v.Planes);
             return v.Planes == PicmapViewer.PlaneLayout.One ? s + " · " + v.dimensions + "-D" : s;
         }
 
@@ -327,6 +328,11 @@ namespace Picmap
                     }
                 }
                 if (EditorGUI.EndChangeCheck()) requestChanged = true;
+                // a PCA map shows only the variance of the components on its axes: said, so the view is judged by it
+                string pcaHeld = v.PcaSummary;
+                if (pcaHeld.Length > 0)
+                    EditorGUILayout.LabelField(new GUIContent(" ", "A PCA map is the collection's own features, no fit: what it does not show is in the other components."),
+                        new GUIContent("On the axes: " + pcaHeld), EditorStyles.wordWrappedMiniLabel);
                 if (v.HasPictures && ds.channels != null && ds.channels.Length == 3 && (v.MappingIsPlanes(key) || layNow == PicmapViewer.PlaneLayout.Space || serializedObject.FindProperty("showPictures").boolValue))
                 {
                     // one map: the map made from the planes on (all three: the planes together); else the panels shown

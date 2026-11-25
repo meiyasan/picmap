@@ -274,6 +274,7 @@ MonoBehaviour:
   mapShare: 0.609952
   mapOnly: 0
   panelsButton: 0
+  outreachButton: 0
   pane: 0
   scale: 0
   spectrum: 0
@@ -334,6 +335,8 @@ MonoBehaviour:
   host: 127.0.0.1
   port: 6391
   passwordFile: ~/.config/picmap/redis.pass
+  tunnelTo: 
+  tunnelRemotePort: 6391
   connect: 1
   runOutsidePlay: 0
   keptMinutes: 15
@@ -354,6 +357,10 @@ MonoBehaviour:
   splitBetas: 0
   trainedOn: H1,L1
   novelFrom: 2
+  blipTrainGap: 2
+  trainClasses: Blip,Repeating_Blips
+  trainName: Repeating_Blips
+  trainSingle: Blip
   classField: class
   clusterField: class
   confidenceField: 

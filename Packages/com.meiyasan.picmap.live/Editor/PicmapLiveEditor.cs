@@ -95,6 +95,20 @@ namespace Picmap.Live
                 }
                 PicmapStyle.End();
             }
+            // repetitions one detection cannot show: grouped by their times
+            {
+                PicDataset tds = v != null ? v.Dataset : null;
+                string[] cats = Categories(tds, l.classField);
+                string trainSay = l.trainClasses.Trim().Length == 0 || l.blipTrainGap <= 0f ? "off" : Shown(l.trainName) + " · gap " + l.blipTrainGap.ToString("0.##") + " s · " + s.Trains.Count + " now";
+                if (PicmapStyle.Section("live.trains", "Trains", trainSay, "Some kinds cannot be told from one detection: one blip and a repetition of blips look the same. Detections of the Train Classes in one group, each within the gap of the one before, are one train, counted and listed once."))
+                {
+                    MultiPopup("trainClasses", "Train Classes", cats, "none: no trains", "The classes one detection of cannot tell from a repetition of it; grouped into trains by their times.");
+                    OnePopup("trainName", "Train Name", cats, null, "What a train of two or more is called.");
+                    OnePopup("trainSingle", "One Alone Reads", cats, "(its own class)", "What one of the Train Classes alone reads as.");
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("blipTrainGap"), new GUIContent("Gap (s)", "Seconds from one detection of a train to the next, at most. 0: no trains."));
+                    PicmapStyle.End();
+                }
+            }
             // placing here: the reference collection's encoder, from strips (an archive's, or pictures of one's own)
             string refFolder = l.ReferenceFolder;
             bool hasOnnx = LiveEncoder.HasOnnx(refFolder), made = System.IO.File.Exists(LiveEncoder.ModelPath(refFolder));
@@ -201,6 +215,63 @@ namespace Picmap.Live
         {
             foreach (string x in list) if (x == s) return true;
             return false;
+        }
+
+        static string Shown(string c) { return (c ?? "").Replace('_', ' '); }
+
+        // the categories of a collection's category field (none: empty)
+        static string[] Categories(PicDataset ds, string field)
+        {
+            if (ds != null && ds.fields != null) foreach (PicField f in ds.fields) if (f.name == field && f.categories != null) return f.categories;
+            return new string[0];
+        }
+
+        // one value from a list (`none` the empty choice's words, or null for no empty choice)
+        void OnePopup(string prop, string label, string[] options, string none, string tip)
+        {
+            SerializedProperty p = serializedObject.FindProperty(prop);
+            var names = new System.Collections.Generic.List<string>();
+            if (none != null) names.Add("");
+            names.AddRange(options);
+            if (!names.Contains(p.stringValue)) names.Add(p.stringValue);
+            string[] shown = new string[names.Count];
+            for (int i = 0; i < names.Count; i++) shown[i] = names[i].Length == 0 ? none ?? "(none)" : Shown(names[i]);
+            int at = names.IndexOf(p.stringValue);
+            int now = EditorGUILayout.Popup(new GUIContent(label, tip), at, shown);
+            if (now != at) p.stringValue = names[now];
+        }
+
+        // several values from a list, kept separated by commas
+        void MultiPopup(string prop, string label, string[] options, string noneWords, string tip)
+        {
+            SerializedProperty p = serializedObject.FindProperty(prop);
+            var chosen = new System.Collections.Generic.List<string>();
+            foreach (string g in (p.stringValue ?? "").Split(',')) if (g.Trim().Length > 0) chosen.Add(g.Trim());
+            var all = new System.Collections.Generic.List<string>(options);
+            foreach (string g in chosen) if (!all.Contains(g)) all.Add(g);
+            var words = new System.Collections.Generic.List<string>();
+            foreach (string c in chosen) words.Add(Shown(c));
+            Rect r = EditorGUILayout.GetControlRect();
+            r = EditorGUI.PrefixLabel(r, new GUIContent(label, tip));
+            if (EditorGUI.DropdownButton(r, new GUIContent(chosen.Count == 0 ? noneWords : string.Join(", ", words)), FocusType.Keyboard))
+            {
+                var menu = new GenericMenu();
+                string path = p.propertyPath;
+                Object target = serializedObject.targetObject;
+                menu.AddItem(new GUIContent("None"), chosen.Count == 0, () => Set(target, path, ""));
+                menu.AddSeparator("");
+                foreach (string g in all)
+                {
+                    string each = g;
+                    menu.AddItem(new GUIContent(Shown(each)), chosen.Contains(each), () =>
+                    {
+                        var c = new System.Collections.Generic.List<string>(chosen);
+                        if (c.Contains(each)) c.Remove(each); else c.Add(each);
+                        Set(target, path, string.Join(",", c));
+                    });
+                }
+                menu.DropDown(r);
+            }
         }
 
         static void Set(Object target, string path, string value)
