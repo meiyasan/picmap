@@ -23,6 +23,8 @@ namespace Picmap
             public readonly Dictionary<string, float> numbers = new Dictionary<string, float>();      // number values, by field name
             public bool novel;                    // stays marked, however old
             public int[] near;                    // the dataset's items most like it (by number): its place on any other map
+            public string[] nearIds;              // the same by id, as the source sent them: numbered once the dataset is open
+            public string nearIn;                 // the dataset `near` was numbered in
             public float born;
         }
 
@@ -256,7 +258,7 @@ namespace Picmap
         // an item is shown on its own map, laid out alone (not on the walls of the RGB cube, not in a show)
         bool LiveOnMap(LiveItem item)
         {
-            return (item.map == mapName || (item.near != null && item.near.Length > 0)) && !PlanesLinked && !Presenting && !NoPlaneOn;
+            return (item.map == mapName || Near(item).Length > 0) && !PlanesLinked && !Presenting && !NoPlaneOn;
         }
 
         /// <summary>The dataset's items most like an item added while running (their ids in ids.json): on a map other
@@ -264,19 +266,38 @@ namespace Picmap
         public void LiveNear(string id, IList<string> itemIds)
         {
             if (id == null || itemIds == null || !liveIndex.TryGetValue(id, out int k)) return;
-            var found = new List<int>(itemIds.Count);
-            foreach (string each in itemIds) { int i = ItemIndex(each); if (i >= 0) found.Add(i); }
-            liveItems[k].near = found.ToArray();
+            LiveItem item = liveItems[k];
+            item.nearIds = new string[itemIds.Count];
+            itemIds.CopyTo(item.nearIds, 0);
+            item.near = null;
             dirty = true;
+        }
+
+        // an item's neighbours numbered in the dataset open now: the ids come with the item, often before the dataset
+        // is open (the detections read back when a source connects), so they are numbered when first asked for
+        // once it is, and again in another dataset
+        static readonly int[] NoneNear = new int[0];
+        int[] Near(LiveItem item)
+        {
+            if (item.nearIds == null || item.nearIds.Length == 0 || ds == null) return item.near ?? NoneNear;
+            if (item.near == null || item.nearIn != ds.folder)
+            {
+                var found = new List<int>(item.nearIds.Length);
+                foreach (string each in item.nearIds) { int i = ItemIndex(each); if (i >= 0) found.Add(i); }
+                item.near = found.ToArray();
+                item.nearIn = ds.folder;
+            }
+            return item.near;
         }
 
         // where an item added while running is on the map shown: its own place on the map it was placed on, else
         // the middle of the dataset's items most like it
         Vector3 LiveAt(LiveItem item)
         {
-            if (item.map == mapName || item.near == null || item.near.Length == 0 || cur == null) return item.at;
+            int[] near = item.map == mapName || cur == null ? NoneNear : Near(item);
+            if (near.Length == 0) return item.at;
             Vector3 sum = Vector3.zero; int n = 0;
-            foreach (int i in item.near) if (i >= 0 && i < cur.Length) { sum += cur[i]; n++; }
+            foreach (int i in near) if (i >= 0 && i < cur.Length) { sum += cur[i]; n++; }
             return n > 0 ? sum / n : item.at;
         }
 

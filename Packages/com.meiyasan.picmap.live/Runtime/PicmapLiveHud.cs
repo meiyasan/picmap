@@ -34,6 +34,8 @@ namespace Picmap.Live
         public bool mapOnly;
         [Tooltip("The bar's last button, the map alone or with the panels. Off: not shown (the handles between the blocks hide them, taken to an edge).")]
         public bool panelsButton = false;
+        [Tooltip("An OUTREACH button at the top right, left of the live button: the map turns slowly by itself (the viewer's attract mode, at its Attract Speed), pausing while it is touched.")]
+        public bool outreachButton = false;
         [Tooltip("The left side shows every detector's running time series (0), the source's Q-transform of the detector shown (1), or every detector's wavelet picture in place of its series (2).")]
         [Range(0, 2)] public int pane;
         [Tooltip("How large the interface is drawn; 0: by the screen's height (1 at 1080 lines, 2 at 2160).")]
@@ -56,6 +58,7 @@ namespace Picmap.Live
         [Tooltip("The source's spectra (its PSD) shown in the map's place.")]
         public bool spectrum;
         PicmapLiveReferencePanel referencePanel;     // the source's reference picture: its Q-transform
+        UIE.Button qTab;                               // its tab: shown only when the source has such pictures
         string facedFor = "";
         bool closed = true;
         string fittedFor = "";
@@ -295,7 +298,7 @@ namespace Picmap.Live
             paneTabs.AddToClassList("pane-tabs");
             paneTabs.Add("Time series", () => pane == 0, () => { pane = 0; Again(); });
             paneTabs.Add("CWT", () => pane == 2, () => { pane = 2; Again(); });
-            paneTabs.Add("Q-transform", () => pane == 1, () => { pane = 1; Again(); });
+            qTab = paneTabs.Add("Q-transform", () => pane == 1, () => { pane = 1; Again(); });
             screen.Add(paneTabs);
             // one switch per detector, then one per channel: shown or not, in every tab
             ifoTabs = new HudSwitches();
@@ -376,6 +379,16 @@ namespace Picmap.Live
             liveButton.AddToClassList("live-btn");
             liveFor = null; clockFor = null;          // (made anew: said again)
             screen.Add(liveButton);
+            // outreach: the map turning by itself, for a screen people walk past
+            outreach = new UIE.Button(() =>
+            {
+                turning = !turning;
+                PicmapViewer v = PicmapViewer.Showing;
+                if (v != null) { if (turning) v.StartAttract(); else v.attractMode = false; }
+                Again();
+            }) { text = "OUTREACH", tooltip = "The map turns slowly by itself; a touch on it pauses the turn for a few seconds. Press again: still" };
+            outreach.AddToClassList("live-btn");
+            screen.Add(outreach);
             // the time at the cursor, at the top right: pressed, the next zone (or GPS)
             clock = new UIE.Button(() => { clockShows++; clockFor = null; Again(); }) { tooltip = "The time at the cursor. Press: the next time zone, then GPS" };
             clock.AddToClassList("clock");
@@ -606,6 +619,13 @@ namespace Picmap.Live
         // no name of the map is ever under a button
         Rect MapRoom { get { Rect r = Inset(mapRect, 1f); r.yMax -= 50f; return r; } }
 
+        static bool HasReferencePictures(LiveManifest m)
+        {
+            if (m == null || m.Empty) return true;
+            foreach (string n in m.Names) if (m.Kind(n) == "reference") return true;
+            return false;
+        }
+
         // inside a frame's line, rounded corners left clear
         static Rect Inset(Rect r, float by) { return new Rect(r.x + by, r.y + by, r.width - 2f * by, r.height - 2f * by); }
 
@@ -616,6 +636,11 @@ namespace Picmap.Live
             Canvas canvas = canvasObject.GetComponent<Canvas>();
             if (!Mathf.Approximately(canvas.scaleFactor, S)) canvas.scaleFactor = S;
             bool live = PicmapLive.Current != null;
+            // a source whose manifest declares streams but no reference pictures
+            // gets no Q-transform tab; with no manifest, the tab stays as it always was
+            bool pictures = !live || HasReferencePictures(PicmapLive.Current.Manifest);
+            if (qTab != null) qTab.style.display = pictures ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            if (!pictures && pane == 1) pane = 0;
             Place(mapPanel, MapRoom, !spectrum);
             Place(spectrumPanel, MapRoom, live && spectrum);
             // until the map is drawn into it the panel is dark, not the white of a picture with nothing in it
@@ -672,6 +697,9 @@ namespace Picmap.Live
             // the live button just left of the player
             Rect liveRect = new Rect(barRect.x - 8f - LiveW, toolsRect.y + (34f - BarH) * 0.5f, LiveW, BarH);
             Put(liveButton, liveRect, PicmapLive.Current != null);
+            // the outreach button left of it
+            Put(outreach, new Rect(liveRect.x - 8f - OutreachW, liveRect.y, OutreachW, BarH), outreachButton && PicmapViewer.Showing != null);
+            outreach.EnableInClassList("turning", turning);
             // the clock at the top right, on the tabs' line (by its right edge: its width is its text's)
             clock.style.display = UIE.DisplayStyle.Flex;
             clock.style.left = UIE.StyleKeyword.Auto; clock.style.right = Margin; clock.style.top = tabsRect.y; clock.style.height = tabsRect.height;
@@ -715,9 +743,10 @@ namespace Picmap.Live
             if (canvasObject == null) return;
             if (screen == null) { BuildPanel(canvasObject.hideFlags); if (screen == null) return; }       // (its panel could not be made at first)
             if (Application.isPlaying && quieted.Count == 0 && Time.frameCount < 30) Quiet();       // made after the scene loaded
-            // a monitoring screen: the map does not turn by itself
+            // a monitoring screen: the map does not turn by itself, unless OUTREACH is on
             PicmapViewer showing = PicmapViewer.Showing;
-            if (showing != null && showing.attractMode) { showing.attractMode = false; stilled = showing; }
+            if (showing != null && showing.attractMode && !turning) { showing.attractMode = false; stilled = showing; }
+            else if (showing != null && turning && !showing.attractMode) showing.StartAttract();
             // a flat map faces the screen: brought there each time a flat mapping is shown (asked again for a
             // moment: the viewer puts back the view it kept from the last time just after it opens)
             string mapping = showing != null && showing.Dataset != null ? showing.Dataset.folder + "/" + showing.CurrentMapping + "/" + showing.MapIsFlat : "";
@@ -812,7 +841,9 @@ namespace Picmap.Live
         }
 
         const float LiveW = 84f;
-        UIE.Button liveButton;
+        UIE.Button liveButton, outreach;
+        bool turning;                                // OUTREACH on: the map turns by itself
+        const float OutreachW = 96f;
         string liveFor;
 
         /// <summary>What the live button says: "live" (following a live stream), "replay" (following a replayed
@@ -911,7 +942,7 @@ namespace Picmap.Live
                     foreach (LiveTrigger c in live.store.Triggers)
                     {
                         double d = Math.Abs(c.gps - live.Cursor);
-                        if (c.ifo == live.detector && d < best) { best = d; t = c; }
+                        if (c.Seen(live.detector) && d < best) { best = d; t = c; }
                     }
                 }
             }
@@ -934,7 +965,8 @@ namespace Picmap.Live
             cardSwatch.style.backgroundColor = live.ColourOf(t);
             string also = live.store.Also(t);
             cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId
-                         + (t.train != null ? "  ·  blip " + (t.train.blips.IndexOf(t) + 1) + " of " + t.train.Words : "");
+                         + (t.train != null ? "  ·  blip " + (t.train.blips.IndexOf(t) + 1) + " of " + t.train.Words : "")
+                         + (!string.IsNullOrEmpty(t.truth) ? "  ·  truth: " + t.truth + (t.truth == t.Label ? "" : " (wrong)") : "");
             cardNote.text = "";
         }
 

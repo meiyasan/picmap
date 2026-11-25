@@ -1283,6 +1283,9 @@ namespace Picmap
                 error = "A web address is read in play mode only: " + root;
                 return;
             }
+            // no folder named and none in the default place: a viewer with no reference map (a live source's points
+            // alone), not an error; a folder named but missing still is one
+            if (string.IsNullOrEmpty(dataRoot) && src.Local && !System.IO.File.Exists(root + "/index.json")) return;
             status = "reading " + root;
             Run(src.Json<PicIndex>("index.json", i => { index = i; status = ""; applyFields = true; },
                 e => { error = "No data found. Put a picmap data folder in Assets/StreamingAssets/Picmap (" + e + ")"; status = ""; }));

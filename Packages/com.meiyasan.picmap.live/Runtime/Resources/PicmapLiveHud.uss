@@ -106,3 +106,4 @@
 .live-btn.behind { background-color: #d0483a; }
 .live-btn.silent { background-color: #3a3f4a; color: #ff6b5e; }
 .live-btn:hover { opacity: 0.85; }
+.live-btn.turning { background-color: #3b7dd8; }

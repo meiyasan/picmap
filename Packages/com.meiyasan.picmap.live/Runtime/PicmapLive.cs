@@ -500,6 +500,7 @@ namespace Picmap.Live
             store.Regroup(blipTrainGap);
             PlacePending();
             GuessNearest();
+            FollowReference();
             if (Viewer != null)
             {
                 // the refit as background work on the map: the producer's stage when it reports one, else waiting
@@ -836,6 +837,40 @@ namespace Picmap.Live
             }
         }
 
+        // the map the source places its detections on (its live:meta `reference`) is the one shown: its collection
+        // opened, then that map, once each time the source names another: the map is the source's, not the
+        // scene's. The viewer's other maps stay a click away; the source naming a new one brings it back.
+        string followed = "";
+        void FollowReference()
+        {
+            PicmapViewer v = Viewer;
+            if (v == null || string.IsNullOrEmpty(referenceMap)) return;
+            string key = referenceCollection + "/" + referenceMap;
+            if (key == followed) return;
+            PicDataset ds = v.Dataset;
+            if (!string.IsNullOrEmpty(referenceCollection) && (ds == null || ds.folder != referenceCollection))
+            {
+                // only a collection the data folder holds: else the viewer keeps what it shows (a source whose
+                // collection is not in this folder is placed by its neighbours on the dataset shown)
+                PicIndexEntry[] all = v.Datasets;
+                if (all == null) return;                         // the folder not read yet
+                bool held = false;
+                foreach (PicIndexEntry e in all) if (e.folder == referenceCollection) { held = true; break; }
+                if (!held) { followed = key; return; }
+                if (v.dataset != referenceCollection) v.OpenDataset(referenceCollection);
+                return;                                          // shown once it is open
+            }
+            if (ds == null) return;
+            PicMap m = null;
+            foreach (PicMap each in ds.maps) if (each.name == referenceMap) { m = each; break; }
+            if (m == null) { followed = key; return; }           // not in this collection: nothing to show
+            string mapping = PicmapViewer.MappingOf(m);
+            if (!string.IsNullOrEmpty(mapping)) v.mapSet = mapping;
+            v.map = referenceMap;
+            if (v.MapName != referenceMap) v.ShowMap(referenceMap);
+            followed = key;
+        }
+
         static void ReadList(string json, List<string> into)
         {
             into.Clear();
@@ -980,7 +1015,7 @@ namespace Picmap.Live
         Dictionary<string, object> TriggerHeader(LiveEntry e)
         {
             Dictionary<string, object> h = new Dictionary<string, object>();
-            foreach (string k in new[] { "id", "ifo", "run", "kind", "strip_url", "views_url", "cam_url", "overlay_url" }) if (e.Has(k)) h[k] = e.Str(k);
+            foreach (string k in new[] { "id", "ifo", "run", "kind", "strip_url", "views_url", "cam_url", "overlay_url", "truth_name" }) if (e.Has(k)) h[k] = e.Str(k);
             foreach (string k in new[] { "gps", "S", "novelty", "cluster", "others" }) if (e.Has(k)) h[k] = e.Num(k);
             h["t"] = new List<object> { e.Num("t0"), e.Num("t1") };
             h["f"] = new List<object> { e.Num("f_lo"), e.Num("f_hi") };
@@ -1619,8 +1654,16 @@ namespace Picmap.Live
             if (v != Viewer) return;
             LiveTrigger t = store.Trigger(id);
             Selected = t != null ? id : null;
-            if (t != null) { detector = t.ifo; HoldAt(t); }
+            if (t != null) { detector = DetectorOf(t); HoldAt(t); }
             else if (Changed != null) Changed();
+        }
+
+        // a trigger's detector to show: its own, or the first of its list when it was found by several at once ("a,b")
+        string DetectorOf(LiveTrigger t)
+        {
+            if (string.IsNullOrEmpty(t.ifo) || ifos.Contains(t.ifo)) return string.IsNullOrEmpty(t.ifo) ? detector : t.ifo;
+            foreach (string one in t.ifo.Split(',')) if (ifos.Contains(one.Trim())) return one.Trim();
+            return detector;
         }
 
         // past what is kept here: read back from the streams. Their ids are wall-clock ms, so a GPS time

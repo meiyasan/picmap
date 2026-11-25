@@ -59,6 +59,16 @@ namespace Picmap.Live
         public int mapVersion = 1;    // the fit it was placed in: its xyz and cluster are that fit's
         public string userLabel;      // what the user said it is (sent to the server)
         public string gravityspyId;   // the source's own, when the glitch is one of the Gravity Spy catalogue's
+        public string truth;          // what it really is, when the source knows (labelled data): its class's name
+
+        /// <summary>Found by this detector: its own, or one of a list ("a,b": found by several detectors at once).</summary>
+        public bool Seen(string by)
+        {
+            if (ifo == by) return true;
+            if (string.IsNullOrEmpty(ifo) || string.IsNullOrEmpty(by) || ifo.IndexOf(',') < 0) return false;
+            foreach (string one in ifo.Split(',')) if (one.Trim() == by) return true;
+            return false;
+        }
         /// <summary>Its stage as the source sends it: "preliminary" (found on a little future data: its box and class
         /// may change, no place on the map yet), "final", or "" (a source that sends each trigger once, final).
         /// The same id sent again replaces it; "retracted" removes it.</summary>
@@ -280,6 +290,7 @@ namespace Picmap.Live
             t.novelty = h.Num("novelty");
             t.mapVersion = (int)h.Num("map_version", t.mapVersion);
             t.run = h.Str("run");
+            t.truth = h.Str("truth_name");
             string gsid = h.Str("gravityspy_id");
             if (gsid.Length > 0) t.gravityspyId = gsid;
             if (xyz != null && xyz.Count == 3) { t.xyz = new Vector3((float)(double)xyz[0], (float)(double)xyz[1], (float)(double)xyz[2]); t.hasXyz = true; }
@@ -556,15 +567,15 @@ namespace Picmap.Live
             {
                 if (t.gps < a) continue;
                 if (t.gps > b) yield break;
-                if (ifo == null || t.ifo == ifo) yield return t;
+                if (ifo == null || t.Seen(ifo)) yield return t;
             }
         }
 
         /// <summary>The first trigger after t (dir 1) or before it (dir -1), of one detector or of all.</summary>
         public LiveTrigger Step(double t, int dir, string ifo = null)
         {
-            if (dir > 0) { foreach (LiveTrigger x in triggers) if (x.gps > t + 1e-6 && (ifo == null || x.ifo == ifo)) return x; }
-            else for (int k = triggers.Count - 1; k >= 0; k--) if (triggers[k].gps < t - 1e-6 && (ifo == null || triggers[k].ifo == ifo)) return triggers[k];
+            if (dir > 0) { foreach (LiveTrigger x in triggers) if (x.gps > t + 1e-6 && (ifo == null || x.Seen(ifo))) return x; }
+            else for (int k = triggers.Count - 1; k >= 0; k--) if (triggers[k].gps < t - 1e-6 && (ifo == null || triggers[k].Seen(ifo))) return triggers[k];
             return null;
         }
     }
