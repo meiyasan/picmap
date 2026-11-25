@@ -26,7 +26,7 @@ namespace Picmap.Live
             if (PicmapStyle.Section("live.player", "Player", l.detector + " · " + (l.Following ? "live" : "browsing") + " · " + kept + " s kept", "The detector shown, the traces' span, how much is kept to browse."))
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("runOutsidePlay"), new GUIContent("Run Outside Play", "Connected and running in the editor without Play too. Off: only while the game plays."));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("detector"));
+                GroupPopup(l);
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("window"), new GUIContent("Traces (s)"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("cursorMargin"), new GUIContent("Cursor Margin (s)", "Seconds between the live cursor and the right edge of the traces: the newest second just received shows to its right. 0: the cursor at the edge."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("keptMinutes"), new GUIContent("Kept (min)"));
@@ -61,19 +61,33 @@ namespace Picmap.Live
                 PicmapStyle.End();
             }
             PicmapViewer v = l.Viewer;
-            string onMap = v == null ? "no viewer" : s.Triggers.Count + " triggers · map " + (l.ReferenceMap.Length > 0 ? l.ReferenceMap + " v" + l.MapVersion : "?");
-            if (PicmapStyle.Section("live.placing", "Placing", onMap, "Each trigger is added to the viewer's reference map at the place the producer gives; the map is never fitted again here."))
+            string onMap = v == null ? "no viewer" : s.Triggers.Count + " detections · on " + (l.ReferenceMap.Length > 0 ? l.ReferenceMap + " v" + l.MapVersion : "the map the source names");
+            if (PicmapStyle.Section("live.placing", "Placing", onMap, "Where each detection goes on the map, and which of the reference collection's values its class, cluster and confidence go in. The map is never fitted here."))
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("viewer"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("classField"), new GUIContent("Cluster Goes In"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("confidenceField"), new GUIContent("Confidence Goes In"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("trainedOn"), new GUIContent("Trained On"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("novelFrom"), new GUIContent("Novel From"));
+                PicDataset ds = v != null ? v.Dataset : null;
+                FieldPopup(ds, "classField", "Class Field", "category", false, "The reference collection's category value a detection's class goes in: coloured, filtered and counted with the map's own.");
+                FieldPopup(ds, "clusterField", "Cluster Field", "category", false, "The reference collection's value holding each item's cluster number: a refit's new numbering and the clusters' names are read from it.");
+                FieldPopup(ds, "confidenceField", "Confidence Field", "number", true, "The reference collection's number value a detection's confidence goes in (none: not kept).");
+                GroupsPopup(l);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("novelFrom"), new GUIContent("Novel From", "Novelty (the source's distance to the nearest known items, 1 ordinary) from which a detection is marked Unrecognized when no family holds it."));
+                // how a detection lands on each kind of map: nothing to set, said so it is not guessed
+                if (v != null && ds != null)
+                {
+                    int withPcs = 0, withNear = 0;
+                    foreach (LiveTrigger t in s.Triggers) { if (t.pcs != null) withPcs++; if (t.neighbors.Count > 0) withNear++; }
+                    string refMap = l.ReferenceMap.Length > 0 ? l.ReferenceMap : "the map the source names";
+                    EditorGUILayout.HelpBox(
+                        "On " + refMap + ": where the source puts it.\n" +
+                        "On a PCA map: at its own principal components" + (ds.n_pcs > 0 ? " (" + ds.n_pcs + " in the collection's basis)" : "") + ", when the source sends them" + (s.Triggers.Count > 0 ? ": " + withPcs + " of " + s.Triggers.Count : "") + ".\n" +
+                        "On any other map: at the middle of its 10 nearest reference items" + (s.Triggers.Count > 0 ? " (" + withNear + " of " + s.Triggers.Count + " have them)" : "") + ".",
+                        MessageType.None);
+                }
                 if (v != null && l.ReferenceMap.Length > 0)
                 {
                     bool there = v.Dataset != null && v.Dataset.folder == l.ReferenceCollection && v.MapName == l.ReferenceMap;
                     using (new EditorGUI.DisabledScope(there))
-                        if (GUILayout.Button(there ? "The reference map is shown" : "Show the reference map (" + l.ReferenceCollection + " · " + l.ReferenceMap + ")"))
+                        if (GUILayout.Button(new GUIContent(there ? "The reference map is shown" : "Show the reference map", l.ReferenceCollection + " · " + l.ReferenceMap)))
                         {
                             if (v.Dataset == null || v.Dataset.folder != l.ReferenceCollection) v.OpenDataset(l.ReferenceCollection);
                             v.ShowMap(l.ReferenceMap);
@@ -88,7 +102,7 @@ namespace Picmap.Live
             if (PicmapStyle.Section("live.encoder", "Encoder", encState, "The reference collection's encoder places a glitch from its strip without the producer: its 10 nearest reference glitches give its place, cluster and novelty (encoder.json). For archives without places, and strips of your own.", false))
             {
                 using (new EditorGUI.DisabledScope(!hasOnnx))
-                    if (GUILayout.Button(made ? "Make the encoder again" : "Prepare the encoder (once, about a minute)"))
+                    if (GUILayout.Button(new GUIContent(made ? "Make the encoder again" : "Prepare the encoder", "Once, about a minute.")))
                     {
                         encoderNote = PicmapLiveEncoderPrep.Prepare(refFolder);
                         l.ReloadEncoder();
@@ -110,5 +124,90 @@ namespace Picmap.Live
         }
 
         string encoderNote = "";
+
+        // a value of the reference collection, chosen from its own fields of that type (what is set kept when the
+        // collection is not open or lacks it, marked so)
+        void FieldPopup(PicDataset ds, string prop, string label, string type, bool noneAllowed, string tip)
+        {
+            SerializedProperty p = serializedObject.FindProperty(prop);
+            var names = new System.Collections.Generic.List<string>();
+            if (noneAllowed) names.Add("");
+            if (ds != null && ds.fields != null) foreach (PicField f in ds.fields) if (f.type == type) names.Add(f.name);
+            if (!names.Contains(p.stringValue)) names.Add(p.stringValue);
+            string[] shown = new string[names.Count];
+            for (int i = 0; i < names.Count; i++)
+                shown[i] = names[i].Length == 0 ? "(none)" : ds != null && !HasField(ds, names[i]) ? names[i] + " (not in this collection)" : names[i];
+            int at = names.IndexOf(p.stringValue);
+            int now = EditorGUILayout.Popup(new GUIContent(label, tip), at, shown);
+            if (now != at) p.stringValue = names[now];
+        }
+
+        static bool HasField(PicDataset ds, string name)
+        {
+            if (ds.fields != null) foreach (PicField f in ds.fields) if (f.name == name) return true;
+            return false;
+        }
+
+        // the groups (detectors, cameras, sides...) the models were trained on, chosen from those the source sends;
+        // none chosen: every group is trusted
+        void GroupsPopup(PicmapLive l)
+        {
+            SerializedProperty p = serializedObject.FindProperty("trainedOn");
+            var chosen = new System.Collections.Generic.List<string>();
+            foreach (string g in (p.stringValue ?? "").Split(',')) if (g.Trim().Length > 0) chosen.Add(g.Trim());
+            var all = new System.Collections.Generic.List<string>(l.Detectors);
+            foreach (string g in chosen) if (!all.Contains(g)) all.Add(g);
+            string nouns = l.Manifest != null ? l.Manifest.GroupNouns : "groups";
+            string shown = chosen.Count == 0 ? "all " + nouns : string.Join(", ", chosen);
+            Rect r = EditorGUILayout.GetControlRect();
+            r = EditorGUI.PrefixLabel(r, new GUIContent("Trained On", "The " + nouns + " the models were trained on: another one's class and cluster are marked as not to be trusted. None chosen: all."));
+            if (EditorGUI.DropdownButton(r, new GUIContent(shown), FocusType.Keyboard))
+            {
+                var menu = new GenericMenu();
+                string path = p.propertyPath;
+                Object target = serializedObject.targetObject;
+                menu.AddItem(new GUIContent("All " + nouns), chosen.Count == 0, () => Set(target, path, ""));
+                menu.AddSeparator("");
+                if (all.Count == 0) menu.AddDisabledItem(new GUIContent("(the source has named no " + nouns + " yet)"));
+                foreach (string g in all)
+                {
+                    string each = g;
+                    menu.AddItem(new GUIContent(each), chosen.Contains(each), () =>
+                    {
+                        var c = new System.Collections.Generic.List<string>(chosen);
+                        if (c.Contains(each)) c.Remove(each); else c.Add(each);
+                        Set(target, path, string.Join(",", c));
+                    });
+                }
+                menu.DropDown(r);
+            }
+        }
+
+        // the group shown in the player, the traces and the wavelet picture: one of those the source sends
+        void GroupPopup(PicmapLive l)
+        {
+            SerializedProperty p = serializedObject.FindProperty("detector");
+            var all = new System.Collections.Generic.List<string>(l.Detectors);
+            if (!all.Contains(p.stringValue)) all.Add(p.stringValue);
+            string noun = l.Manifest != null ? l.Manifest.GroupNoun : "group";
+            string[] shown = new string[all.Count];
+            for (int i = 0; i < all.Count; i++) shown[i] = all[i].Length == 0 ? "(none)" : l.Detectors.Count > 0 && !Contains(l.Detectors, all[i]) ? all[i] + " (not sent now)" : all[i];
+            int at = all.IndexOf(p.stringValue);
+            int now = EditorGUILayout.Popup(new GUIContent(char.ToUpper(noun[0]) + noun.Substring(1), "The " + noun + " shown in the player, the traces and the wavelet picture, from those the source sends."), at, shown);
+            if (now != at) p.stringValue = all[now];
+        }
+
+        static bool Contains(System.Collections.Generic.IReadOnlyList<string> list, string s)
+        {
+            foreach (string x in list) if (x == s) return true;
+            return false;
+        }
+
+        static void Set(Object target, string path, string value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(path).stringValue = value;
+            so.ApplyModifiedProperties();
+        }
     }
 }

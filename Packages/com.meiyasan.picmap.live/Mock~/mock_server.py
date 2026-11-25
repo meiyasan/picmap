@@ -259,8 +259,14 @@ class Reference:
                     raw = open(os.path.join(folder, fields[known]["file"]), "rb").read()
                     self.num[name] = struct.unpack("<%df" % (len(raw) // 4), raw)
                     break
-        pcs_file = os.path.join(folder, "features_pcs50.bytes")
-        self.pcs = open(pcs_file, "rb").read() if os.path.exists(pcs_file) else None
+        # each glitch's principal components (the collection's basis, n_pcs float32 each), under either name
+        self.npcs = int(self.dataset.get("n_pcs") or 50)
+        self.pcs = None
+        for pcs_name in ("pcs.bytes", "features_pcs50.bytes"):
+            pcs_file = os.path.join(folder, pcs_name)
+            if os.path.exists(pcs_file):
+                self.pcs = open(pcs_file, "rb").read()
+                break
         ids_file = os.path.join(folder, "ids.json")
         self.ids = json.load(open(ids_file)) if os.path.exists(ids_file) else [str(i) for i in range(len(self.xyz))]
         self.index = {name: i for i, name in enumerate(self.ids)}
@@ -276,7 +282,9 @@ class Reference:
         return [self.ids[i] for i in d[:k]]
 
     def pcs_of(self, i):
-        return self.pcs[i * 200:(i + 1) * 200] if self.pcs else struct.pack("<50f", *([0.0] * 50))
+        """The components of reference glitch i ("" when the collection has none: never zeros, which would be a place)."""
+        w = 4 * self.npcs
+        return self.pcs[i * w:(i + 1) * w] if self.pcs else b""
 
 
 # ---- a small Redis -------------------------------------------------------------------------------------

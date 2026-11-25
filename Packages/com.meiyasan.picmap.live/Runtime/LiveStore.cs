@@ -52,6 +52,7 @@ namespace Picmap.Live
         public Vector3 xyz;
         public bool hasXyz;
         public readonly List<string> neighbors = new List<string>();
+        public float[] pcs;           // its principal components in the reference's basis (sent as `pcs`), or null
         public readonly List<KeyValuePair<string, double>> probs = new List<KeyValuePair<string, double>>();   // most likely first
         public readonly List<string> coinc = new List<string>();     // triggers in other detectors within 30 ms
         public bool untrained;        // a detector the models were not trained on: class and cluster not to be trusted
@@ -296,6 +297,7 @@ namespace Picmap.Live
             if (xyz != null && xyz.Count == 3) { t.xyz = new Vector3((float)(double)xyz[0], (float)(double)xyz[1], (float)(double)xyz[2]); t.hasXyz = true; }
             t.neighbors.Clear();
             if (nb != null) foreach (object o in nb) t.neighbors.Add(o as string);
+            if (h.TryGetValue("pcs", out object pcv) && pcv is float[] pcf) t.pcs = pcf;
             t.probs.Clear();
             Dictionary<string, object> probs = h.Obj("probs");
             if (probs != null) foreach (var p in probs) if (p.Value is double d) t.probs.Add(new KeyValuePair<string, double>(p.Key, d));

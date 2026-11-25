@@ -79,8 +79,8 @@ namespace Picmap.Live
         public float CursorAt { get { return 1f - Mathf.Clamp01(cursorMargin / Mathf.Max(0.01f, window)); } }
         [Tooltip("The wavelet pictures as one (every channel added, each in its colour) or one per channel, stacked: every Live panel shows the same.")]
         [SerializeField] bool splitBetas;
-        [Tooltip("Detectors the encoder was trained on; the others' clusters are marked as from a new detector.")]
-        public string trainedOn = "H1,L1";
+        [Tooltip("The groups (detectors, cameras...) the models were trained on, separated by commas; another group's class and cluster are marked as not to be trusted. Empty: all are trusted.")]
+        public string trainedOn = "";
         [Tooltip("Novelty from which a trigger is marked as novel (~1 ordinary, >> 1 unlike anything known).")]
         public float novelFrom = 2f;
         [Tooltip("Blip-like detections (Blip or Repeating Blips) in one detector, each within this many seconds of the one before, are one train: two or more are one Repeating Blips, counted and listed once. 0: no trains. To be set from the source's own gaps between blips.")]
@@ -1035,6 +1035,15 @@ namespace Picmap.Live
             if (xyz != null && xyz.Length >= 12)
                 h["xyz"] = new List<object> { (double)BitConverter.ToSingle(xyz, 0), (double)BitConverter.ToSingle(xyz, 4), (double)BitConverter.ToSingle(xyz, 8) };
             else if (e.Has("xyz")) { object v = null; try { v = LiveJson.Parse(e.Str("xyz")); } catch (Exception) { } if (v != null) h["xyz"] = v; }
+            // its principal components in the reference's basis (float32 each): its exact place on a PCA map
+            byte[] pc = e.Bytes("pcs");
+            if (pc != null && pc.Length >= 8 && pc.Length % 4 == 0)
+            {
+                float[] f = new float[pc.Length / 4];
+                bool any = false;
+                for (int i = 0; i < f.Length; i++) { f[i] = BitConverter.ToSingle(pc, 4 * i); any |= f[i] != 0f; }
+                if (any) h["pcs"] = f;                    // all zeros: none given (a place at the origin would be wrong)
+            }
             return h;
         }
 
@@ -1113,6 +1122,7 @@ namespace Picmap.Live
                 new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
                 new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
             if (t.neighbors.Count > 0) v.LiveNear(t.id, t.neighbors);              // its place on the dataset's other maps
+            if (t.pcs != null) v.LivePcs(t.id, t.pcs);                              // its exact place on a PCA map
             foreach (string other in t.coinc) v.LinkLive(t.id, other);             // the same glitch in another detector
         }
 

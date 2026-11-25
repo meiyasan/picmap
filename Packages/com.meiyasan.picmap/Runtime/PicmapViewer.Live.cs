@@ -25,6 +25,7 @@ namespace Picmap
             public int[] near;                    // the dataset's items most like it (by number): its place on any other map
             public string[] nearIds;              // the same by id, as the source sent them: numbered once the dataset is open
             public string nearIn;                 // the dataset `near` was numbered in
+            public float[] pcs;                   // its own principal components, in the dataset's basis: its exact place on a PCA map
             public float born;
         }
 
@@ -258,7 +259,7 @@ namespace Picmap
         // an item is shown on its own map, laid out alone (not on the walls of the RGB cube, not in a show)
         bool LiveOnMap(LiveItem item)
         {
-            return (item.map == mapName || Near(item).Length > 0) && !PlanesLinked && !Presenting && !NoPlaneOn;
+            return (item.map == mapName || Near(item).Length > 0 || PcaAt(item, out _)) && !PlanesLinked && !Presenting && !NoPlaneOn;
         }
 
         /// <summary>The dataset's items most like an item added while running (their ids in ids.json): on a map other
@@ -290,10 +291,35 @@ namespace Picmap
             return item.near;
         }
 
-        // where an item added while running is on the map shown: its own place on the map it was placed on, else
-        // the middle of the dataset's items most like it
+        /// <summary>An item added while running given its own principal components (the dataset's basis, as pcs.bytes):
+        /// on a PCA map it stands at them exactly, not at the middle of the items most like it.</summary>
+        public void LivePcs(string id, float[] itemPcs)
+        {
+            if (id == null || itemPcs == null || !liveIndex.TryGetValue(id, out int k)) return;
+            liveItems[k].pcs = itemPcs;
+            dirty = true;
+        }
+
+        /// <summary>Whether the map shown is the dataset's principal components (a stored PCA map, or chosen axes).</summary>
+        public bool ShowingPca { get { return livePca || (ds != null && MapOf(mapName).method == "pca" && MapOf(mapName).group != "planes"); } }
+
+        // an item's place on a PCA map from its own components (false: it has none, or not that many)
+        bool PcaAt(LiveItem item, out Vector3 at)
+        {
+            at = item.at;
+            if (item.pcs == null || item.map == mapName || !ShowingPca) return false;
+            int dims = livePca ? (pcAxis[2] >= 0 ? 3 : 2) : MapOf(mapName).dims;
+            int a0 = livePca ? pcAxis[0] : 0, a1 = livePca ? pcAxis[1] : 1, a2 = livePca ? pcAxis[2] : (dims == 3 ? 2 : -1);
+            if (Mathf.Max(a0, Mathf.Max(a1, a2)) >= item.pcs.Length) return false;
+            at = new Vector3(item.pcs[a0], item.pcs[a1], a2 >= 0 ? item.pcs[a2] : 0f);
+            return true;
+        }
+
+        // where an item added while running is on the map shown: its own place on the map it was placed on; on a PCA
+        // map its own components when it has them; else the middle of the dataset's items most like it
         Vector3 LiveAt(LiveItem item)
         {
+            if (PcaAt(item, out Vector3 exact)) return exact;
             int[] near = item.map == mapName || cur == null ? NoneNear : Near(item);
             if (near.Length == 0) return item.at;
             Vector3 sum = Vector3.zero; int n = 0;
