@@ -163,7 +163,7 @@ namespace Picmap
                     }
                 serializedObject.Update();
             }
-            if (fromPick > 0 && g.LastProblem != null) EditorGUILayout.HelpBox(g.LastProblem, MessageType.Warning);
+            if (fromPick > 0 && !string.IsNullOrEmpty(g.LastProblem)) EditorGUILayout.HelpBox(g.LastProblem, MessageType.Warning);       // ("" after a success: no box)
             SerializedProperty method = serializedObject.FindProperty("method");
             string[] ways = { "umap", "tsne", "pca" };
             int wi = Mathf.Max(0, System.Array.IndexOf(ways, method.stringValue));
