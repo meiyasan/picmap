@@ -34,6 +34,9 @@ namespace Picmap.Live
         /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
         [NonSerialized] public Action GroupsChanged;
 
+        // two class names alike, "_" and spaces, case aside
+        static bool Same(string a, string b) { return string.Equals((a ?? "").Replace('_', ' ').Trim(), (b ?? "").Replace('_', ' ').Trim(), System.StringComparison.OrdinalIgnoreCase); }
+
         static string ClassOf(LiveTrigger t) { return t.Unrecognized ? LiveTrigger.UnrecognizedName : t.Label; }
 
         /// <summary>"1.5x" for 0.67 s of work a second of data: how many times faster than real time.</summary>
@@ -46,7 +49,7 @@ namespace Picmap.Live
             if (onlyClasses != null && onlyClasses.Count > 0 && !onlyClasses.Contains(ClassOf(t))) return false;
             if (onlyKind == null) return true;
             if (onlyKind == "\ncommon") return t.coinc.Count > 0;
-            if (onlyKind == "\nnovel") return t.novel;
+            if (onlyKind == "\nnovel") return t.Unrecognized;      // as the label says: far from every known one, in no class
             if (onlyKind == "\nfamily") return t.NewFamily;
             return (t.kind ?? "") == onlyKind;
         }
@@ -146,6 +149,7 @@ namespace Picmap.Live
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
             int novel = 0, common = 0, pending = 0, unphysical = 0, preliminary = 0, inFamilies = 0;
+            int withTruth = 0, right = 0;
             var families = new HashSet<int>();
             var kinds = new List<string>();
             var perKind = new Dictionary<string, int>();
@@ -156,7 +160,9 @@ namespace Picmap.Live
                 string kind = t.kind ?? "";
                 if (!perKind.ContainsKey(kind)) { perKind[kind] = 0; if (kind.Length > 0) kinds.Add(kind); }
                 perKind[kind]++;
-                if (t.novel) novel++;
+                if (t.Unrecognized) novel++;               // what reads "Unrecognized" (far, and in no class)
+                // the source says what each really is (a replay of labelled data): how often the class says the same
+                if (!string.IsNullOrEmpty(t.truth) && string.IsNullOrEmpty(t.kind)) { withTruth++; if (Same(t.Label, t.truth)) right++; }
                 if (t.coinc.Count > 0)
                 {
                     common++;
@@ -185,7 +191,8 @@ namespace Picmap.Live
             // what is like nothing known
             var tiles = new List<(string big, string what, Color c, string key)>();
             perKind.TryGetValue("", out int usual);
-            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : "") + (preliminary > 0 ? ", " + preliminary + " preliminary" : ""), Ink, ""));
+            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : "") + (preliminary > 0 ? ", " + preliminary + " preliminary" : "")
+                       + (withTruth > 0 ? ", " + (100.0 * right / withTruth).ToString("0.0") + " % right" : ""), Ink, ""));
             foreach (string kind in kinds) tiles.Add((perKind[kind].ToString(), kind + (perKind[kind] == 1 ? "" : "s"), Wave, kind));
             // (still growing: some detector's triggers not final up to their time; with a time-shifted detector: not physical)
             tiles.Add((common.ToString() + (pending > 0 ? " (" + pending + " pending)" : ""),
@@ -342,7 +349,7 @@ namespace Picmap.Live
                 // a preliminary one: its class may still change, said so and drawn dim
                 string label = t.train != null && string.IsNullOrEmpty(t.userLabel) ? t.Label + " (" + t.train.Words + ")" : t.Label;
                 if (t.Preliminary) label += "  (preliminary)";
-                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.NewFamily ? Fresh : t.novel ? Bad : Ink);
+                d.Text(new Rect(nameX, row.y, nameW, Row), Cut(d, label, nameW), PicmapFont.Small, t.Preliminary ? Dim : t.NewFamily ? Fresh : t.Unrecognized ? Bad : Ink);
                 if (t.fHi > 0) d.Text(new Rect(row.xMax - 52f - bandW, row.y, bandW, Row), t.fLo.ToString("0") + "-" + t.fHi.ToString("0") + " Hz", PicmapFont.SmallRight, Dim);
                 d.Text(new Rect(row.xMax - 48f, row.y, 46f, Row), Mathf.RoundToInt((float)t.p * 100f) + " %", PicmapFont.SmallRight, Dim);
                 rows.Add(new KeyValuePair<Rect, string>(row, t.id));
