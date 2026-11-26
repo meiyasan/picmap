@@ -6,8 +6,12 @@ reference's 50 principal components; the other collections' items are placed wit
 layout is centred on the reference's box and scaled to the size of its `umap3`. Each dataset.json is kept as
 dataset.json.bak before it is changed; run again, the map is fitted and written anew.
 
-    python fit_supervised3.py DATA_ROOT REFERENCE [OTHER ...]
-    python fit_supervised3.py PicmapData_v3 gravityspy_mj6 student_t2_v2
+    python fit_supervised3.py [--hide-test] DATA_ROOT REFERENCE [OTHER ...]
+    python fit_supervised3.py --hide-test PicmapData_v3 gravityspy_mj6 student_t2_v2
+
+--hide-test: the test split's labels are hidden (given as -1, unlabelled, to UMAP), so the map is taught only the
+train and val labels and can be scored honestly on the test glitches (score_maps.py). Without it every label is used
+and the test score is inflated (94.6 % on gravityspy_mj6, against about 80 % hidden).
 """
 import json
 import os
@@ -37,17 +41,25 @@ def add_map(folder, d, xyz, settings):
 
 
 def main():
-    root, ref = sys.argv[1], sys.argv[2]
-    others = sys.argv[3:]
+    args = sys.argv[1:]
+    hide = "--hide-test" in args
+    args = [a for a in args if a != "--hide-test"]
+    root, ref = args[0], args[1]
+    others = args[2:]
     rf = os.path.join(root, ref)
     d = json.load(open(os.path.join(rf, "dataset.json")))
     field = {f["name"]: f for f in d["fields"]}["class"]
     cls = np.fromfile(os.path.join(rf, field["file"]), dtype="<i4", count=d["n"])
+    taught = cls.copy()
+    if hide:
+        fields = {f["name"]: f for f in d["fields"]}
+        split = np.fromfile(os.path.join(rf, fields["split"]["file"]), dtype="<i4", count=d["n"])
+        taught[split == fields["split"]["categories"].index("test")] = -1
     x = pcs_of(rf, d)
     t0 = time.time()
     m = umap.UMAP(n_components=3, n_neighbors=SETTINGS["n_neighbors"], min_dist=SETTINGS["min_dist"],
                   target_weight=SETTINGS["target_weight"], random_state=1)
-    y = m.fit_transform(x, y=cls)
+    y = m.fit_transform(x, y=taught)
     print("fitted on %d items in %.0f s" % (len(x), time.time() - t0), flush=True)
     # the frame: centred on the reference's box, as large as its umap3
     u3 = np.fromfile(os.path.join(rf, "maps", "umap3.bytes"), dtype="<f4").reshape(-1, 3)
@@ -55,8 +67,9 @@ def main():
     centre = (lo + hi) / 2
     scale = (u3.max(axis=0) - u3.min(axis=0)).max() / (hi - lo).max()
     frame = lambda p: (p - centre) * scale
-    settings = ("n_neighbors 30, min_dist 0.15, target = Gravity Spy class (all %d labels), target_weight 0.5; "
-                "detections placed with the fitted transform. Uses labels.; same frame in both collections" % len(x))
+    used = ("the train and val labels, %d; the test labels hidden" % int((taught >= 0).sum())) if hide else "all %d labels" % len(x)
+    settings = ("n_neighbors 30, min_dist 0.15, target = Gravity Spy class (%s), target_weight 0.5; "
+                "detections placed with the fitted transform. Uses labels.; same frame in both collections" % used)
     add_map(rf, d, frame(y), settings)
     print("%s: %s written" % (ref, NAME), flush=True)
     for other in others:
