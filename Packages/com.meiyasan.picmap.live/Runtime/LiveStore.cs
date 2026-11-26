@@ -307,7 +307,11 @@ namespace Picmap.Live
             t.stripUrl = h.Str("strip_url");
             t.viewsUrl = h.Str("views_url");
             t.overlayUrl = h.ContainsKey("overlay_url") ? h.Str("overlay_url") : h.Str("cam_url");      // weber says cam_url
-            t.untrained = trainedOn != null && trainedOn.Count > 0 && !trainedOn.Contains(t.ifo);
+            // one detection may be made from several groups ("left,right"): untrained when one of them is
+            t.untrained = false;
+            if (trainedOn != null && trainedOn.Count > 0)
+                foreach (string g in (t.ifo ?? "").Split(','))
+                    if (g.Trim().Length > 0 && !trainedOn.Contains(g.Trim())) { t.untrained = true; break; }
             t.novel = t.novelty >= novelFrom;
             if (!known)
             {

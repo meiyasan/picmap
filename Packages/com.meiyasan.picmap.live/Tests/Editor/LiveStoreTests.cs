@@ -113,6 +113,8 @@ namespace Picmap.Live.Tests
         [Test]
         public void BlipsInARowAreOneRepeatingBlips()
         {
+            // the rule is a setting of the scene's Picmap Live (another source may have none): Gravity Spy's, here
+            LiveTrain.Configure("Blip,Repeating_Blips", "Repeating_Blips", "Blip");
             var store = new LiveStore();
             // H1: three blip-like ones 0.4 s apart (a Scattered Light between them does not break the train), then
             // one 5 s later on its own; L1: one at the same time as the train, alone in its detector
@@ -160,5 +162,18 @@ namespace Picmap.Live.Tests
             Assert.That(t.NewFamily, Is.False);
             Assert.That(t.Label, Is.EqualTo("Tilted Arch"));
         }
-    }
+    
+        [Test]
+        public void ADetectionOfSeveralGroupsIsTrainedWhenAllOfThemAre()
+        {
+            var store = new LiveStore();
+            var trained = new HashSet<string> { "left", "right" };
+            var h = new Dictionary<string, object> { { "id", "w1" }, { "ifo", "left,right" }, { "gps", 1e9 } };
+            Assert.That(store.Take(h, trained, 2).untrained, Is.False, "both its groups trained");
+            h = new Dictionary<string, object> { { "id", "w2" }, { "ifo", "left,wheel" }, { "gps", 1e9 + 3 } };
+            Assert.That(store.Take(h, trained, 2).untrained, Is.True, "one of its groups not trained");
+            h = new Dictionary<string, object> { { "id", "w3" }, { "ifo", "wheel" }, { "gps", 1e9 + 6 } };
+            Assert.That(store.Take(h, new HashSet<string>(), 2).untrained, Is.False, "none listed: all trusted");
+        }
+}
 }

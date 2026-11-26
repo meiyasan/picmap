@@ -214,7 +214,13 @@ namespace Picmap.Live
             if (groupRows == null) groupRows = new List<KeyValuePair<Rect, string>>();
             groupRows.Clear();
             var perGroup = new Dictionary<string, int>();
-            foreach (LiveTrigger t in s.Triggers) perGroup[t.ifo] = perGroup.TryGetValue(t.ifo, out int had) ? had + 1 : 1;
+            // a detection made from several groups ("left,right") counts in each of them
+            foreach (LiveTrigger t in s.Triggers)
+                foreach (string one in (t.ifo ?? "").Split(','))
+                {
+                    string g = one.Trim();
+                    if (g.Length > 0) perGroup[g] = perGroup.TryGetValue(g, out int had) ? had + 1 : 1;
+                }
             // each line's words first, so the columns are chosen by what they hold: two when every line fits in
             // half the width, else one; when one is still too narrow, the shorter "84 · 2.6 s · 1.5x"
             int count = live.Detectors.Count;
