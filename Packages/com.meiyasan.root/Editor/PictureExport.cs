@@ -376,7 +376,8 @@ namespace RootView.EditorTools
     internal static class PictureInHierarchy
     {
         private static GUIContent ofView, ofViewTip, ofCameraTip;
-        private const float Column = 33f, Side = 13f;
+        private const float Column = 32f, Wide = 16f, Side = 13f;
+        private static readonly Color ColumnDark = new Color32(49, 49, 49, 255), ColumnLight = new Color32(190, 190, 190, 255);
         private static GUIStyle flat;
 
         static PictureInHierarchy()
@@ -391,6 +392,14 @@ namespace RootView.EditorTools
             if (DetectorRenderer.All.Count == 0) return; // no detector in the scene: nothing to take a picture of
             var line = EditorUtility.InstanceIDToObject(id) as GameObject;
             if (line == null) return;
+            // The Hierarchy's left column (its eye and its hand) is two places wide and both are taken: a
+            // third beside them, the column's own shade, on every object's line and on down below the last.
+            // (A selected line keeps its own colour there, as it does under the eye and the hand.)
+            if (Event.current.type == EventType.Repaint)
+            {
+                float from = Selection.Contains(id) ? row.yMax : row.y;
+                EditorGUI.DrawRect(new Rect(Column, from, Wide, row.yMax + 4000f - from), EditorGUIUtility.isProSkin ? ColumnDark : ColumnLight);
+            }
             Camera through = null;
             if (line.GetComponent<DetectorRenderer>() == null && !line.TryGetComponent(out through)) return;
             if (ofView == null)
@@ -401,9 +410,8 @@ namespace RootView.EditorTools
                 ofCameraTip = new GUIContent(string.Empty, "Save a picture of the detector as an SVG, seen from this camera");
                 flat = new GUIStyle(GUIStyle.none) { alignment = TextAnchor.MiddleCenter };
             }
-            // One column for every line, however deep: beside the Hierarchy's own eye and hand, before the
-            // arrows and the names. Small and faint as those are, bright under the pointer.
-            var at = new Rect(Column, row.y + 0.5f * (row.height - Side), Side, Side);
+            // In that column on every line, however deep, before the arrows and the names. Small and faint as those are, bright under the pointer.
+            var at = new Rect(Column + 0.5f * (Wide - Side), row.y + 0.5f * (row.height - Side), Side, Side);
             SceneView view = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main;
             bool over = at.Contains(Event.current.mousePosition);
             Color before = GUI.color;

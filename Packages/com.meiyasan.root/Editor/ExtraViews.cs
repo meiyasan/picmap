@@ -264,7 +264,10 @@ namespace RootView.EditorTools
         /// is put where the camera is, and while it stays there it gets the camera's cut. "Main" puts
         /// the main view back as it was before.
         /// </summary>
-        public static void Show(string name, SceneView into = null)
+        public static void Show(string name, SceneView into = null) => Show(name, into, false);
+
+        /// <summary>The same; <paramref name="smoothly"/>, the view travels there instead of being there at once.</summary>
+        public static void Show(string name, SceneView into, bool smoothly)
         {
             SceneView view = into ?? Main;
             if (view == null) return;
@@ -290,8 +293,46 @@ namespace RootView.EditorTools
                 mainOrtho = view.orthographic;
                 mainSaved = true;
             }
-            view.orthographic = true;
-            Frame(view, look);
+            if (!smoothly) view.orthographic = true;
+            Frame(view, look, smoothly);
+            view.Focus();
+            view.Repaint();
+        }
+
+        /// <summary>
+        /// Puts a Scene view (the main one unless given) where a camera of the scene is, to see what it
+        /// sees, travelling there: one of the detector's cameras as <see cref="Show(string, SceneView)"/> does, with its cut; any other from
+        /// its place, the way it looks, with its lens. "Main" in the Cameras menu brings the view back.
+        /// </summary>
+        public static void LookThrough(Camera camera, SceneView into = null)
+        {
+            SceneView view = into ?? Main;
+            if (camera == null || view == null) return;
+            DetectorCamera own = camera.GetComponent<DetectorCamera>();
+            if (own != null && System.Array.Exists(Looks, l => l.Name == own.Look)) { Show(own.Look, view, true); return; }
+            if (!(view is DetectorCameraView) && !mainSaved && DetectorCamera.ThroughWhich(view.camera) == null)
+            {
+                mainPivot = view.pivot;
+                mainRotation = view.rotation;
+                mainSize = view.size;
+                mainOrtho = view.orthographic;
+                mainSaved = true;
+            }
+            // The view travels there (not there at once), so that where the camera stands is seen on the way.
+            if (camera.orthographic)
+            {
+                // As high as the camera sees; the view's pivot ahead of it, inside what it shows.
+                float ahead = Mathf.Clamp(0.5f * (camera.nearClipPlane + camera.farClipPlane), 1f, 100f);
+                view.LookAt(camera.transform.position + camera.transform.forward * ahead, camera.transform.rotation, camera.orthographicSize, true, false);
+            }
+            else
+            {
+                SceneView.CameraSettings lens = view.cameraSettings;
+                lens.fieldOfView = camera.fieldOfView;
+                view.cameraSettings = lens;
+                view.orthographic = false;
+                view.AlignViewToObject(camera.transform);
+            }
             view.Focus();
             view.Repaint();
         }
@@ -364,19 +405,38 @@ namespace RootView.EditorTools
         }
 
         // A Scene view put to look as a camera does: the same direction, centre and width.
-        private static void Frame(SceneView view, Look look)
+        private static void Frame(SceneView view, Look look) => Frame(view, look, false);
+
+        private static void Frame(SceneView view, Look look, bool smoothly)
         {
             DetectorRenderer renderer = null;
             foreach (DetectorRenderer one in DetectorRenderer.All)
                 if (one != null && one.LastReport != null && one.LastReport.Loaded) renderer = one;
             FrameOf(look, renderer, out Vector3 centre, out float size);
-            view.LookAtDirect(centre, look.Rotation, size);
+            if (smoothly) view.LookAt(centre, look.Rotation, size, true, false); // travelling there, losing its perspective on the way
+            else view.LookAtDirect(centre, look.Rotation, size);
             view.Repaint();
             // The Scene view's camera takes its size from the view's at the next repaint; the detector
             // camera takes the same, so that the two are seen to be one (DetectorCamera.ThroughWhich).
             DetectorCamera camera = CameraNamed(look.Name);
-            if (camera != null) EditorApplication.delayCall += () => { if (camera != null && view != null && view.camera != null) camera.Camera.orthographicSize = view.camera.orthographicSize; };
+            EditorApplication.CallbackFunction same = () => { if (camera != null && view != null && view.camera != null) camera.Camera.orthographicSize = view.camera.orthographicSize; };
+            if (camera == null) return;
+            if (!smoothly) { EditorApplication.delayCall += same; return; }
+            // Travelling, the view has its size only once it has arrived.
+            double arrived = EditorApplication.timeSinceStartup + TravelSeconds;
+            EditorApplication.CallbackFunction wait = null;
+            wait = () =>
+            {
+                if (EditorApplication.timeSinceStartup < arrived) return;
+                EditorApplication.update -= wait;
+                same();
+                if (view != null) view.Repaint();
+            };
+            EditorApplication.update += wait;
         }
+
+        // A Scene view's travel to where it is sent takes this long at most (Unity's own, with room to spare).
+        private const double TravelSeconds = 1.0;
 
         // Where a look is centred and how big it is (a Scene view's size): the detector across; far ones on what they frame.
         private static void FrameOf(Look look, DetectorRenderer renderer, out Vector3 centre, out float size)
@@ -463,6 +523,34 @@ namespace RootView.EditorTools
                 if (weight > 0) return (float)(sum / weight * DetectorFrame.MetresPerCentimetre);
             }
             return 0f;
+        }
+    }
+
+    /// <summary>
+    /// A double click on a camera's line in the Hierarchy puts the Scene view where that camera is, to
+    /// see what it sees (Unity's own double click would only bring the camera itself into the view).
+    /// </summary>
+    [InitializeOnLoad]
+    internal static class CameraInHierarchy
+    {
+        static CameraInHierarchy()
+        {
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            EditorApplication.hierarchyWindowItemOnGUI -= OnItem;
+            EditorApplication.hierarchyWindowItemOnGUI += OnItem;
+        }
+
+        private static void OnItem(int id, Rect row)
+        {
+            Event e = Event.current;
+            if (e.type != EventType.MouseDown || e.button != 0 || e.clickCount != 2 || !row.Contains(e.mousePosition)) return;
+            var line = EditorUtility.InstanceIDToObject(id) as GameObject;
+            if (line == null || !line.TryGetComponent(out Camera camera)) return;
+            SceneView view = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main;
+            if (view == null) return;
+            Selection.activeGameObject = line;
+            e.Use();
+            EditorApplication.delayCall += () => ExtraViews.LookThrough(camera, view);
         }
     }
 }
