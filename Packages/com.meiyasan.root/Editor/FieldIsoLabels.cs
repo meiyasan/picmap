@@ -35,6 +35,8 @@ namespace RootView.EditorTools
         {
             if (UnityEngine.Event.current.type != EventType.Repaint) return;
             Shown = 0;
+            int space = view.GetInstanceID();
+            LabelSpace.Begin(space, LabelSpace.FieldValues);
             ToolchainSettings.SavedField s = FieldTools.Settings;
             if (!s.IsoLabels || !s.Isolines || !s.Show || s.Source == FieldSource.None || s.Look == (int)FieldLook.Haze) return;
             DetectorRenderer renderer = null;
@@ -65,6 +67,8 @@ namespace RootView.EditorTools
                 else Make(renderer, volume, new[] { new Vec3(System.Math.Cos(faces[0]), System.Math.Sin(faces[0]), 0), new Vec3(System.Math.Cos(faces[1]), System.Math.Sin(faces[1]), 0) }, axisAt, true, key);
             }
 
+            // Seen from so far that the field is a spot on the screen, its values would be a heap over it: none then.
+            if (OnScreen(renderer, volume.BoxMin, volume.BoxMax) < SmallestWritten) return;
             if (style == null) style = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleCenter };
             Handles.BeginGUI();
             taken.Clear();
@@ -79,7 +83,10 @@ namespace RootView.EditorTools
                 bool covers = false;
                 foreach (Rect other in taken) if (other.Overlaps(new Rect(box.x - 2, box.y - 1, box.width + 4, box.height + 2))) { covers = true; break; }
                 if (covers) continue;
+                // nor one that would lie on a name of higher standing (a magnet's, the picked part's)
+                if (!LabelSpace.Free(space, LabelSpace.FieldValues, box)) continue;
                 taken.Add(box);
+                LabelSpace.Take(space, LabelSpace.FieldValues, box);
                 EditorGUI.DrawRect(box, new Color(0f, 0f, 0f, 0.55f));
                 Color c = RootPalette.Sample(tesla / Mathf.Max(volume.ScaleTop, 1e-6f));
                 style.normal.textColor = Color.Lerp(c, Color.white, 0.25f);
@@ -87,6 +94,22 @@ namespace RootView.EditorTools
                 Shown++;
             }
             Handles.EndGUI();
+        }
+
+        /// <summary>The field's box must be this wide or high on the screen, pixels, for its values to be written.</summary>
+        public const float SmallestWritten = 160f;
+
+        // How large a box of the detector's frame is on the screen: the longer side of what its corners span, pixels.
+        internal static float OnScreen(DetectorRenderer renderer, Vec3 min, Vec3 max)
+        {
+            Vector2 low = new Vector2(float.MaxValue, float.MaxValue), high = new Vector2(float.MinValue, float.MinValue);
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var p = new Vec3((corner & 1) == 0 ? min.X : max.X, (corner & 2) == 0 ? min.Y : max.Y, (corner & 4) == 0 ? min.Z : max.Z);
+                Vector2 at = HandleUtility.WorldToGUIPoint(renderer.transform.TransformPoint(DetectorFrame.Point(p)));
+                low = Vector2.Min(low, at); high = Vector2.Max(high, at);
+            }
+            return Mathf.Max(high.x - low.x, high.y - low.y);
         }
 
         // along each direction (out from the axis, a half-plane each when on the cut faces)

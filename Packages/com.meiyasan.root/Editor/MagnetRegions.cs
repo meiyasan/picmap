@@ -37,10 +37,14 @@ namespace RootView.EditorTools
 
         private static GUIStyle label;
 
+        /// <summary>A magnet must be this large on the screen, pixels, for its name to be written.</summary>
+        public const float SmallestNamed = 48f;
+
         // The solenoid's label: the parts of the geometry named so (barrel and endcaps), and the field
         // map's value at the centre — the field it makes, which the description's magnets do not hold.
-        private static void Solenoid(DetectorRenderer detector, ToolchainSettings.SavedField s)
+        private static void Solenoid(SceneView view, DetectorRenderer detector, ToolchainSettings.SavedField s)
         {
+            int space = view.GetInstanceID();
             if (s.Source == FieldSource.None) return;
             Bounds? around = null;
             string name = null;
@@ -63,28 +67,43 @@ namespace RootView.EditorTools
             // whose names are written along the beam. (On top of the barrel in the world was the middle of
             // the picture in a view from above, over the B0 magnet's name.)
             Bounds whole = around.Value;
-            float top = float.MaxValue;
+            float top = float.MaxValue, bottom = float.MinValue, left = float.MaxValue, right = float.MinValue;
             for (int corner = 0; corner < 8; corner++)
             {
                 var p = new Vector3((corner & 1) == 0 ? whole.min.x : whole.max.x, (corner & 2) == 0 ? whole.min.y : whole.max.y, (corner & 4) == 0 ? whole.min.z : whole.max.z);
-                top = Mathf.Min(top, HandleUtility.WorldToGUIPoint(p).y);
+                Vector2 at = HandleUtility.WorldToGUIPoint(p);
+                top = Mathf.Min(top, at.y); bottom = Mathf.Max(bottom, at.y);
+                left = Mathf.Min(left, at.x); right = Mathf.Max(right, at.x);
             }
-            Vector2 middle = HandleUtility.WorldToGUIPoint(whole.center);
+            // Seen from far the solenoid is smaller than what is written of it: its name alone while it
+            // is much narrower than the line about its field, and nothing once it is a spot.
+            float across = Mathf.Max(right - left, bottom - top);
+            if (across < SmallestNamed) return;
             Vector2 size = label.CalcSize(text);
+            if (across < 0.6f * size.x) { text = new GUIContent("Solenoid"); size = label.CalcSize(text); }
+            Vector2 middle = HandleUtility.WorldToGUIPoint(whole.center);
+            var rect = new Rect(middle.x - size.x * 0.5f, top - size.y - 4f, size.x, size.y);
+            // Whole in the picture while the solenoid is: not cut by the view's edge.
+            rect.x = Mathf.Clamp(rect.x, 4f, Mathf.Max(4f, view.position.width - size.x - 4f));
+            rect.y = Mathf.Max(rect.y, 4f);
+            if (!LabelSpace.Free(space, LabelSpace.Magnets, rect)) return;
+            LabelSpace.Take(space, LabelSpace.Magnets, rect);
             Handles.BeginGUI();
-            GUI.Label(new Rect(middle.x - size.x * 0.5f, top - size.y - 4f, size.x, size.y), text, label);
+            GUI.Label(rect, text, label);
             Handles.EndGUI();
         }
 
         private static void Draw(SceneView view)
         {
             if (UnityEngine.Event.current.type != EventType.Repaint) return;
+            int space = view.GetInstanceID();
+            LabelSpace.Begin(space, LabelSpace.Magnets);
             ToolchainSettings.SavedField s = FieldTools.Settings;
             DetectorRenderer detector = null;
             foreach (DetectorRenderer one in DetectorRenderer.All) if (one != null) detector = one;
             if (detector == null) return;
             if (label == null) label = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = new Color(0.9f, 0.92f, 1f) } };
-            if (s.MagnetLabels) Solenoid(detector, s);
+            if (s.MagnetLabels) Solenoid(view, detector, s);
             if (!s.ShowMagnets || string.IsNullOrEmpty(s.MagnetsPath)) return;
             MagnetFields magnets = FieldTools.Magnets;
             if (magnets == null || magnets.Magnets.Count == 0) return;
@@ -138,6 +157,9 @@ namespace RootView.EditorTools
                     Vector2 size = label.CalcSize(text);
                     float gap = 8f;
                     var rect = new Rect(right ? Mathf.Max(edge.x, centre.x) + gap : Mathf.Min(edge.x, centre.x) - gap - size.x, centre.y - size.y * 0.5f, size.x, size.y);
+                    // One magnet's name is not written over another's, nor over the picked part's.
+                    if (!LabelSpace.Free(space, LabelSpace.Magnets, rect) || !LabelSpace.FreeAmongItsOwn(space, LabelSpace.Magnets, rect, 0f)) continue;
+                    LabelSpace.Take(space, LabelSpace.Magnets, rect);
                     Handles.BeginGUI();
                     GUI.Label(rect, text, label);
                     Handles.EndGUI();

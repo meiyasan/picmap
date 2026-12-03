@@ -690,6 +690,8 @@ namespace RootView.EditorTools
         {
             if (DetectorRenderer.All.Count > 0) Pointer(sceneView, Event.current);
             if (Event.current.type != EventType.Repaint) return;
+            LabelSpace.Begin(sceneView.GetInstanceID(), LabelSpace.Picked);
+            LabelSpace.Begin(sceneView.GetInstanceID(), LabelSpace.PartNames);
             lastDrawn.Clear();
             lastRects.Clear();
             PendingAnchors = 0;
@@ -879,6 +881,7 @@ namespace RootView.EditorTools
             }
             placed.Clear();
             placedPriority.Clear();
+            int space = sceneView.GetInstanceID();
             Rect window = new Rect(0, 0, sceneView.position.width, sceneView.position.height);
             Color before = GUI.color;
             Handles.BeginGUI();
@@ -905,6 +908,9 @@ namespace RootView.EditorTools
                     int lostTo = -1;
                     for (int k = 0; k < placed.Count; k++)
                         if (placed[k].Overlaps(rect)) { lostTo = placedPriority[k]; break; }
+                    // A magnet's name and the field's values stand before a part's name: where one is
+                    // written the part's name waits, and comes back when the place is free.
+                    if (lostTo < 0 && !LabelSpace.Free(space, LabelSpace.PartNames, rect)) lostTo = 1;
                     if (lostTo >= 0)
                     {
                         // Pushed aside by the name under the pointer, it comes back when the pointer
@@ -916,6 +922,7 @@ namespace RootView.EditorTools
                 }
                 placed.Add(rect);
                 placedPriority.Add(candidate.Priority);
+                LabelSpace.Take(space, solid ? LabelSpace.Picked : LabelSpace.PartNames, rect);
                 // A name whose part is behind something is fainter still, and ends in a ring instead
                 // of a dot: it can be picked all the same, and picking it brings the part to the front.
                 float opacity = solid ? 1f : (candidate.Behind ? 0.7f * FaintOpacity : FaintOpacity);
