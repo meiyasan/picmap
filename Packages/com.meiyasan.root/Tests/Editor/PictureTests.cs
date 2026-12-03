@@ -55,6 +55,15 @@ namespace RootView.Tests
         }
 
         [Test]
+        public void AnSvgHoldsThePictureAtItsOwnSize()
+        {
+            string svg = PictureExport.Svg(new byte[] { 1, 2, 3 }, 640, 480);
+            Assert.That(svg, Does.Contain("viewBox=\"0 0 640 480\""));
+            Assert.That(svg, Does.Contain("href=\"data:image/png;base64,AQID\""));
+            Assert.That(() => System.Xml.Linq.XDocument.Parse(svg), Throws.Nothing, "well-formed");
+        }
+
+        [Test]
         public void WithoutAWhiteOneThePictureIsSolid()
         {
             var grey = new Color32(40, 50, 60, 255);

@@ -28,7 +28,7 @@ namespace RootView.EditorTools
     public static class PictureExport
     {
         private const string TransparentPref = "RootView.Picture.Transparent", GridPref = "RootView.Picture.Grid", ScalePref = "RootView.Picture.Scale", FolderPref = "RootView.Picture.Folder";
-        private const string SaveItem = "ROOT/View/Save Picture…";
+        private const string SaveItem = "ROOT/View/Save Picture…", SaveSvgItem = "ROOT/View/Save Picture As SVG…";
         private const string TransparentItem = "ROOT/View/Picture/Transparent Background", GridItem = "ROOT/View/Picture/With The Grid";
         private const string OnceItem = "ROOT/View/Picture/As Large As The View", TwiceItem = "ROOT/View/Picture/Twice As Large", FourItem = "ROOT/View/Picture/Four Times As Large";
 
@@ -63,6 +63,12 @@ namespace RootView.EditorTools
         [MenuItem(SaveItem, true)]
         private static bool SaveMenuValidate() => SceneView.lastActiveSceneView != null || ExtraViews.Main != null;
 
+        [MenuItem(SaveSvgItem, priority = 40)]
+        private static void SaveSvgMenu() => SaveAs(SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main, "svg");
+
+        [MenuItem(SaveSvgItem, true)]
+        private static bool SaveSvgMenuValidate() => SaveMenuValidate();
+
         [MenuItem(TransparentItem, priority = 41)]
         private static void ToggleTransparent() => Transparent = !Transparent;
 
@@ -93,16 +99,29 @@ namespace RootView.EditorTools
         [MenuItem(FourItem, true)]
         private static bool FourValidate() { Menu.SetChecked(FourItem, Scale == 4); return true; }
 
-        /// <summary>Asks where, and saves a picture of that Scene view there, as the menu's settings have it.</summary>
-        public static void SaveAs(SceneView view)
+        /// <summary>Asks where, and saves a picture of that Scene view there as a PNG, as the menu's settings have it.</summary>
+        public static void SaveAs(SceneView view) => SaveAs(view, "png");
+
+        /// <summary>
+        /// The same, as a PNG ("png") or an SVG ("svg"). The SVG holds the same picture, pixels and all, in a
+        /// file that drawing and layout programs place and scale as they do any SVG; it is not the detector
+        /// redrawn as lines and shapes.
+        /// </summary>
+        public static void SaveAs(SceneView view, string extension) => SaveAs(view, extension, null);
+
+        /// <summary>
+        /// The same, seen through a camera of the scene instead of where the view looks from: the picture is
+        /// the view's in size and in what it shows, taken from the camera's place with the camera's lens.
+        /// </summary>
+        public static void SaveAs(SceneView view, string extension, Camera through)
         {
             if (view == null) return;
             string folder = EditorPrefs.GetString(FolderPref, string.Empty);
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Desktop);
-            string path = EditorUtility.SaveFilePanel("Save a picture of the detector", folder, "Detector " + System.DateTime.Now.ToString("yyyy-MM-dd HHmmss"), "png");
+            string path = EditorUtility.SaveFilePanel("Save a picture of the detector", folder, (through != null ? through.name : "Detector") + " " + System.DateTime.Now.ToString("yyyy-MM-dd HHmmss"), extension);
             if (string.IsNullOrEmpty(path)) return;
             EditorPrefs.SetString(FolderPref, Path.GetDirectoryName(path));
-            if (!Save(view, path, Scale, Transparent, WithGrid, out int width, out int height, out string problem))
+            if (!Save(view, path, Scale, Transparent, WithGrid, out int width, out int height, out string problem, through))
             {
                 EditorUtility.DisplayDialog("Save Picture", problem, "OK");
                 return;
@@ -111,16 +130,18 @@ namespace RootView.EditorTools
             EditorUtility.RevealInFinder(path);
         }
 
-        /// <summary>Saves a picture of a Scene view as a PNG. False, and why, if it could not be.</summary>
-        public static bool Save(SceneView view, string path, int scale, bool transparent, bool withGrid, out int width, out int height, out string problem)
+        /// <summary>Saves a picture of a Scene view: an SVG if the path ends in .svg, else a PNG. False, and why, if it could not be.</summary>
+        public static bool Save(SceneView view, string path, int scale, bool transparent, bool withGrid, out int width, out int height, out string problem, Camera through = null)
         {
-            Color32[] pixels = Render(view, scale, transparent, withGrid, out width, out height, out problem);
+            Color32[] pixels = Render(view, scale, transparent, withGrid, out width, out height, out problem, through);
             if (pixels == null) return false;
             var picture = new Texture2D(width, height, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
             try
             {
                 picture.SetPixels32(pixels);
-                File.WriteAllBytes(path, picture.EncodeToPNG());
+                byte[] png = picture.EncodeToPNG();
+                if (path.EndsWith(".svg", System.StringComparison.OrdinalIgnoreCase)) File.WriteAllText(path, Svg(png, width, height));
+                else File.WriteAllBytes(path, png);
             }
             catch (IOException e)
             {
@@ -134,13 +155,23 @@ namespace RootView.EditorTools
             return true;
         }
 
+        /// <summary>An SVG of that size holding a PNG: one image, at one unit a pixel.</summary>
+        public static string Svg(byte[] png, int width, int height)
+        {
+            string data = "data:image/png;base64," + System.Convert.ToBase64String(png);
+            return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                   $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n" +
+                   $"  <image width=\"{width}\" height=\"{height}\" href=\"{data}\" xlink:href=\"{data}\"/>\n" +
+                   "</svg>\n";
+        }
+
         /// <summary>
         /// The picture itself: what a Scene view shows, <paramref name="scale"/> times as large each
         /// way, rows from the bottom up. With <paramref name="transparent"/>, each pixel's alpha is
         /// how much of it the detector covers and its colour is the detector's alone. Null, and
         /// why, if it could not be drawn.
         /// </summary>
-        public static Color32[] Render(SceneView view, int scale, bool transparent, bool withGrid, out int width, out int height, out string problem)
+        public static Color32[] Render(SceneView view, int scale, bool transparent, bool withGrid, out int width, out int height, out string problem, Camera through = null)
         {
             width = height = 0;
             problem = null;
@@ -173,6 +204,16 @@ namespace RootView.EditorTools
             camera.targetTexture = target;
             camera.rect = new Rect(0f, 0f, 1f, 1f);
             camera.aspect = (float)width / height;
+            if (through != null)
+            {
+                // From a camera of the scene: its place and its lens, the view's size and way of drawing.
+                holder.transform.SetPositionAndRotation(through.transform.position, through.transform.rotation);
+                camera.orthographic = through.orthographic;
+                camera.orthographicSize = through.orthographicSize;
+                camera.fieldOfView = through.fieldOfView;
+                camera.nearClipPlane = through.nearClipPlane;
+                camera.farClipPlane = through.farClipPlane;
+            }
 
             Color ground = Color.clear;
             float pictureScale = (float)drawnHeight / seen.pixelHeight;
@@ -191,7 +232,8 @@ namespace RootView.EditorTools
             Camera gridNotFor = DetectorGrid.NotFor;
             try
             {
-                if (ownCut != null) DetectorView.OwnCutFor = asked => ownCut(asked == camera ? seen : asked);
+                // (Through a camera of the scene it is found by where it stands, as that camera's own.)
+                if (ownCut != null && through == null) DetectorView.OwnCutFor = asked => ownCut(asked == camera ? seen : asked);
                 if (fine > 1) EdgeSmoothing.On = false;
                 if (!withGrid) DetectorGrid.NotFor = camera;
                 RenderPipelineManager.beginCameraRendering += before;
@@ -298,6 +340,79 @@ namespace RootView.EditorTools
                         alpha);
                 }
             return result;
+        }
+    }
+
+    /// <summary>
+    /// The detector's Inspector (its object chosen in the Hierarchy): a picture of it saved from there, then its
+    /// settings as ever.
+    /// </summary>
+    [CustomEditor(typeof(DetectorRenderer))]
+    internal sealed class DetectorRendererEditor : Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(new GUIContent("Picture", "The Scene view as it is now, saved as a picture: on no background unless ROOT > View > Picture says otherwise, and as large as chosen there."), GUILayout.Width(EditorGUIUtility.labelWidth - 4f));
+                SceneView view = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main;
+                using (new EditorGUI.DisabledScope(view == null))
+                {
+                    if (GUILayout.Button(new GUIContent("Save PNG…", "A PNG of the Scene view."), EditorStyles.miniButtonLeft)) { EditorApplication.delayCall += () => PictureExport.SaveAs(view, "png"); }
+                    if (GUILayout.Button(new GUIContent("Save SVG…", "The same picture inside an SVG file, for drawing and layout programs: an image, not lines and shapes."), EditorStyles.miniButtonRight)) { EditorApplication.delayCall += () => PictureExport.SaveAs(view, "svg"); }
+                }
+            }
+            EditorGUILayout.Space(2);
+            DrawDefaultInspector();
+        }
+    }
+
+    /// <summary>
+    /// A camera at the left of a line in the Hierarchy, before its name: on the detector's, a click saves the Scene
+    /// view's picture of it as an SVG, as the view shows it now; on a camera's, the picture is taken from
+    /// that camera instead (the place to save it is asked).
+    /// </summary>
+    [InitializeOnLoad]
+    internal static class PictureInHierarchy
+    {
+        private static GUIContent ofView, ofViewTip, ofCameraTip;
+        private const float Column = 33f, Side = 13f;
+        private static GUIStyle flat;
+
+        static PictureInHierarchy()
+        {
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            EditorApplication.hierarchyWindowItemOnGUI -= OnItem;
+            EditorApplication.hierarchyWindowItemOnGUI += OnItem;
+        }
+
+        private static void OnItem(int id, Rect row)
+        {
+            if (DetectorRenderer.All.Count == 0) return; // no detector in the scene: nothing to take a picture of
+            var line = EditorUtility.InstanceIDToObject(id) as GameObject;
+            if (line == null) return;
+            Camera through = null;
+            if (line.GetComponent<DetectorRenderer>() == null && !line.TryGetComponent(out through)) return;
+            if (ofView == null)
+            {
+                Texture image = EditorGUIUtility.IconContent(EditorGUIUtility.isProSkin ? "d_FrameCapture" : "FrameCapture").image;
+                ofView = new GUIContent(image, "Save a picture of the detector as an SVG, as the Scene view shows it now");
+                ofViewTip = new GUIContent(string.Empty, ofView.tooltip);
+                ofCameraTip = new GUIContent(string.Empty, "Save a picture of the detector as an SVG, seen from this camera");
+                flat = new GUIStyle(GUIStyle.none) { alignment = TextAnchor.MiddleCenter };
+            }
+            // One column for every line, however deep: beside the Hierarchy's own eye and hand, before the
+            // arrows and the names. Small and faint as those are, bright under the pointer.
+            var at = new Rect(Column, row.y + 0.5f * (row.height - Side), Side, Side);
+            SceneView view = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main;
+            bool over = at.Contains(Event.current.mousePosition);
+            Color before = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, view == null ? 0.2f : over ? 1f : 0.45f);
+            GUI.DrawTexture(at, ofView.image, ScaleMode.ScaleToFit);
+            GUI.color = before;
+            if (view != null)
+                if (GUI.Button(at, through != null ? ofCameraTip : ofViewTip, flat))
+                    EditorApplication.delayCall += () => PictureExport.SaveAs(view, "svg", through);
         }
     }
 }
