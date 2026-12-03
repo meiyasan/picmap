@@ -136,7 +136,7 @@ namespace RootView.EditorTools
             }
             else
             {
-                GUILayout.Label($"{experiment.Experiment}: its files", EditorStyles.boldLabel);
+                GUILayout.Label("The scene's files", EditorStyles.boldLabel);
                 Role chosen = Role.None;
                 bool anyMissing = false;
                 foreach (Role role in new[] { Role.Geometry, Role.FieldMap, Role.Magnets, Role.Events })
@@ -164,7 +164,7 @@ namespace RootView.EditorTools
                 if (chosen != Role.None)
                 {
                     Role role = chosen;
-                    string title = Said(role) + " of " + experiment.Experiment;
+                    string title = Said(role);
                     EditorApplication.delayCall += () =>
                     {
                         string picked = EditorUtility.OpenFilePanel(title, string.Empty, string.Empty);
