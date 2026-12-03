@@ -9,7 +9,8 @@ namespace RootView.EditorTools
 {
     /// <summary>
     /// RootView's one gizmo in the Scene view: a band of buttons, one for each of the ROOT Viewer's
-    /// sections — Player, Camera, Display, Physics, Detector — each with an icon of its own. A button
+    /// sections — Player, Camera, Display, Physics, Detector — each with an icon of its own, and one
+    /// for Settings: the files the scene's experiment is made of. A button
     /// opens that section's panel by the band, or closes it; several can be open at once, one under
     /// another in the band's order, and stay open while the view is worked in.
     /// The panels are the ones the sections' overlays drew (<see cref="EventPlayerOverlay"/>,
@@ -34,7 +35,7 @@ namespace RootView.EditorTools
         public const string Id = "RootView/ROOT";
         public const string IconFolder = "Packages/com.meiyasan.root/Editor/Icons/";
 
-        public RootBand() : base(PlayerButton.Id, CameraButton.Id, DisplayButton.Id, PhysicsButton.Id, DetectorButton.Id) { }
+        public RootBand() : base(PlayerButton.Id, CameraButton.Id, DisplayButton.Id, PhysicsButton.Id, DetectorButton.Id, SettingsButton.Id) { }
 
         public override void OnCreated() => collapsedIcon = Icon("DetectorView");
 
@@ -55,7 +56,7 @@ namespace RootView.EditorTools
         protected SectionButton(string iconName, string tip)
         {
             title = tip.Substring(0, tip.IndexOf(':'));
-            icon = RootBand.Icon(iconName);
+            if (iconName != null) icon = RootBand.Icon(iconName);
             tooltip = tip;
             this.RegisterValueChangedCallback(_ => Press());
             // Only when it changed: set, even to the same value, the button is drawn again, and with it
@@ -119,6 +120,31 @@ namespace RootView.EditorTools
         protected override VisualElement MakePanel() => new DetectorOverlay().CreatePanelContent();
     }
 
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    internal sealed class SettingsButton : SectionButton
+    {
+        public const string Id = "RootView/Band/Settings";
+        public const float WidestPx = 460f;
+
+        public SettingsButton() : base(null, "Settings: the files the scene's experiment is made of — geometry, field map, magnets, events — which are on this computer and which are not, each to choose.")
+        {
+            icon = EditorGUIUtility.IconContent(EditorGUIUtility.isProSkin ? "d_Settings" : "Settings").image as Texture2D; // the editor's own gear
+        }
+
+        protected override float Widest => WidestPx;
+
+        protected override VisualElement MakePanel()
+        {
+            var panel = new IMGUIContainer(FileDrop.FilesGUI);
+            panel.style.width = WidestPx - 40f;
+            panel.style.paddingLeft = panel.style.paddingRight = 6;
+            panel.style.paddingTop = panel.style.paddingBottom = 4;
+            // Whether a file is there is looked at again a few times a second: one arrives without the panel being told.
+            panel.schedule.Execute(panel.MarkDirtyRepaint).Every(500);
+            return panel;
+        }
+    }
+
     /// <summary>
     /// The sections' panels, opened inside the Scene view itself — as Unity's own overlay panels open —
     /// in one frame by the band, below it or above it, on the side with more room, and scrolled past
@@ -151,7 +177,7 @@ namespace RootView.EditorTools
         private const string PanelName = "rootview-section-panel";
 
         // The band's order, which the panels keep whatever order they were opened in.
-        private static readonly System.Type[] Order = { typeof(PlayerButton), typeof(CameraButton), typeof(DisplayButton), typeof(PhysicsButton), typeof(DetectorButton) };
+        private static readonly System.Type[] Order = { typeof(PlayerButton), typeof(CameraButton), typeof(DisplayButton), typeof(PhysicsButton), typeof(DetectorButton), typeof(SettingsButton) };
 
         /// <summary>True while the panel of that section is open.</summary>
         public static bool IsOpen(System.Type section) => frame != null && frame.panel != null && openFor.Contains(section);

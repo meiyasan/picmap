@@ -96,21 +96,7 @@ namespace RootView.EditorTools
                 string home = EditorPrefs.GetString(HomeFieldKey, string.Empty);
                 if (home.Length > 0) JsonConvert.PopulateObject(home, field);
             }
-            else
-            {
-                field.Source = experiment.Field == ExperimentScene.FieldKind.Map ? FieldSource.Map : experiment.Field == ExperimentScene.FieldKind.Uniform ? FieldSource.Uniform : FieldSource.None;
-                field.Tesla = experiment.Tesla;
-                field.Limited = experiment.Limited;
-                field.RadiusCm = experiment.RadiusCm;
-                field.HalfLengthCm = experiment.HalfLengthCm;
-                field.MapPath = ExperimentScene.Absolute(experiment.MapPath);
-                field.Scale = 1;
-                // the scene's own magnets, if its description has any; another experiment's are not this one's
-                field.MagnetsPath = string.IsNullOrEmpty(experiment.MagnetsFile) ? null : ExperimentScene.Absolute(experiment.MagnetsFile);
-                field.Magnets = field.MagnetsPath != null && experiment.MagnetsInField;
-                field.ShowMagnets = false;
-                if (field.FurtherMaps != null) field.FurtherMaps.Clear();
-            }
+            else SetField(experiment, field);
             FieldTools.Apply();
 
             // the events: the workspace's own, else (an experiment's first time) its event file's
@@ -147,6 +133,33 @@ namespace RootView.EditorTools
             }
             // each experiment its own plots (a plot that adds up adds up that experiment's events)
             PlotTools.SwitchWorkspace(was, now);
+            SceneView.RepaintAll();
+        }
+
+        // The field as an experiment's scene says it.
+        private static void SetField(ExperimentScene experiment, ToolchainSettings.SavedField field)
+        {
+            field.Source = experiment.Field == ExperimentScene.FieldKind.Map ? FieldSource.Map : experiment.Field == ExperimentScene.FieldKind.Uniform ? FieldSource.Uniform : FieldSource.None;
+            field.Tesla = experiment.Tesla;
+            field.Limited = experiment.Limited;
+            field.RadiusCm = experiment.RadiusCm;
+            field.HalfLengthCm = experiment.HalfLengthCm;
+            field.MapPath = ExperimentScene.Absolute(experiment.MapPath);
+            field.Scale = 1;
+            // the scene's own magnets, if its description has any; another experiment's are not this one's
+            field.MagnetsPath = string.IsNullOrEmpty(experiment.MagnetsFile) ? null : ExperimentScene.Absolute(experiment.MagnetsFile);
+            field.Magnets = field.MagnetsPath != null && experiment.MagnetsInField;
+            field.ShowMagnets = false;
+            if (field.FurtherMaps != null) field.FurtherMaps.Clear();
+        }
+
+        /// <summary>The active experiment scene's field read again: after one of its files has arrived, or been pointed elsewhere.</summary>
+        public static void ApplyField()
+        {
+            ExperimentScene experiment = ExperimentScene.OfActiveScene();
+            if (experiment == null) return;
+            SetField(experiment, FieldTools.Settings);
+            FieldTools.Apply();
             SceneView.RepaintAll();
         }
 
