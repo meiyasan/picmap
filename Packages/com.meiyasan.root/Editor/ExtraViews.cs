@@ -527,12 +527,54 @@ namespace RootView.EditorTools
     }
 
     /// <summary>
-    /// A double click on a camera's line in the Hierarchy puts the Scene view where that camera is, to
-    /// see what it sees (Unity's own double click would only bring the camera itself into the view).
+    /// A camera's line in the Hierarchy: a camera before its name, in place of the cube (and on the
+    /// detector's line the tracks), and a double
+    /// click puts the Scene view where that camera is, to see what it sees (Unity's own double click
+    /// would only bring the camera itself into the view).
     /// </summary>
     [InitializeOnLoad]
     internal static class CameraInHierarchy
     {
+        private static Texture icon, tracks;
+
+        // A camera's line has a camera before its name where the others have the cube, and the detector's
+        // (the object with the Detector Renderer on it) the tracks: drawn over the cube,
+        // on the line's own ground (plain, under the pointer, selected). The object's icon itself is left
+        // alone: one set on it would be saved with the scene and drawn in the Scene view too.
+        private static void Icon(int id, Rect row)
+        {
+            var line = EditorUtility.InstanceIDToObject(id) as GameObject;
+            if (line == null) return;
+            Texture drawn;
+            if (line.TryGetComponent(out DetectorRenderer _))
+            {
+                // The detector's line: the tracks of the band's first button.
+                if (tracks == null) tracks = RootBand.Icon("EventPlayer");
+                drawn = tracks;
+            }
+            else if (line.TryGetComponent(out Camera _))
+            {
+                if (icon == null) icon = EditorGUIUtility.IconContent(EditorGUIUtility.isProSkin ? "d_SceneViewCamera" : "SceneViewCamera").image;
+                drawn = icon;
+            }
+            else return;
+            if (drawn == null) return;
+            bool dark = EditorGUIUtility.isProSkin, selected = Selection.Contains(id);
+            bool focused = EditorWindow.focusedWindow != null && EditorWindow.focusedWindow.GetType().Name == "SceneHierarchyWindow";
+            Vector2 pointer = Event.current.mousePosition;
+            bool under = pointer.y >= row.y && pointer.y < row.yMax && pointer.x >= 0f && pointer.x <= row.xMax;
+            Color32 ground = selected
+                ? (focused ? (dark ? new Color32(44, 93, 135, 255) : new Color32(58, 114, 176, 255)) : (dark ? new Color32(77, 77, 77, 255) : new Color32(174, 174, 174, 255)))
+                : under ? (dark ? new Color32(68, 68, 68, 255) : new Color32(178, 178, 178, 255))
+                : (dark ? new Color32(56, 56, 56, 255) : new Color32(200, 200, 200, 255));
+            var at = new Rect(row.x, row.y, 16f, row.height);
+            EditorGUI.DrawRect(at, ground);
+            Color before = GUI.color;
+            if (!line.activeInHierarchy) GUI.color = new Color(1f, 1f, 1f, 0.5f);
+            GUI.DrawTexture(new Rect(at.x, at.y + 0.5f * (at.height - 16f), 16f, 16f), drawn, ScaleMode.ScaleToFit);
+            GUI.color = before;
+        }
+
         static CameraInHierarchy()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
@@ -543,6 +585,7 @@ namespace RootView.EditorTools
         private static void OnItem(int id, Rect row)
         {
             Event e = Event.current;
+            if (e.type == EventType.Repaint) { Icon(id, row); return; }
             if (e.type != EventType.MouseDown || e.button != 0 || e.clickCount != 2 || !row.Contains(e.mousePosition)) return;
             var line = EditorUtility.InstanceIDToObject(id) as GameObject;
             if (line == null || !line.TryGetComponent(out Camera camera)) return;

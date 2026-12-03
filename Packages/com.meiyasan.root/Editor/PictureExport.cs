@@ -413,7 +413,10 @@ namespace RootView.EditorTools
             // In that column on every line, however deep, before the arrows and the names. Small and faint as those are, bright under the pointer.
             var at = new Rect(Column + 0.5f * (Wide - Side), row.y + 0.5f * (row.height - Side), Side, Side);
             SceneView view = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView : ExtraViews.Main;
-            bool over = at.Contains(Event.current.mousePosition);
+            // Shown on the line the pointer is over only, as the Hierarchy's eye is.
+            Vector2 pointer = Event.current.mousePosition;
+            if (pointer.y < row.y || pointer.y >= row.yMax || pointer.x < 0f || pointer.x > row.xMax) return;
+            bool over = at.Contains(pointer);
             Color before = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, view == null ? 0.2f : over ? 1f : 0.45f);
             GUI.DrawTexture(at, ofView.image, ScaleMode.ScaleToFit);
