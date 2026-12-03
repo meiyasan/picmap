@@ -139,8 +139,17 @@ namespace RootView.EditorTools
             panel.style.width = WidestPx - 40f;
             panel.style.paddingLeft = panel.style.paddingRight = 6;
             panel.style.paddingTop = panel.style.paddingBottom = 4;
-            // Whether a file is there is looked at again a few times a second: one arrives without the panel being told.
-            panel.schedule.Execute(panel.MarkDirtyRepaint).Every(500);
+            // Whether a file is there is looked at again twice a second (one arrives without the panel being
+            // told), and the panel drawn again only when that changed: drawn again, it takes the Scene view
+            // and the whole detector with it.
+            int missing = FileDrop.Missing().Count;
+            panel.schedule.Execute(() =>
+            {
+                int now = FileDrop.Missing().Count;
+                if (now == missing) return;
+                missing = now;
+                panel.MarkDirtyRepaint();
+            }).Every(500);
             return panel;
         }
     }
