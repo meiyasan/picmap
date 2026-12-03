@@ -179,6 +179,8 @@ namespace RootView.EditorTools
             menu.AddSeparator(string.Empty);
             menu.AddItem(new GUIContent("Open them all as tabs"), false, OpenAll);
             menu.AddItem(new GUIContent("Each cuts its own half"), Cut, () => Cut = !Cut);
+            menu.AddSeparator(string.Empty);
+            menu.AddItem(new GUIContent("Save picture…"), false, () => PictureExport.SaveAs(here));
             return menu;
         }
 

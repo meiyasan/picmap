@@ -16,6 +16,8 @@ Shader "RootView/Hit"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+        float _RVPictureScale; // a picture drawn larger than the view it is of: how many of its pixels make one of the view's (0 or 1: none)
+
         CBUFFER_START(UnityPerMaterial)
             float _RVHitTime;
             float _RVHitFlare;
@@ -47,7 +49,7 @@ Shader "RootView/Hit"
             float flare = since >= 0 ? exp(-since / max(_RVHitFlare, 1e-6)) : 0;
             float radius = 0.5 * max(input.when.y, 1.0) * (1.0 + 1.5 * flare);
             float reach = radius + 1.0; // a pixel more, for the soft edge
-            here.xy += input.corner * reach * 2.0 / _ScreenParams.xy * here.w;
+            here.xy += input.corner * reach * max(_RVPictureScale, 1.0) * 2.0 / _ScreenParams.xy * here.w; // sizes are in the view's pixels
             output.positionCS = here;
             output.color = input.color;
             output.mark = float3(input.corner * reach, radius);
@@ -58,7 +60,7 @@ Shader "RootView/Hit"
         half4 Shade(Varyings input, float opacity)
         {
             if (input.when.x > _RVHitTime) discard; // not yet
-            float cover = saturate(input.mark.z + 0.5 - length(input.mark.xy));
+            float cover = saturate((input.mark.z + 0.5 - length(input.mark.xy)) * max(_RVPictureScale, 1.0));
             half3 colour = lerp(input.color.rgb, half3(1, 1, 1), 0.6 * input.when.y);
             return half4(colour, input.color.a * cover * opacity);
         }

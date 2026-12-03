@@ -31,6 +31,7 @@ Shader "RootView/Track"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
         float _RVTrackPixel;       // how many world units one pixel covers at the tracks, for this camera
+        float _RVPictureScale;     // a picture drawn larger than the view it is of: how many of its pixels make one of the view's (0 or 1: none)
         float4 _RVDashA[11];       // per line style: its first four lengths (drawn, gap, drawn, gap)
         float4 _RVDashB[11];       //                 and its next four
         float _RVDashPeriod[11];   //                 and their sum; 0 for a solid line
@@ -74,7 +75,8 @@ Shader "RootView/Track"
             float2 acrossDirection = float2(-run.y, run.x);
             float halfWidth = 0.5 * max(input.when.y, 0.5);
             float reach = halfWidth + 2.5; // room for the dark rim round the line, and its soft edge
-            here.xy += acrossDirection * (input.side.x * reach) * 2.0 / _ScreenParams.xy * here.w;
+            // Widths are in the view's pixels: a larger picture of the view draws the line as wide across itself.
+            here.xy += acrossDirection * (input.side.x * reach * max(_RVPictureScale, 1.0)) * 2.0 / _ScreenParams.xy * here.w;
             output.positionCS = here;
             output.color = input.color;
             output.along = float3(input.side.y, input.when.x, input.style.x);
@@ -92,7 +94,7 @@ Shader "RootView/Track"
             if (lineStyle > 1 && lineStyle <= 10 && _RVDashPeriod[lineStyle] > 0)
             {
                 // ROOT's unit: a quarter of the line's width.
-                float unit = max(_RVTrackPixel, 1e-9) * (2.0 * halfWidth) * 0.25;
+                float unit = max(_RVTrackPixel * max(_RVPictureScale, 1.0), 1e-9) * (2.0 * halfWidth) * 0.25;
                 float at = fmod(input.along.x / unit, _RVDashPeriod[lineStyle]);
                 float4 a = _RVDashA[lineStyle], b = _RVDashB[lineStyle];
                 float lengths[8] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w };
@@ -114,8 +116,9 @@ Shader "RootView/Track"
             // on a pale detector was all but lost, and a rim keeps it legible on any ground. Both
             // edges are soft: the Scene view has no anti-aliasing of its own.
             float fromMiddle = abs(input.across.x);
-            float inLine = saturate(halfWidth + 0.5 - fromMiddle);
-            float cover = saturate(halfWidth + 2.0 - fromMiddle);
+            float picture = max(_RVPictureScale, 1.0); // edges stay a pixel soft, of the picture's own
+            float inLine = saturate((halfWidth + 0.5 - fromMiddle) * picture);
+            float cover = saturate((halfWidth + 2.0 - fromMiddle) * picture);
             half3 rim = lerp(input.color.rgb * 0.12, input.color.rgb, _RVTrackGlow);
             float halo = lerp(0.75, 0.28 * saturate((halfWidth + 2.0 - fromMiddle) / 2.0), _RVTrackGlow);
             return half4(lerp(rim, input.color.rgb, inLine), input.color.a * lerp(halo, 1.0, inLine) * cover * opacity);

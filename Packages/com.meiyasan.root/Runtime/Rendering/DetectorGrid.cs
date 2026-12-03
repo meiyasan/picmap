@@ -50,6 +50,9 @@ namespace RootView.Rendering
         /// <summary>True if any of the grids is drawn.</summary>
         public bool Any => floor || across || along || facingView;
 
+        /// <summary>A camera that is shown no grid at all: the one a picture of the detector alone is taken with.</summary>
+        public static Camera NotFor;
+
         /// <summary>How far above or below level a view must look for its grid to be the floor, degrees.</summary>
         public const float FloorFirstDegrees = 15f;
 
@@ -112,7 +115,7 @@ namespace RootView.Rendering
             for (int axis = 0; axis < 3 && axis < generated.transform.childCount; axis++)
             {
                 var plane = generated.transform.GetChild(axis).GetComponent<MeshRenderer>();
-                if (plane != null) plane.enabled = Shows(axis, forward, camera.orthographic);
+                if (plane != null) plane.enabled = camera != NotFor && Shows(axis, forward, camera.orthographic);
             }
         }
 
