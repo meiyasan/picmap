@@ -126,19 +126,19 @@ namespace RootView.Tests
 
         private static readonly object[] RootCases =
         {
-            // name, momentum (GeV/c), charge, uniform field (tesla; null: ePIC's map)
+            // name, momentum (GeV/c), charge, uniform field (tesla; null: the sample solenoid map)
             new object[] { "1 GeV/c across 1.7 T", new Vec3(1, 0, 0), 1, new Vec3(0, 0, 1.7) },
             new object[] { "a negative particle with momentum along the field too", new Vec3(0.4, -0.3, 0.5), -1, new Vec3(0, 0, 1.7) },
             new object[] { "a field that is not along z", new Vec3(0.2, 0.9, 0.3), 1, new Vec3(0.4, -0.2, -1.5) },
-            new object[] { "ePIC's map: 1 GeV/c across the beam", new Vec3(1, 0, 0), 1, null },
-            new object[] { "ePIC's map: 0.5 GeV/c forward, negative", new Vec3(0.2, 0.25, 0.38), -1, null },
-            new object[] { "ePIC's map: 3 GeV/c backward", new Vec3(-1.2, 0.9, -2.6), 1, null },
+            new object[] { "a solenoid map: 1 GeV/c across the beam", new Vec3(1, 0, 0), 1, null },
+            new object[] { "a solenoid map: 0.5 GeV/c forward, negative", new Vec3(0.2, 0.25, 0.38), -1, null },
+            new object[] { "a solenoid map: 3 GeV/c backward", new Vec3(-1.2, 0.9, -2.6), 1, null },
         };
 
         /// <summary>
         /// The stepper against ROOT's own track propagator (REveTrackPropagator, the one ROOT's event
         /// display draws tracks with), run by the bridge on the same particle in the same field —
-        /// uniform, and ePIC's field map, which ROOT reads from the same file with its own code.
+        /// uniform, and a detector's solenoid map, which ROOT reads from the same file with its own code.
         /// Every point ROOT went through must lie on the path found here.
         /// </summary>
         [TestCaseSource(nameof(RootCases))]
@@ -162,7 +162,7 @@ namespace RootView.Tests
             {
                 string fields = System.IO.Path.Combine(RootView.EditorTools.Toolchain.VarDirectory, "data", "fields");
                 string[] found = System.IO.Directory.Exists(fields) ? System.IO.Directory.GetFiles(fields, "MARCO*BMap.txt") : new string[0];
-                Assume.That(found.Length > 0, "ePIC's MARCO field map is not in var/data/fields on this machine");
+                Assume.That(found.Length > 0, "the sample solenoid field map is not in var/data/fields on this machine");
                 field = FieldMapReader.Read(found[0], out _, out _);
                 arguments.Add("--map");
                 arguments.Add(found[0]);

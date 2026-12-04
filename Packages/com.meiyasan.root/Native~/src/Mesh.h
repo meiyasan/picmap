@@ -44,7 +44,7 @@ struct MeshStats {
 //
 // ROOT divides every circle into the same number of segments (20 by default). That is wrong both
 // ways: a 24-sided "cylinder" 2.8 m in radius lies 2.4 cm inside the real one — measured against
-// ROOT's own ray cast on ePIC, that faceting was 3% of all pixels disagreeing by ~10 cm at grazing
+// ROOT's own ray cast on a collider detector, that faceting was 3% of all pixels disagreeing by ~10 cm at grazing
 // incidence — while a 1 mm fibre gets 24 sides it can never show.
 //
 // So the count follows the size: enough segments that the facets stay within `sagitta` of the true

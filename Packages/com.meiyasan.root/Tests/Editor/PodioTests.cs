@@ -69,16 +69,24 @@ namespace RootView.Tests
             Assert.That(sharpest, Is.LessThan(15), $"no corner on the way (sharpest turn {sharpest:F1} degrees)");
         }
 
-        // An EICrecon output kept on this machine for checking (not shipped): its first event as ROOT
+        // A reconstruction's output kept on this machine for checking (not shipped): its first event as ROOT
         // reads it directly — 54,079 particles; particle 1 a proton with vertex x -0.231462 mm,
         // endpoint z 6982.89 mm, momentum x -2.37924 GeV; the first SiBarrelHits hit at
         // x 268.574 mm, 1.54359e-5 GeV, 791.511 ns.
-        private static string Sample => Path.Combine(Toolchain.VarDirectory, "data", "podio", "plain.eicrecon.root");
+        private static string Sample
+        {
+            get
+            {
+                string podio = Path.Combine(Toolchain.VarDirectory, "data", "podio");
+                string[] found = Directory.Exists(podio) ? Directory.GetFiles(podio, "plain.*.root") : new string[0];
+                return found.Length > 0 ? found[0] : Path.Combine(podio, "plain.sample.root");
+            }
+        }
 
         [Test]
-        public void AnEicreconFileIsReadAsRootReadsIt()
+        public void AReconstructionFileIsReadAsRootReadsIt()
         {
-            Assume.That(File.Exists(Sample), "the sample EICrecon file is not on this machine");
+            Assume.That(File.Exists(Sample), "the sample reconstruction file is not on this machine");
             Assume.That(Toolchain.BridgeIsBuilt, "the bridge to ROOT is not built");
             string output = Path.Combine(Path.GetTempPath(), "rootview-podio-test.rve");
             try

@@ -385,14 +385,14 @@ Affine CsgWorkFrame(double scale)
 // the operand's centre leaves every plane through that centre where it was, and operands are very
 // often centred on each other's symmetry planes — a bore through the middle of a plate. Their
 // edges then cross exactly, edge on edge, which RootCsg resolves no better than coincident faces.
-// Measured on ePIC: annular end plates with a cylinder bored through on the plane y = 0 came back
+// Measured on a collider detector: annular end plates with a cylinder bored through on the plane y = 0 came back
 // with a strip of faces missing along that plane.
 //
 // The shift is at most half the growth, so every face still ends up at least half of `delta`
 // (five times RootCsg's tolerance) outside where it was. And the whole displacement stays several
 // times below the weld that closes it afterwards, at any nesting depth: doubling the growth to make
 // room for the shift was tried, reached the weld tolerance in booleans nested five deep, and left
-// 60 of ePIC's solids open that had been closed.
+// 60 of that detector's solids open that had been closed.
 Affine RightOperandNudge(TGeoShape *right, int depth, double delta)
 {
    Affine a;
@@ -844,7 +844,7 @@ EdgeMap BuildEdges(const std::vector<uint32_t> &idx)
 // triangles. Usually that number is two, but a solid may touch itself along a line — a cut-out
 // exactly tangent to a face, two parts of a union meeting edge to edge — and there four (or six)
 // triangles share the edge. Such "pinch" edges are closed. Demanding exactly two, as this code
-// first did, called 243 of ePIC's solids open over a single pinch edge each.
+// first did, called 243 of one detector's solids open over a single pinch edge each.
 //
 // It is consistently wound when every edge is traversed as often one way as the other.
 void Classify(const EdgeMap &edges, bool &closed, bool &oriented, size_t *openEdges = nullptr, size_t *pinchEdges = nullptr)

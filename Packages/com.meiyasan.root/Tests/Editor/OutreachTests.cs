@@ -155,7 +155,7 @@ namespace RootView.Tests
                 CollectionAssert.AreEqual(new[] { "DIS, Q² > 10 GeV²", "Event 7", "Particle gun" }, Lines(look, gun.Build()),
                     "the process from the panel, no run, no date: their lines are left out");
 
-                var file = new EventBuilder { Header = new EventHeader { Run = 12, Number = 345, Source = "/data/epic/dis_18x275.root", Entry = 2, Process = "J/ψ photoproduction", Timestamp = 1700000000 } };
+                var file = new EventBuilder { Header = new EventHeader { Run = 12, Number = 345, Source = "/data/collider/dis_18x275.root", Entry = 2, Process = "J/ψ photoproduction", Timestamp = 1700000000 } };
                 file.Add(Primary(211, 1, 0.13957, Along(1, 0, 0)));
                 CollectionAssert.AreEqual(new[] { "J/ψ photoproduction", "Run 12  ·  Event 345", "2023-11-14  22:13:20 UTC", "dis_18x275.root" }, Lines(look, file.Build()),
                     "the event's own process wins; the file by its name");

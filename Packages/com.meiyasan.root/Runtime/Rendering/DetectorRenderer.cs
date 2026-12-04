@@ -450,7 +450,7 @@ namespace RootView.Rendering
                 // level, where it stands for them. The world is only drawn if it is all there is.
                 // A volume the file makes wholly transparent (100 % in ROOT) is not drawn, so not picked
                 // either: drawn, the glass showed it while the solid look did not, and it could be
-                // clicked where nothing was seen (ePIC's vacuum, and its beam pipe walls).
+                // clicked where nothing was seen (a detector's vacuum, and its beam pipe walls).
                 bool draw = volume.Shape >= 0 && visible && !showDaughters && (depth > 0 || volume.NodeCount == 0) && (volume.Rgba >> 24) != 0;
                 if (draw && !report.BudgetReached)
                 {
@@ -861,7 +861,7 @@ namespace RootView.Rendering
         }
 
         // Opaque materials blend while the detector is glass; the see-through ones blend anyway.
-        // Glass alone would add up every nested shell of a detector like ePIC into something
+        // Glass alone would add up every nested shell of a collider detector into something
         // opaque, so each pixel draws only the nearest surface (see Glass). The glass writes no
         // depth and takes no part in the depth passes, so nothing drawn after it is hidden by it.
         private void ApplyGlass()

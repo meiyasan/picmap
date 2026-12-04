@@ -18,7 +18,7 @@ namespace RootView.Rendering
     ///
     /// A volume with many daughters (a layer of thousands of staves) keeps a grid of its daughters'
     /// boxes, made the first time a point reaches it, so that a point tests only the daughters near
-    /// it: without it a point cost 1.7 ms on ePIC and an event of 38,000 points a minute.
+    /// it: without it a point cost 1.7 ms on a large detector and an event of 38,000 points a minute.
     /// </summary>
     public static class CollectionPlaces
     {

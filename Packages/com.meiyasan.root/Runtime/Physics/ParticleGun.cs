@@ -30,7 +30,7 @@ namespace RootView.Physics
     /// They are drawn, not simulated: each a straight line along its own direction to the vertex,
     /// arriving there as the event's particles leave — the gun's particles are whatever the gun was
     /// asked for, not what such a collision would make. Lepton against hadron, the lepton going
-    /// toward -z and the hadron toward +z at a small crossing angle, is how an electron-ion
+    /// toward -z and the hadron toward +z at a small crossing angle, is how a lepton-hadron
     /// collider is laid out; every number here is the user's to set.
     /// </summary>
     [Serializable]
@@ -50,7 +50,7 @@ namespace RootView.Physics
         /// <summary>
         /// Both beams tilted, each by half the angle and opposite ways (a symmetric crossing, as at
         /// the LHC); off, the beam toward +z is tilted by the whole angle and the other runs along
-        /// the axis (as at the EIC, whose detector is laid out along the electron beam).
+        /// the axis (as at a lepton-hadron collider whose detector is laid out along the lepton beam).
         /// </summary>
         public bool CrossingShared;
         /// <summary>How far before the vertex the beams are first shown, cm.</summary>

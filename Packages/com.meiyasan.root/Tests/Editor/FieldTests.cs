@@ -302,16 +302,16 @@ namespace RootView.Tests
         }
 
         /// <summary>
-        /// ePIC's own solenoid map, as published in eic/epic-data: its size, its sign (the field is
+        /// A detector's own solenoid map, as its experiment publishes it (kept on this machine): its size, its sign (the field is
         /// along -z), its lopsidedness in z (which shows that z has not been turned round), and how
         /// well a 2 cm grid is interpolated — measured by leaving out every other point and asking
         /// for it back.
         /// </summary>
         [Test]
-        public void TheEpicSolenoidMapIsReadTheRightWayRoundAndTheRightSize()
+        public void TheSolenoidMapIsReadTheRightWayRoundAndTheRightSize()
         {
             string path = Marco();
-            Assume.That(path != null, "ePIC's MARCO field map is not in var/data/fields on this machine");
+            Assume.That(path != null, "the sample solenoid field map is not in var/data/fields on this machine");
             GridField field = FieldMapReader.Read(path, out FieldMapFormat format, out FieldMapReport report);
             UnityEngine.Debug.Log($"RootView field test — {Path.GetFileName(path)}: {format.Reason}; {report.Rows:N0} rows in {report.Seconds:F2} s; r {field.Axes[0]}, z {field.Axes[1]}; up to {field.MaxStrength:F4} T");
             Assert.That(format.Kind, Is.EqualTo(FieldGridKind.Cylindrical));
@@ -362,12 +362,12 @@ namespace RootView.Tests
             Assert.That(inner, Is.LessThan(5e-4), "under 5 gauss inside the tracker even from 4 cm");
         }
 
-        /// <summary>In ePIC's field a positive particle turns the other way than in a field along +z.</summary>
+        /// <summary>In that solenoid's field a positive particle turns the other way than in a field along +z.</summary>
         [Test]
-        public void APositiveParticleInEpicsFieldTurnsTowardPlusY()
+        public void APositiveParticleInTheSolenoidMapsFieldTurnsTowardPlusY()
         {
             string path = Marco();
-            Assume.That(path != null, "ePIC's MARCO field map is not in var/data/fields on this machine");
+            Assume.That(path != null, "the sample solenoid field map is not in var/data/fields on this machine");
             GridField field = FieldMapReader.Read(path, out _, out _);
             var points = new List<TrackPoint>();
             StepperOptions options = StepperOptions.Default;
@@ -413,9 +413,17 @@ namespace RootView.Tests
             Assert.That(m.Kind, Does.Contain("dipole 1.2 T").And.Contain("quadrupole -8 T/m"));
         }
 
-        // The fields of the ePIC 10x100 description, as DD4hep evaluated them in the eic-shell container
+        // The fields of a detector's DD4hep description, as DD4hep evaluated them in its experiment's container
         // (Native~/share/dd4hep_fields.C), with DD4hep's own field at 154 points. Kept on this machine for checking.
-        private static string MagnetSample => Path.Combine(Toolchain.VarDirectory, "data", "fields", "epic_craterlake_10x100.fields.json");
+        private static string MagnetSample
+        {
+            get
+            {
+                string fields = Path.Combine(Toolchain.VarDirectory, "data", "fields");
+                string[] found = Directory.Exists(fields) ? Directory.GetFiles(fields, "*.fields.json") : new string[0];
+                return found.Length > 0 ? found[0] : Path.Combine(fields, "sample.fields.json");
+            }
+        }
 
         [Test]
         public void TheMagnetsOfADescriptionAreDd4hepsAtItsOwnPoints()

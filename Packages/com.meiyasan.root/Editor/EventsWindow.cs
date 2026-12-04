@@ -260,7 +260,7 @@ namespace RootView.EditorTools
                 Beam("Toward +z", ref beams.HadronPdg, ref beams.HadronCharge, ref beams.HadronMass, ref beams.HadronGeV);
                 beams.CrossingMrad = EditorGUILayout.DoubleField(new GUIContent("Crossing angle (mrad)", "Between the two beams; the sign chooses the side."), beams.CrossingMrad);
                 beams.CrossingVertical = EditorGUILayout.Popup(new GUIContent("Crossing plane", "The plane the beams cross in: an interaction region's own choice."), beams.CrossingVertical ? 1 : 0, new[] { "Horizontal (x, z)", "Vertical (y, z)" }) == 1;
-                beams.CrossingShared = EditorGUILayout.Toggle(new GUIContent("Both beams tilted", "On: each beam by half the angle, opposite ways (a symmetric crossing, as at the LHC). Off: the beam toward +z by the whole angle, the other along the axis (as at the EIC, laid out along the electron beam)."), beams.CrossingShared);
+                beams.CrossingShared = EditorGUILayout.Toggle(new GUIContent("Both beams tilted", "On: each beam by half the angle, opposite ways (a symmetric crossing, as at the LHC). Off: the beam toward +z by the whole angle, the other along the axis (as at a lepton-hadron collider laid out along the lepton beam)."), beams.CrossingShared);
                 beams.LeadCm = EditorGUILayout.Slider(new GUIContent("Seen from (cm)", "How far before the vertex the beams are first drawn."), (float)beams.LeadCm, 50f, 2000f);
             }
         }
@@ -855,7 +855,7 @@ namespace RootView.EditorTools
         private int podioCount = 5;
         private static string askedWhatItHolds;
 
-        // Events from a podio file (EDM4hep, EDM4eic): npsim's, ddsim's or EICrecon's output.
+        // Events from a podio file (EDM4hep, EDM4eic): a simulation's or a reconstruction's output.
         // The stage each way of reading a collection puts it in. Particles carry both: the generator's
         // (generator status) and those the simulation added.
         private static string StageOfKind(string kind)
