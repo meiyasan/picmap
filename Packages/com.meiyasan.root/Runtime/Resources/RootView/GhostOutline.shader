@@ -93,7 +93,9 @@ Shader "RootView/GhostOutline"
                 float down = Covered(pixel + int2(0, -1)), up = Covered(pixel + int2(0, 1));
                 float left2 = Covered(pixel + int2(-2, 0)), right2 = Covered(pixel + int2(2, 0));
                 float down2 = Covered(pixel + int2(0, -2)), up2 = Covered(pixel + int2(0, 2));
-                bool outside = left + right + down + up + left2 + right2 + down2 + up2 <= 7.5;
+                // (Three pixels wide: at two, over the grid's own pale lines, it was lost.)
+                float third = Covered(pixel + int2(-3, 0)) + Covered(pixel + int2(3, 0)) + Covered(pixel + int2(0, -3)) + Covered(pixel + int2(0, 3));
+                bool outside = left + right + down + up + left2 + right2 + down2 + up2 + third <= 11.5;
                 float shade = 1.0;
                 if (outside)
                 {

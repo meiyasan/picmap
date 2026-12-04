@@ -36,7 +36,7 @@ Shader "RootView/Track"
         float4 _RVDashB[11];       //                 and its next four
         float _RVDashPeriod[11];   //                 and their sum; 0 for a solid line
 
-        float _RVGlassSolid; // the detector's Opacity: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
+        float _RVGlassSolid; // the detector's Opacity above its half: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
 
         CBUFFER_START(UnityPerMaterial)
             float _RVTrackTime;

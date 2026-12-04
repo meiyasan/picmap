@@ -18,7 +18,7 @@ Shader "RootView/Hit"
 
         float _RVPictureScale; // a picture drawn larger than the view it is of: how many of its pixels make one of the view's (0 or 1: none)
 
-        float _RVGlassSolid; // the detector's Opacity: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
+        float _RVGlassSolid; // the detector's Opacity above its half: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
 
         CBUFFER_START(UnityPerMaterial)
             float _RVHitTime;

@@ -69,8 +69,15 @@ namespace RootView.Rendering
         [Tooltip("Where colours come from. Auto uses the file's colours when it carries any (ROOT files from DD4hep do; GDML cannot).")]
         [SerializeField] private ColourSource colourSource = ColourSource.Auto;
 
-        [Tooltip("How solid the detector is against what is behind it: 0 see-through as it is made (the parts the file makes see-through, and the glass of the outreach look, with its tracks, hits, towers and jets), 1 nothing shows through, the picture otherwise the same. Raise it for a picture saved without its background: it then looks the same on any background put behind it.")]
-        [SerializeField, Range(0f, 1f)] private float opacity;
+        // (m_Opacity: "Opacity" in the Inspector, and not the number saved under "opacity" while 0 meant as it is made.)
+        [Tooltip("How much of the detector shows against what is behind it. 0: none of it, only what happens in it. 0.5: as it is made (solid, or the glass of the outreach look). 1: nothing shows through it or through its tracks, hits, towers and jets, the picture otherwise the same; for a picture saved without its background, which then looks the same on any background put behind it.")]
+        [SerializeField, Range(0f, 1f)] private float m_Opacity = 0.5f;
+
+        [Tooltip("How light the detector is: 1 as its colours and its lighting make it, more for a lighter detector (as on a pale background, or the outreach look's dark glass made paler), less for a darker one.")]
+        [SerializeField, Range(0f, 4f)] private float m_Luminosity = 1f;
+
+        [Tooltip("How much colour the detector has: 1 as it is, 0 grey, more for stronger colours.")]
+        [SerializeField, Range(0f, 2f)] private float m_Saturation = 1f;
 
         // RootView's own colours for when the file has none: twelve hues that stay apart from each
         // other under shading and for common colour-vision deficiencies. sRGB, 0xRRGGBB.
@@ -164,33 +171,66 @@ namespace RootView.Rendering
         }
 
         /// <summary>
-        /// How solid the detector is against what is behind it: 0 see-through as it is made (the parts the file
-        /// makes see-through, the outreach look's glass and what is drawn with it), 1 nothing shows through.
+        /// How much of the detector shows against what is behind it: 0 none of it, 0.5 as it is made (solid, or
+        /// the outreach look's glass), 1 nothing shows through it nor through what is drawn with it.
         /// </summary>
         public float Opacity
         {
-            get => opacity;
-            set { opacity = Mathf.Clamp01(value); ApplyOpacity(); }
+            get => m_Opacity;
+            set { m_Opacity = Mathf.Clamp01(value); ApplyOpacity(); }
         }
 
-        private static readonly int GlassSolidId = Shader.PropertyToID("_RVGlassSolid");
-        // The see-through materials, each with the opacity the file gives it (of 255).
+        /// <summary>How light the detector is: 1 as its colours and its lighting make it, more lighter, less darker.</summary>
+        public float Luminosity
+        {
+            get => m_Luminosity;
+            set { m_Luminosity = Mathf.Clamp(value, 0f, 4f); SetOpacityGlobals(); }
+        }
+
+        /// <summary>How much colour the detector has: 1 as it is, 0 grey, more for stronger colours.</summary>
+        public float Saturation
+        {
+            get => m_Saturation;
+            set { m_Saturation = Mathf.Clamp(value, 0f, 2f); SetOpacityGlobals(); }
+        }
+
+        private static readonly int GlassSolidId = Shader.PropertyToID("_RVGlassSolid"), GlassClearId = Shader.PropertyToID("_RVGlassClear"), GradeId = Shader.PropertyToID("_RVGlassGrade");
+        // Every material of the detector's parts, with the opacity the file gives it (of 255; 255 for a solid part).
         private readonly Dictionary<Material, byte> fileAlphas = new Dictionary<Material, byte>();
 
-        /// <summary>The opacity (of 255) of a part the file gives one, at the detector's opacity: the file's at 0, solid at 1.</summary>
-        public static byte AlphaAt(byte fileAlpha, float opacity) => (byte)Mathf.RoundToInt(255f - (255f - fileAlpha) * (1f - Mathf.Clamp01(opacity)));
+        /// <summary>How far toward solid an opacity is: 0 up to the half, 1 at full.</summary>
+        public static float SolidAt(float opacity) => Mathf.Clamp01(2f * Mathf.Clamp01(opacity) - 1f);
 
-        /// <summary>Brings what is drawn in line with <see cref="Opacity"/>: the see-through parts' materials, and the glass.</summary>
+        /// <summary>How far toward gone an opacity is: 1 at none, 0 from the half up.</summary>
+        public static float ClearAt(float opacity) => 1f - Mathf.Clamp01(2f * Mathf.Clamp01(opacity));
+
+        /// <summary>The opacity (of 255) of a part at the detector's opacity: none at 0, the file's at the half, solid at 1.</summary>
+        public static byte AlphaAt(byte fileAlpha, float opacity)
+        {
+            float shown = fileAlpha * (1f - ClearAt(opacity));
+            return (byte)Mathf.RoundToInt(shown + (255f - shown) * SolidAt(opacity));
+        }
+
+        // The shaders' numbers: its lightness and colour, and for the glass, the tracks, hits, towers and jets, and the grid behind the detector.
+        private void SetOpacityGlobals()
+        {
+            Shader.SetGlobalFloat(GlassSolidId, SolidAt(m_Opacity));
+            Shader.SetGlobalFloat(GlassClearId, ClearAt(m_Opacity));
+            // (Each from 1, so that a shader no detector has spoken to leaves the colours as they are.)
+            Shader.SetGlobalVector(GradeId, new Vector4(m_Luminosity - 1f, m_Saturation - 1f, 0f, 0f));
+        }
+
+        /// <summary>Brings what is drawn in line with <see cref="Opacity"/>: the parts' materials, and the glass.</summary>
         public void ApplyOpacity()
         {
-            Shader.SetGlobalFloat(GlassSolidId, opacity);
+            SetOpacityGlobals();
             foreach (KeyValuePair<Material, byte> one in fileAlphas)
             {
                 Material material = one.Key;
                 if (material == null) continue;
                 bool own = !material.HasProperty("_Surface");
                 Color colour = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
-                byte alpha = AlphaAt(one.Value, opacity);
+                byte alpha = AlphaAt(one.Value, m_Opacity);
                 colour.a = alpha / 255f;
                 if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
                 Surface(material, own, alpha);
@@ -327,7 +367,7 @@ namespace RootView.Rendering
             // The meshes are new: whatever was drawn over the old ones is put over these by whoever asked.
             overlayMaterial = null;
             partsLabelled = false;
-            Shader.SetGlobalFloat(GlassSolidId, opacity);
+            SetOpacityGlobals();
             if (glass) ApplyGlass(); // the new meshes, as glass too
             Rebuilt?.Invoke(this);
             AnyRebuilt?.Invoke(this);
@@ -1174,15 +1214,12 @@ namespace RootView.Rendering
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour);
             else material.color = colour;
             if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.2f);
-            if (colour.a < 255)
-            {
-                // See-through as the file makes it, less so by the detector's Opacity: alpha blended,
-                // no depth write, drawn after everything opaque (or solid as the rest, at none).
-                fileAlphas[material] = colour.a;
-                colour.a = AlphaAt(colour.a, opacity);
-                if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
-                if (colour.a < 255) Surface(material, own, colour.a);
-            }
+            // See-through as the file makes it, more or less so by the detector's Opacity: where it is,
+            // alpha blended, no depth write, drawn after everything opaque.
+            fileAlphas[material] = colour.a;
+            colour.a = AlphaAt(colour.a, m_Opacity);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
+            if (colour.a < 255) Surface(material, own, colour.a);
             materials.Add(material);
             cache[rgba] = material;
             if (glass && colour.a == 255)

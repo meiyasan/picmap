@@ -47,6 +47,8 @@ Shader "RootView/Detector"
         float4 _RVGlass;
         half4 _RVGlassTint; // rgb: the glass' colour; a: how much of each part's own colour it replaces
         float _RVGlassFace; // how much of a face turned toward the viewer shows, 0 to 1 (the outreach look's Face opacity)
+        float4 _RVGlassGrade; // the detector lighter and more coloured (its Luminosity and Saturation): x how much lighter than as made (0 as made, -1 black), y how much more coloured (0 as made, -1 grey)
+        float _RVGlassClear; // the detector's Opacity below its half: 0 the glass as it is made, 1 none of it
         float _RVGlassSolid; // how solid the glass is, all of it: 0 as see-through as the rest makes it, 1 nothing shows through (the detector's Opacity)
         // The glass: how far in front of the eye the nearest surface of the detector is at each pixel,
         // as the RVGlassNearest pass drew it before the camera rendered (DetectorView). Only that
@@ -226,6 +228,11 @@ Shader "RootView/Detector"
                     // past white at its outlines, to be seen thin: all of it solid was a pale, washed sheet,
                     // and a solid part in the tint's own colour an electric blue.) Solid, the picture is the
                     // one the glass gives on black, and stays it on any ground put behind.
+                    // The glass lighter or darker, greyer or more coloured (the detector's Luminosity and Saturation).
+                    float grey = dot(glass, half3(0.2126, 0.7152, 0.0722));
+                    glass = max(lerp(grey.xxx, glass, 1.0 + _RVGlassGrade.y), 0.0) * (1.0 + _RVGlassGrade.x);
+                    // (Below the half of the detector's Opacity, less of the glass itself, down to none.)
+                    alpha *= 1.0 - saturate(_RVGlassClear);
                     float solid = saturate(_RVGlassSolid);
                     glass = lerp(glass, glass * alpha, solid);
                     alpha = lerp(alpha, 1.0, solid);
@@ -236,6 +243,9 @@ Shader "RootView/Detector"
                 half3 paint;
                 // painted, still lit, a little less steeply, so the shapes read under the colours
                 if (RVScoredPaint(positionWS, paint)) colour = lerp(colour, paint * (0.45 + 0.55 * light), _RVScoredGrid.y);
+                // Lighter or darker, greyer or more coloured (the detector's Luminosity and Saturation).
+                float plainGrey = dot(colour, half3(0.2126, 0.7152, 0.0722));
+                colour = max(lerp(plainGrey.xxx, colour, 1.0 + _RVGlassGrade.y), 0.0) * (1.0 + _RVGlassGrade.x);
                 if (_RVHighlight > 0.5)
                 {
                     // Picked out: warmed toward a light gold, most at the outline, so the part stands

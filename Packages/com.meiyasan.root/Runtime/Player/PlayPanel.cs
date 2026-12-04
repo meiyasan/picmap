@@ -541,10 +541,10 @@ namespace RootView.Player
             }
             using (new GUILayout.HorizontalScope())
             {
-                // How solid the detector is against what is behind it: 0 as glass and faces make it, 1 nothing shows through.
+                // How much of the detector shows against what is behind it: 0 none, 0.5 as glass and faces make it, 1 nothing shows through.
                 GUILayout.Label("solid", small, GUILayout.Width(40));
                 DetectorRenderer shown = display.GetComponent<DetectorRenderer>();
-                float was = shown != null ? shown.Opacity : 0f;
+                float was = shown != null ? shown.Opacity : 0.5f;
                 float clear = GUILayout.HorizontalSlider(was, 0f, 1f, GUILayout.Width(150));
                 GUILayout.Label(clear.ToString("F2"), small, GUILayout.Width(36));
                 if (shown != null && !Mathf.Approximately(clear, was)) shown.Opacity = clear;

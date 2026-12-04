@@ -32,9 +32,14 @@ Shader "RootView/Grid"
             // The detector as glass writes no depth; where the grid lies behind it, the glass's nearest
             // surface (DetectorView draws it before each camera) says so, and the grid is seen through it, faint.
             float4 _RVGlass;
-            float _RVGlassSolid; // the detector's Opacity: 1 solid, nothing seen through it
+            float _RVGlassClear; // the detector's Opacity below its half: 1 none of the detector shown
+            float _RVGlassSolid; // the detector's Opacity above its half: 1 solid, nothing seen through it
             TEXTURE2D(_RVGlassNearest);
             #define RV_GRID_BEHIND_GLASS 0.1
+            // And behind what the cuts removed, while its outline is drawn (DetectorView's image of it).
+            float4 _RVGhost;
+            TEXTURE2D(_RVGhostImage);
+            #define RV_GRID_BEHIND_REMOVED 0.4
 
             CBUFFER_START(UnityPerMaterial)
                 float _RVGridAxis;
@@ -96,7 +101,14 @@ Shader "RootView/Grid"
                     float nearest = LOAD_TEXTURE2D(_RVGlassNearest, RVInsidePixel(input.positionWS)).r;
                     float mine = dot(input.positionWS - _RVCameraPosition.xyz, _RVCameraForward.xyz);
                     // (Not at all through a detector made solid: its Opacity at full.)
-                    if (mine > nearest + 4e-6 * abs(nearest) + 5e-4) alpha *= RV_GRID_BEHIND_GLASS * (1.0 - saturate(_RVGlassSolid));
+                    if (mine > nearest + 4e-6 * abs(nearest) + 5e-4) alpha *= lerp(RV_GRID_BEHIND_GLASS, 1.0, saturate(_RVGlassClear)) * (1.0 - saturate(_RVGlassSolid)); // and plain behind one not shown
+                }
+                // Behind what the cuts removed, where its outline is drawn: fainter, so that the dashed
+                // outline is told from the grid's lines and the place of what was removed reads as one.
+                if (_RVGhost.x > 0.5)
+                {
+                    float3 removed = LOAD_TEXTURE2D(_RVGhostImage, RVInsidePixel(input.positionWS)).rgb;
+                    if (removed.y > 0.5 && RVRayTo(input.positionWS).t > removed.x) alpha *= RV_GRID_BEHIND_REMOVED;
                 }
                 if (alpha < 0.002) discard;
                 return half4(0.62, 0.66, 0.72, alpha);
