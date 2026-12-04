@@ -44,7 +44,7 @@ namespace RootView.EditorTools
             root.style.paddingLeft = root.style.paddingRight = 6;
             root.style.paddingTop = root.style.paddingBottom = 4;
 
-            var nothing = new Label("No event yet: read an event file or fire the particle gun (ROOT > Viewer, Physics).") { style = { opacity = 0.7f, whiteSpace = WhiteSpace.Normal } };
+            var nothing = new Label("No event yet: read an event file or fire the particle gun (Window > ROOT > Viewer, Physics).") { style = { opacity = 0.7f, whiteSpace = WhiteSpace.Normal } };
             root.Add(nothing);
             var controls = new VisualElement();
             root.Add(controls);

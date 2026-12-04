@@ -49,7 +49,7 @@ namespace RootView.EditorTools
             root.style.paddingLeft = root.style.paddingRight = 8;
             root.style.paddingTop = root.style.paddingBottom = 6;
 
-            var nothing = new Label("Open a geometry: ROOT > Viewer, Detector") { style = { opacity = 0.7f } };
+            var nothing = new Label("Open a geometry: Window > ROOT > Viewer, Detector") { style = { opacity = 0.7f } };
             root.Add(nothing);
             var scroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             scroll.style.flexShrink = 1;

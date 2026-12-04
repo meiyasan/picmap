@@ -40,7 +40,7 @@ namespace RootView.EditorTools
 
         private static ItemKind[] Kinds => PlotCard.Kinds;
 
-        [MenuItem("ROOT/Plot", priority = 1)]
+        [MenuItem("Window/ROOT/Plot", priority = 3001)]
         public static void ShowWindow() => GetWindow<PlotsWindow>("ROOT Plot").Show();
 
         /// <summary>The ROOT Plot window with one plot alone on its canvas (from a plot's menu, "Show alone").</summary>

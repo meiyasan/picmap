@@ -50,7 +50,7 @@ namespace RootView.EditorTools
         // ---- the session: Geant4 kept running between runs -----------------------------------------
 
         // One g4-bridge serve process for the geometry, field and physics last used: those are read,
-        // initialised and warmed once (on ePIC about 30 s), after which an event costs only its own
+        // initialised and warmed once (on a large collider detector about 30 s), after which an event costs only its own
         // physics (1.5 s for six primaries instead of 27 s).
         private static BridgeSession session;
 
@@ -192,7 +192,7 @@ namespace RootView.EditorTools
         }
 
         /// <summary>
-        /// The threads Geant4 runs events on: the setting, or one for each core. Measured on ePIC
+        /// The threads Geant4 runs events on: the setting, or one for each core. Measured on a large collider detector
         /// (32 events of 18 primaries, a 16-core Mac): 18.3 s on 1 thread, 6.2 on 4, 3.4 on 8,
         /// 2.1 on 16, the events the same whatever the number. One event is never split.
         /// </summary>

@@ -82,7 +82,7 @@ namespace RootView.EditorTools
             new Spec { Key = "ddsim", Executable = "ddsim", Purpose = "produces simulation output to display (optional)" },
             new Spec { Key = "npsim", Executable = "npsim", Purpose = "produces simulation output to display (optional)" },
             new Spec { Key = "docker", Executable = "docker", VersionArgs = new[] { "--version" },
-                       Purpose = "runs the EIC software container (optional)" },
+                       Purpose = "runs an experiment's software container (optional)" },
         };
 
         private static Dictionary<string, Tool> tools;
@@ -669,7 +669,7 @@ namespace RootView.EditorTools
             [JsonProperty("simulator")] public string Simulator = "geant4";
             /// <summary>Threads Geant4 runs events on (0: one for each core). Several events go in parallel; one event stays on one thread.</summary>
             [JsonProperty("threads")] public int Threads;
-            /// <summary>A script sourced before npsim runs (thisepic.sh, eic-shell's setup); empty: npsim as found.</summary>
+            /// <summary>A script sourced before npsim runs (the geometry's own setup script, or a container shell's); empty: npsim as found.</summary>
             [JsonProperty("npsimSetup")] public string NpsimSetup = string.Empty;
             /// <summary>The detector's compact XML for npsim; empty: $DETECTOR_PATH/$DETECTOR_CONFIG.xml from the setup.</summary>
             [JsonProperty("npsimCompact")] public string NpsimCompact = string.Empty;

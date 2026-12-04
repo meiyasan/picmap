@@ -270,6 +270,9 @@ namespace RootView.EditorTools
                     Directory.CreateDirectory(Path.GetDirectoryName(destination));
                     if (File.Exists(destination)) File.Delete(destination);
                     Copy(file, destination);
+                    // Dated now: a copy keeps the date of what it is a copy of, and what was read from the
+                    // file before (the geometry's bundle) is read again only if the file is the newer.
+                    File.SetLastWriteTimeUtc(destination, System.DateTime.UtcNow);
                 }
                 catch (System.Exception failure)
                 {

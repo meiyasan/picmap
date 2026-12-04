@@ -85,7 +85,7 @@ namespace RootView.EditorTools
 
         private static GUIStyle headerTitle, headerSummary, body;
 
-        [MenuItem("ROOT/Viewer", priority = 0)]
+        [MenuItem("Window/ROOT/Viewer", priority = 3000)]
         public static void ShowWindow() => Open(Section.Player);
 
         /// <summary>Opens the window with a section unfolded (and on a tab, if one is given), scrolled to it.</summary>

@@ -885,8 +885,9 @@ struct Session {
 
 Session gSession;
 
-// The geometry, the field and the physics, read and initialised once (what takes the time: on ePIC
-// most of a first event is Geant4 reading and optimising the geometry).
+// The geometry, the field and the physics, read and initialised once (what takes the time: on a
+// collider detector of some thousands of volumes most of a first event is Geant4 reading and
+// optimising the geometry).
 void SetUp(const std::vector<std::string> &args)
 {
    const std::string geometry = Option(args, "--geometry");
@@ -1018,8 +1019,8 @@ int Serve(const std::vector<std::string> &args)
 {
    SetUp(args);
    // A throwaway event first: Geant4 reads most of its data the first time a kind of particle
-   // interacts (hadronic cross-sections and models), not when a run starts — on ePIC a run of no
-   // events took 4 s and the first real event still 24 s. One event of the usual particles, a few
+   // interacts (hadronic cross-sections and models), not when a run starts — on such a detector
+   // a run of no events took 4 s and the first real event still 24 s. One event of the usual particles, a few
    // GeV each in several directions, is simulated and forgotten before the session says it is
    // ready, so every event asked for costs only its own physics. Each request sets its own seed,
    // so this changes no result.

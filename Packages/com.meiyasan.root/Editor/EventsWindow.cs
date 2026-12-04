@@ -1015,7 +1015,7 @@ namespace RootView.EditorTools
                 }
             }
             EditorGUI.BeginChangeCheck();
-            chosen.NpsimSetup = EditorGUILayout.TextField(new GUIContent("Setup script", $"Sourced before {which} runs, for its environment: the geometry's own setup script (thisepic.sh, or the like), or that of a container shell. Empty: {which}'s environment as found."), chosen.NpsimSetup ?? string.Empty);
+            chosen.NpsimSetup = EditorGUILayout.TextField(new GUIContent("Setup script", $"Sourced before {which} runs, for its environment: the geometry's own setup script, or that of a container shell. Empty: {which}'s environment as found."), chosen.NpsimSetup ?? string.Empty);
             chosen.NpsimCompact = EditorGUILayout.TextField(new GUIContent("Detector (compact XML)", $"The DD4hep description {which} simulates. Empty: $DETECTOR_PATH/$DETECTOR_CONFIG.xml, as the setup script sets them."), chosen.NpsimCompact ?? string.Empty);
             if (EditorGUI.EndChangeCheck()) Geant4Tools.KeepSettings();
             string found = npsim != null && npsim.Found ? $"{which} found: {npsim.Path} ({npsim.FoundVia})" : $"No {which} found on PATH, and none given above.";
