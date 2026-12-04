@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace RootView.Physics
 {
     /// <summary>
-    /// Paths for particles that come without any: what an event read from a file (EDM4hep, EDM4eic)
+    /// Paths for particles that come without any: what an event read from a file (EDM4hep and models built on it)
     /// holds is each particle's vertex, momentum and end point, not its steps. A charged particle is
     /// followed through the field from its vertex (<see cref="LorentzStepper"/>) until it comes
     /// nearest its recorded end point, and what is left to the end is shared out along the path so

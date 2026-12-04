@@ -95,8 +95,8 @@ namespace RootView.EditorTools
                     EventFileSection();
                     GunSection();
                     FireSection();
-                    EventList();
                     Geant4Section();
+                    EventList(titled: true);
                     break;
                 case ParticlesTab:
                     Browser.DrawContent(EventBrowserWindow.Table.Particles);
@@ -472,18 +472,54 @@ namespace RootView.EditorTools
         }
 
         // The events kept, where what was fired or read lands; a click shows one.
-        internal void EventList()
+        // Under it: Fire for new ones (in the place of those kept, if asked), and forgetting those
+        // picked out (a click picks one and shows it; Ctrl or Cmd adds or takes one, Shift a run).
+        internal void EventList(bool titled = false)
         {
             IReadOnlyList<Physics.Event> kept = EventPlayer.Events;
+            if (titled) PanelStyle.Header("Events", "The events kept: what was fired or read lands here. A click shows one; Ctrl/Cmd and Shift pick out several, to forget them together.");
+            else EditorGUILayout.Space(6);
+            picked.RemoveWhere(one => !Contains(kept, one));
+            if (kept.Count > 0) EventTable(kept);
+            else if (titled) PanelStyle.Note("None yet.");
+            bool busy = FireRun.Running || Geant4Tools.Running || PodioTools.Reading;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(busy || !CanFire))
+                    if (GUILayout.Button(new GUIContent(FireLabel, "New events, as the Generation settings have them (Physics, Source): generated, then simulated in the geometry and field shown."), EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
+                    {
+                        FireNow();
+                        Shown();
+                    }
+                replaceOnFire = GUILayout.Toggle(replaceOnFire, new GUIContent("in place of these", "On: the events a Fire makes take the place of those kept (forgotten once the new ones are there). Off: they are added after them."), GUILayout.ExpandWidth(false));
+                GUILayout.FlexibleSpace();
+            }
             if (kept.Count == 0) return;
-            EditorGUILayout.Space(6);
-            EventTable(kept);
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button(new GUIContent("Forget all", "Forget every event kept."), EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
+                using (new EditorGUI.DisabledScope(picked.Count == 0))
+                {
+                    if (GUILayout.Button(new GUIContent(picked.Count > 1 ? $"Forget {picked.Count} picked" : "Forget picked", "Forget the events picked out in the list (Ctrl/Cmd click, Shift click)."), EditorStyles.miniButtonLeft, GUILayout.ExpandWidth(false)))
+                    {
+                        EventPlayer.Remove(new HashSet<Physics.Event>(picked));
+                        picked.Clear();
+                        Shown();
+                    }
+                    using (new EditorGUI.DisabledScope(picked.Count == kept.Count))
+                        if (GUILayout.Button(new GUIContent("Keep only those", "Forget every event but the ones picked out."), EditorStyles.miniButtonMid, GUILayout.ExpandWidth(false)))
+                        {
+                            var others = new HashSet<Physics.Event>();
+                            foreach (Physics.Event one in kept)
+                                if (!picked.Contains(one)) others.Add(one);
+                            EventPlayer.Remove(others);
+                            Shown();
+                        }
+                }
+                if (GUILayout.Button(new GUIContent("Forget all", "Forget every event kept."), EditorStyles.miniButtonRight, GUILayout.ExpandWidth(false)))
                 {
                     EventPlayer.Clear();
+                    picked.Clear();
                     Shown();
                 }
             }
@@ -603,6 +639,24 @@ namespace RootView.EditorTools
 
         private const float RowHeight = 20f, HeaderHeight = 16f;
         private int listShownBefore = -2, listCountBefore = -1;
+        // The events picked out in the list (to forget together), and where a Shift click's run begins.
+        private readonly HashSet<Physics.Event> picked = new HashSet<Physics.Event>();
+        private Physics.Event pickedFrom;
+        [SerializeField] private bool replaceOnFire; // a Fire's events take the place of those kept
+
+        private static bool Contains(IReadOnlyList<Physics.Event> kept, Physics.Event one)
+        {
+            for (int i = 0; i < kept.Count; i++)
+                if (ReferenceEquals(kept[i], one)) return true;
+            return false;
+        }
+
+        private static int IndexIn(IReadOnlyList<Physics.Event> kept, Physics.Event one)
+        {
+            for (int i = 0; i < kept.Count; i++)
+                if (ReferenceEquals(kept[i], one)) return i;
+            return -1;
+        }
         private static GUIStyle cell, cellRight, cellIndex, badge;
 
         // The events kept as a table, newest at the bottom: number, where it came from, which stages it
@@ -660,6 +714,7 @@ namespace RootView.EditorTools
             Color selected = EditorGUIUtility.isProSkin ? new Color(0.17f, 0.36f, 0.53f) : new Color(0.24f, 0.49f, 0.91f, 0.45f);
             Color stripe = EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, 0.03f) : new Color(0f, 0f, 0f, 0.04f);
             Color hover = EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, 0.07f) : new Color(0f, 0f, 0f, 0.07f);
+            Color pickedColour = new Color(selected.r, selected.g, selected.b, 0.45f);
             int forget = -1, show = -1;
             for (int i = 0; i < kept.Count; i++)
             {
@@ -672,6 +727,7 @@ namespace RootView.EditorTools
                 if (e.type == EventType.Repaint)
                 {
                     if (isShown) EditorGUI.DrawRect(r, selected);
+                    else if (picked.Contains(one)) EditorGUI.DrawRect(r, pickedColour);
                     else if (r.Contains(e.mousePosition)) EditorGUI.DrawRect(r, hover);
                     else if (i % 2 == 1) EditorGUI.DrawRect(r, stripe);
                 }
@@ -713,11 +769,36 @@ namespace RootView.EditorTools
                 GUI.Label(particles, one.Particles.Count.ToString("N0"), cellRight);
                 GUI.Label(hits, one.Hits.Count.ToString("N0"), cellRight);
                 if (GUI.Button(new Rect(cross.x + 2f, r.y + 2f, cross.width - 2f, r.height - 4f), new GUIContent("×", "Forget this event."), EditorStyles.miniButton)) forget = i;
-                else if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition)) { show = i; e.Use(); }
+                else if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
+                {
+                    if (e.shift && pickedFrom != null && IndexIn(kept, pickedFrom) >= 0)
+                    {
+                        // a run, from the one last clicked to this one
+                        int from = IndexIn(kept, pickedFrom);
+                        if (!(e.control || e.command)) picked.Clear();
+                        for (int k = Mathf.Min(from, i); k <= Mathf.Max(from, i); k++) picked.Add(kept[k]);
+                    }
+                    else if (e.control || e.command)
+                    {
+                        // one more, or one fewer; the one shown counts as picked from the start
+                        if (picked.Count == 0 && EventPlayer.Index >= 0 && EventPlayer.Index < kept.Count && EventPlayer.Index != i) picked.Add(kept[EventPlayer.Index]);
+                        if (!picked.Remove(one)) picked.Add(one);
+                        pickedFrom = one;
+                    }
+                    else
+                    {
+                        picked.Clear();
+                        picked.Add(one);
+                        pickedFrom = one;
+                        show = i;
+                    }
+                    e.Use();
+                    Repaint();
+                }
             }
             EditorGUILayout.EndScrollView();
             listHeight = ListGrip(listHeight, height, this);
-            if (forget >= 0) { EventPlayer.Remove(forget); Shown(); }
+            if (forget >= 0) { picked.Remove(kept[forget]); EventPlayer.Remove(forget); Shown(); }
             if (show >= 0 && show != EventPlayer.Index && EventPlayer.Show(show)) Shown();
             if (e.type == EventType.MouseMove) Repaint(); // the hover follows the pointer
         }
@@ -855,7 +936,7 @@ namespace RootView.EditorTools
         private int podioCount = 5;
         private static string askedWhatItHolds;
 
-        // Events from a podio file (EDM4hep, EDM4eic): a simulation's or a reconstruction's output.
+        // Events from a podio file (EDM4hep and models built on it): a simulation's or a reconstruction's output.
         // The stage each way of reading a collection puts it in. Particles carry both: the generator's
         // (generator status) and those the simulation added.
         private static string StageOfKind(string kind)
@@ -928,13 +1009,13 @@ namespace RootView.EditorTools
 
         internal void EventFileSection()
         {
-            PanelStyle.Header("Event file", "Events from a podio file — EDM4hep (key4hep: npsim, ddsim, k4run…) and models built on it such as EDM4eic — read with ROOT alone, TTree or RNTuple. Generator and simulated particles, simulated and reconstructed hits, clusters, reconstructed tracks and the links between truth and reconstruction: each under its own stage.", first: true);
+            PanelStyle.Header("Event file", "Events from a podio file — EDM4hep (key4hep: npsim, ddsim, k4run…) and models built on it — read with ROOT alone, TTree or RNTuple. Generator and simulated particles, simulated and reconstructed hits, clusters, reconstructed tracks and the links between truth and reconstruction: each under its own stage.", first: true);
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.LabelField(new GUIContent("File"), new GUIContent(string.IsNullOrEmpty(PodioTools.File) ? "none chosen" : System.IO.Path.GetFileName(PodioTools.File), PodioTools.File ?? string.Empty));
                 if (GUILayout.Button("Choose…", GUILayout.Width(80)))
                 {
-                    string chosen = EditorUtility.OpenFilePanel("A podio file (EDM4hep, EDM4eic)", string.IsNullOrEmpty(PodioTools.File) ? string.Empty : System.IO.Path.GetDirectoryName(PodioTools.File), "root");
+                    string chosen = EditorUtility.OpenFilePanel("A podio file (EDM4hep)", string.IsNullOrEmpty(PodioTools.File) ? string.Empty : System.IO.Path.GetDirectoryName(PodioTools.File), "root");
                     if (!string.IsNullOrEmpty(chosen)) PodioTools.Choose(chosen);
                 }
             }
@@ -1496,7 +1577,7 @@ namespace RootView.EditorTools
                 if (generateFrom == 0)
                     using (new EditorGUI.DisabledScope(busy || EventTools.Particles.Count == 0))
                         if (GUILayout.Button(new GUIContent("One of each", "One of each common particle, fanned in azimuth at this momentum and polar angle; then simulated as Fire is."), GUILayout.ExpandWidth(false)))
-                            FireRun.Start("One of each", () => Collect(FireOneOfEach));
+                            FireRun.Start("One of each", () => Collect(FireOneOfEach, replaceOnFire));
                 GUILayout.FlexibleSpace();
             }
             FireLog();
@@ -1527,6 +1608,7 @@ namespace RootView.EditorTools
                     List<Physics.Event> made = PodioTools.ReadGeneration(from, n, out string problem);
                     if (made != null && made.Count > 0)
                     {
+                        if (replaceOnFire) EventPlayer.Clear();
                         int at = EventPlayer.Events.Count;
                         foreach (Physics.Event one in made) EventPlayer.Add(one);
                         EventTools.LayerOnDetector();
@@ -1541,16 +1623,19 @@ namespace RootView.EditorTools
             }
             ParticleInfo info = EventTools.Particle(pdg);
             string what = $"Particle gun, {(count > 1 ? count + " × " : "")}{info?.Name ?? pdg.ToString()} at {momentum:G3} GeV/c";
-            FireRun.Start(what, () => Collect(FireGun));
+            FireRun.Start(what, () => Collect(FireGun, replaceOnFire));
         }
 
         // The events a firing added to the player.
-        private static (List<Physics.Event> Made, string Problem) Collect(Action fire)
+        // (<paramref name="inPlace"/>: those kept before are forgotten once the new ones are there.)
+        private static (List<Physics.Event> Made, string Problem) Collect(Action fire, bool inPlace = false)
         {
-            int first = EventPlayer.Events.Count;
+            var before = new HashSet<Physics.Event>(EventPlayer.Events);
             fire();
             var made = new List<Physics.Event>();
-            for (int i = first; i < EventPlayer.Events.Count; i++) made.Add(EventPlayer.Events[i]);
+            foreach (Physics.Event one in EventPlayer.Events)
+                if (!before.Contains(one)) made.Add(one);
+            if (inPlace && made.Count > 0) EventPlayer.Remove(before);
             return (made, made.Count == 0 ? "The gun made no event." : null);
         }
 

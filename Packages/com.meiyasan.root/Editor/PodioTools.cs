@@ -12,8 +12,8 @@ using Debug = UnityEngine.Debug;
 namespace RootView.EditorTools
 {
     /// <summary>
-    /// Events from podio files — EDM4hep, key4hep's common model, and models built on it such as
-    /// EDM4eic — read by the ROOT bridge (<c>root-bridge podio</c>) with ROOT alone, no podio library,
+    /// Events from podio files — EDM4hep, key4hep's common model, and models built on
+    /// it — read by the ROOT bridge (<c>root-bridge podio</c>) with ROOT alone, no podio library,
     /// from a TTree or an RNTuple, and played like any other: the generator's particles, the
     /// simulation's particles and hits, and the reconstruction's hits, clusters and tracks, each under
     /// its own stage, with the file's truth ↔ reconstruction links. Collections are known by their

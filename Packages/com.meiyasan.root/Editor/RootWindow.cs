@@ -389,6 +389,7 @@ namespace RootView.EditorTools
                             events.GunSection();
                             events.FireSection();
                             events.Geant4Section();
+                            events.EventList(titled: true);
                             break;
                         case ParticlesTab:
                             events.Browser.DrawContent(EventBrowserWindow.Table.Particles, 340f);

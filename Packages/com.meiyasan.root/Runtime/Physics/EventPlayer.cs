@@ -471,6 +471,30 @@ namespace RootView.Physics
             }
         }
 
+        /// <summary>
+        /// Forgets several events at once. The one shown stays shown if it is not among them; else the
+        /// one that takes its place in the list is.
+        /// </summary>
+        public static void Remove(ICollection<Event> those)
+        {
+            if (those == null || those.Count == 0) return;
+            Event shown = Index >= 0 && Index < events.Count ? events[Index] : null;
+            int before = 0;
+            for (int i = 0; i < Index && i < events.Count; i++)
+                if (those.Contains(events[i])) before++;
+            int at = Index - before;
+            if (events.RemoveAll(those.Contains) == 0) return;
+            Version++;
+            if (events.Count == 0)
+            {
+                Index = -1;
+                Playing = false;
+                EventQueue.Clear();
+            }
+            else if (shown != null && !those.Contains(shown)) Index = events.IndexOf(shown);
+            else Show(Math.Min(Math.Max(at, 0), events.Count - 1));
+        }
+
         /// <summary>Forgets every event and shows nothing.</summary>
         public static void Clear()
         {

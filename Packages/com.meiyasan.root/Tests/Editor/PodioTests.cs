@@ -10,7 +10,7 @@ using Event = RootView.Physics.Event;
 namespace RootView.Tests
 {
     /// <summary>
-    /// Events from podio files (EDM4hep, EDM4eic), read by the ROOT bridge with ROOT alone, and the
+    /// Events from podio files (EDM4hep and models built on it), read by the ROOT bridge with ROOT alone, and the
     /// paths drawn for particles that come without steps.
     /// </summary>
     public sealed class PodioTests
@@ -331,7 +331,7 @@ namespace RootView.Tests
         [Test]
         public void ATrackFromItsVertexIsFollowedToItsLastHit()
         {
-            // An edm4eic-style track: one point and the fit's momentum; hits along the true path and one beyond its end.
+            // A reconstructed track as such a model has it: one point and the fit's momentum; hits along the true path and one beyond its end.
             var tesla = new Vec3(0, 0, -1.7);
             var field = new UniformField(tesla);
             var momentum = new Vec3(0.8, 0.3, 0.4);

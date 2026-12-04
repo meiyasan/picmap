@@ -390,6 +390,19 @@ namespace RootView.Tests
                     Assert.That(EventPlayer.Events.Count, Is.EqualTo(2));
                     Assert.That(EventQueue.Current, Is.SameAs(made[1]), "the one shown was forgotten: its neighbour is shown");
 
+                    // several forgotten at once: the one shown stays if it is not among them
+                    var more = new List<Event>();
+                    for (int i = 0; i < 3; i++)
+                        more.Add(gun.Fire(new List<Shot> { new Shot { Pdg = 22, Momentum = new Vec3(0, 1 + i, 1) } }, new NoField(), Short));
+                    EventPlayer.Show(3);
+                    EventPlayer.Remove(new HashSet<Event> { more[0] });
+                    Assert.That(EventPlayer.Events.Count, Is.EqualTo(4));
+                    Assert.That(EventPlayer.Index, Is.EqualTo(2), "the one shown is still shown, at its new place");
+                    Assert.That(EventQueue.Current, Is.SameAs(more[1]));
+                    EventPlayer.Remove(new HashSet<Event> { more[1], more[2] });
+                    Assert.That(EventPlayer.Events.Count, Is.EqualTo(2));
+                    Assert.That(EventQueue.Current, Is.SameAs(made[2]), "the one shown was among them: what is left in its place is shown");
+
                     EventPlayer.Capacity = 2;
                     gun.Fire(new List<Shot> { new Shot { Pdg = 22, Momentum = new Vec3(0, 0, 1) } }, new NoField(), Short);
                     Assert.That(EventPlayer.Events.Count, Is.EqualTo(2), "no more are kept than the capacity; the oldest goes");
