@@ -292,7 +292,7 @@ namespace RootView.EditorTools
             int on = 0;
             foreach (ScoringSurface surface in surfaces)
                 if (surface != null && surface.On) on++;
-            showScoring = EditorGUILayout.Foldout(showScoring, new GUIContent(surfaces.Count == 0 ? "Scoring surfaces: none (tracks only)" : $"Scoring surfaces: {on} of {surfaces.Count} on",
+            showScoring = EditorGUILayout.Foldout(showScoring, new GUIContent(surfaces.Count == 0 ? "Scoring surfaces: none" : $"Scoring surfaces: {on} of {surfaces.Count} on",
                 "Cylinders about the beam and disks across it that record where the gun's particles cross them. Each crossing is a hit: position and time, no energy (there is no material). Applies to what is fired next."), true, PanelStyle.SubFoldout);
             if (!showScoring) return;
             int remove = -1;
@@ -365,7 +365,7 @@ namespace RootView.EditorTools
             // Which simulation: RootView's own Geant4 run, or the user's npsim (an option, never installed here).
             {
                 ToolchainSettings.SavedGeant4 chosen = Geant4Tools.Settings;
-                string[] simulators = { "Geant4 (RootView's run, geometry as shown)", "npsim (your own, your experiment's DD4hep description)", "ddsim (your own, DD4hep's)" };
+                string[] simulators = { "Geant4", "npsim", "ddsim" };
                 int was = chosen.Simulator == "ddsim" ? 2 : Geant4Tools.UsesNpsim ? 1 : 0;
                 int now = EditorGUILayout.Popup(new GUIContent("Simulator", "RootView's own run of the discovered Geant4 on the geometry as it is shown (with your changes), or an npsim or ddsim you already have — on PATH, or given below. RootView installs none of them."), was, simulators);
                 if (now != was)
@@ -422,13 +422,13 @@ namespace RootView.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 using (new EditorGUI.DisabledScope(Geant4Tools.Running || primaries == 0))
-                    if (GUILayout.Button(new GUIContent("Simulate the event shown", "Its generator particles, through Geant4. The event then holds both — generation and simulation — drawn together."), GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent("Simulate shown", "Its generator particles, through Geant4. The event then holds both — generation and simulation — drawn together."), GUILayout.ExpandWidth(false)))
                         Geant4Tools.Simulate(new[] { shown });
                 var generatorOnly = new List<Physics.Event>();
                 foreach (Physics.Event one in EventPlayer.Events)
                     if (one.Count(ItemKind.Particle, Stage.Simulation) == 0 && Geant4Tools.Primaries(one).Count > 0) generatorOnly.Add(one);
                 using (new EditorGUI.DisabledScope(Geant4Tools.Running || generatorOnly.Count == 0))
-                    if (GUILayout.Button(new GUIContent($"All {generatorOnly.Count} not yet simulated", "Every kept event that has no simulation yet, in one run."), GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent($"All {generatorOnly.Count} unsimulated", "Every kept event that has no simulation yet, in one run."), GUILayout.ExpandWidth(false)))
                         Geant4Tools.Simulate(generatorOnly);
             }
             if (Geant4Tools.Running)
@@ -456,15 +456,15 @@ namespace RootView.EditorTools
         // top of the window, outside what scrolls, so they stay in sight on every tab.
         internal static void PlayControls(Physics.Event current)
         {
-            if (EventPlayer.Events.Count == 0) { PanelStyle.Note("No event yet: fire the gun or read a file (Gun tab)."); return; }
+            if (EventPlayer.Events.Count == 0) { PanelStyle.Note("No event yet."); return; }
             EditorGUILayout.Space(3);
             // the event shown — which of how many, where it came from, what it holds — and whether it plays
             if (EventPlayer.Index >= 0 && current != null && !current.IsEmpty)
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUILayout.Label(EventPlayer.Playing ? "Playing" : "Shown", EditorStyles.boldLabel, GUILayout.ExpandWidth(false));
                     string holds = $"{current.Particles.Count:N0} particles, {current.Hits.Count:N0} hits" + (current.Tracks.Count > 0 ? $", {current.Tracks.Count:N0} tracks" : "");
-                    GUILayout.Label(new GUIContent($"{EventPlayer.Index + 1} of {EventPlayer.Events.Count} · {EventName(current)} · {holds}", Describe(current)),
+                    GUILayout.Label(new GUIContent($"{EventPlayer.Index + 1} / {EventPlayer.Events.Count}", (EventPlayer.Playing ? "Playing" : "Shown") + $": event {EventPlayer.Index + 1} of the {EventPlayer.Events.Count} kept."), EditorStyles.boldLabel, GUILayout.ExpandWidth(false));
+                    GUILayout.Label(new GUIContent(EventName(current), holds + "\n\n" + Describe(current)),
                         new GUIStyle(EditorStyles.label) { clipping = TextClipping.Clip }, GUILayout.MinWidth(0));
                 }
             PlayRow(current);
@@ -472,7 +472,7 @@ namespace RootView.EditorTools
         }
 
         // The events kept, where what was fired or read lands; a click shows one.
-        // Under it: Fire for new ones (in the place of those kept, if asked), and forgetting those
+        // Under it: forgetting those
         // picked out (a click picks one and shows it; Ctrl or Cmd adds or takes one, Shift a run).
         internal void EventList(bool titled = false)
         {
@@ -482,32 +482,20 @@ namespace RootView.EditorTools
             picked.RemoveWhere(one => !Contains(kept, one));
             if (kept.Count > 0) EventTable(kept);
             else if (titled) PanelStyle.Note("None yet.");
-            bool busy = FireRun.Running || Geant4Tools.Running || PodioTools.Reading;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                using (new EditorGUI.DisabledScope(busy || !CanFire))
-                    if (GUILayout.Button(new GUIContent(FireLabel, "New events, as the Generation settings have them (Physics, Source): generated, then simulated in the geometry and field shown."), EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
-                    {
-                        FireNow();
-                        Shown();
-                    }
-                replaceOnFire = GUILayout.Toggle(replaceOnFire, new GUIContent("in place of these", "On: the events a Fire makes take the place of those kept (forgotten once the new ones are there). Off: they are added after them."), GUILayout.ExpandWidth(false));
-                GUILayout.FlexibleSpace();
-            }
             if (kept.Count == 0) return;
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
                 using (new EditorGUI.DisabledScope(picked.Count == 0))
                 {
-                    if (GUILayout.Button(new GUIContent(picked.Count > 1 ? $"Forget {picked.Count} picked" : "Forget picked", "Forget the events picked out in the list (Ctrl/Cmd click, Shift click)."), EditorStyles.miniButtonLeft, GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent(picked.Count > 1 ? $"Forget {picked.Count}" : "Forget picked", "Forget the events picked out in the list (Ctrl/Cmd click, Shift click)."), EditorStyles.miniButtonLeft, GUILayout.ExpandWidth(false)))
                     {
                         EventPlayer.Remove(new HashSet<Physics.Event>(picked));
                         picked.Clear();
                         Shown();
                     }
                     using (new EditorGUI.DisabledScope(picked.Count == kept.Count))
-                        if (GUILayout.Button(new GUIContent("Keep only those", "Forget every event but the ones picked out."), EditorStyles.miniButtonMid, GUILayout.ExpandWidth(false)))
+                        if (GUILayout.Button(new GUIContent("Keep picked", "Forget every event but the ones picked out."), EditorStyles.miniButtonMid, GUILayout.ExpandWidth(false)))
                         {
                             var others = new HashSet<Physics.Event>();
                             foreach (Physics.Event one in kept)
@@ -977,8 +965,8 @@ namespace RootView.EditorTools
             var said = new List<string>();
             foreach (string stage in StageOrder)
                 if (byStage.TryGetValue(stage, out List<(string Name, string Type)> of)) said.Add($"{stage.ToLowerInvariant()} {of.Count}");
-            branchesOpen = EditorGUILayout.Foldout(branchesOpen, new GUIContent($"Branches: {list.Count}  ({string.Join(" · ", said)})",
-                "Every collection of the file, by the stage it is read into. Decided by its data type — EDM4hep's own, or the types file's for an experiment's model — not by its name: any file of any experiment is spread out the same way. A simulation's output holds generation and simulation; a reconstruction's usually all three."), true, PanelStyle.SubFoldout);
+            branchesOpen = EditorGUILayout.Foldout(branchesOpen, new GUIContent($"Branches: {list.Count}",
+                string.Join(", ", said) + ".\n\n" + "Every collection of the file, by the stage it is read into. Decided by its data type — EDM4hep's own, or the types file's for an experiment's model — not by its name: any file of any experiment is spread out the same way. A simulation's output holds generation and simulation; a reconstruction's usually all three."), true, PanelStyle.SubFoldout);
             if (!branchesOpen) return;
             foreach (string stage in StageOrder)
             {
@@ -1075,7 +1063,15 @@ namespace RootView.EditorTools
             }
             if (PodioTools.Reading) Repaint();
             if (!string.IsNullOrEmpty(PodioTools.Status))
-                EditorGUILayout.HelpBox(PodioTools.Status, PodioTools.LastFailed ? MessageType.Warning : MessageType.None);
+            {
+                // a failure in full; else what it says first, and all of it on pointing
+                if (PodioTools.LastFailed) EditorGUILayout.HelpBox(PodioTools.Status, MessageType.Warning);
+                else
+                {
+                    int cut = PodioTools.Status.IndexOf(':');
+                    PanelStyle.Note(cut > 0 ? PodioTools.Status.Substring(0, cut) : PodioTools.Status, PodioTools.Status);
+                }
+            }
         }
 
         private string npsimPath;
@@ -1561,7 +1557,7 @@ namespace RootView.EditorTools
         internal void FireSection()
         {
             PanelStyle.Header("Generation", "Fire: generation, then simulation (Geant4) in the geometry and field shown. What each step did is listed under the button, with its log. Reconstruction is an experiment's own: it is read from event files, not run here.");
-            generateFrom = EditorGUILayout.Popup(new GUIContent("From", "What Fire generates from: the particle gun as set above, or the generator particles of the event file chosen above, entry after entry (its simulation and reconstruction are left out: they are made again)."), generateFrom, new[] { "Particle gun (above)", "Event file's generator particles" });
+            generateFrom = EditorGUILayout.Popup(new GUIContent("From", "What Fire generates from: the particle gun as set above, or the generator particles of the event file chosen above, entry after entry (its simulation and reconstruction are left out: they are made again)."), generateFrom, new[] { "Particle gun", "Event file" });
             if (generateFrom == 1)
             {
                 EditorGUILayout.LabelField("File", string.IsNullOrEmpty(PodioTools.File) ? "none chosen (Event file, above)" : System.IO.Path.GetFileName(PodioTools.File));
@@ -1578,6 +1574,7 @@ namespace RootView.EditorTools
                     using (new EditorGUI.DisabledScope(busy || EventTools.Particles.Count == 0))
                         if (GUILayout.Button(new GUIContent("One of each", "One of each common particle, fanned in azimuth at this momentum and polar angle; then simulated as Fire is."), GUILayout.ExpandWidth(false)))
                             FireRun.Start("One of each", () => Collect(FireOneOfEach, replaceOnFire));
+                replaceOnFire = GUILayout.Toggle(replaceOnFire, new GUIContent("Replace", "On: the events a Fire makes take the place of those kept (forgotten once the new ones are there). Off: they are added after them."), GUILayout.ExpandWidth(false));
                 GUILayout.FlexibleSpace();
             }
             FireLog();

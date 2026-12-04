@@ -8,15 +8,15 @@ using UnityEngine;
 namespace RootView.EditorTools
 {
     /// <summary>
-    /// RootView in one window, laid out as the Inspector lays out components: Player, Camera, Display,
-    /// Physics, Detector, one under another. Each folds: folded, its header says in a line what it
+    /// RootView in one window, laid out as the Inspector lays out components: Physics, Player, Camera,
+    /// Display, Detector, one under another (events are made, then played). Each folds: folded, its header says in a line what it
     /// holds; unfolded, it shows its most used switches and, where it has more than one page, tabs.
     ///
-    ///   Player   — the event shown, playing it, the events kept
+    ///   Physics  — where events come from (file, gun, generation, simulation) and the events kept;
+    ///              their particles and hits, the filter, the particle style
+    ///   Player   — the event shown, playing it
     ///   Camera   — orbiting, the detector's cameras; the section, the camera's cut, the exploded view, grids
     ///   Display  — what of the event is drawn (stages, tracks, hits), the field drawn, the outreach look
-    ///   Physics  — where events come from (file, gun, generation, simulation), their particles and hits,
-    ///              the filter, the particle style
     ///   Detector — the geometry and its parts, which field, scored maps
     ///
     /// The plots are a window of their own (ROOT Plot). What each page draws is the code the separate
@@ -31,14 +31,17 @@ namespace RootView.EditorTools
         public const int SourceTab = 0, ParticlesTab = 1, HitsTab = 2, FilterTab = 3, StyleTab = 4;
         public const int GeometryTab = 0, FieldsTab = 1, ScoredTab = 2;
 
+        // the order they are drawn in: events are made (Physics), then played
+        private static readonly Section[] Order = { Section.Physics, Section.Player, Section.Camera, Section.Display, Section.Detector };
+
         private static readonly string[] Titles = { "Player", "Camera", "Display", "Physics", "Detector" };
 
         private static readonly string[] Tips =
         {
-            "The event shown: playing it, and the events kept.",
+            "The event shown, and playing it.",
             "The Scene view's camera — orbiting, the detector's cameras — and the ways the detector is opened: section, camera cut, exploded view; grids and background.",
             "What is drawn: the event's stages, tracks and hits, the magnetic field, the outreach look and attract mode.",
-            "Where events come from — an event file, the particle gun, generation and simulation — the event's particles and hits, the filter, how particles are styled.",
+            "Where events come from — an event file, the particle gun, generation and simulation — and the events kept; the event's particles and hits, the filter, how particles are styled.",
             "The detector: its geometry and parts, which magnetic field, the maps scored on it.",
         };
 
@@ -60,7 +63,7 @@ namespace RootView.EditorTools
             },
             new[]
             {
-                new GUIContent("Source", "An event file, the particle gun, generation and simulation."),
+                new GUIContent("Source", "An event file, the particle gun, generation and simulation; the events kept."),
                 new GUIContent("Particles", "The particles of the event shown."),
                 new GUIContent("Hits", "The hits of the event shown, by collection."),
                 new GUIContent("Filter", "What of the event is left out: charges, particles, ranges, a selection, collections."),
@@ -213,7 +216,7 @@ namespace RootView.EditorTools
             scroll.x = 0f; // up and down only: a line wider than a narrow window slid the whole window sideways
             // Held to the window's width, less the scroll bar: what is wider is cut at the edge, not scrolled to.
             EditorGUILayout.BeginVertical(GUILayout.MaxWidth(Mathf.Max(100f, position.width - 14f)));
-            foreach (Section section in (Section[])Enum.GetValues(typeof(Section)))
+            foreach (Section section in Order)
             {
                 bool open = Header(section);
                 if (!open) continue;
@@ -272,8 +275,8 @@ namespace RootView.EditorTools
                 case Section.Player:
                 {
                     int kept = EventPlayer.Events.Count;
-                    if (kept == 0) return "no events";
-                    if (EventPlayer.Index < 0) return $"{kept} kept, none shown";
+                    if (kept == 0) return "no event";
+                    if (EventPlayer.Index < 0) return "none shown";
                     return $"{EventPlayer.Index + 1} / {kept} · " + (EventPlayer.Playing ? "playing" : EventPlayer.AtEnd ? "at its end" : "paused") + (AttractMode.On ? " · attract" : "");
                 }
                 case Section.Camera:
@@ -309,9 +312,9 @@ namespace RootView.EditorTools
                 }
                 case Section.Physics:
                 {
-                    // where events come from (the event shown is the Player's)
-                    string file = string.IsNullOrEmpty(PodioTools.File) ? null : System.IO.Path.GetFileName(PodioTools.File);
-                    return (file != null ? file : "no event file") + " · particle gun · Geant4";
+                    // how many events are kept (the one shown is the Player's)
+                    int kept = EventPlayer.Events.Count;
+                    return kept == 0 ? "no events" : kept == 1 ? "1 event" : $"{kept} events";
                 }
                 default:
                 {
@@ -344,10 +347,8 @@ namespace RootView.EditorTools
             switch (section)
             {
                 case Section.Player:
-                    // the event shown and playing it; the events kept, a click shows one
+                    // the event shown and playing it (the events kept: Physics, under Simulation)
                     EventsWindow.PlayControls(EventQueue.Current);
-                    EditorGUILayout.Space(4);
-                    Hosted(ref physics).EventList();
                     return;
 
                 case Section.Camera:
