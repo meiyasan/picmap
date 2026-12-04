@@ -544,9 +544,39 @@ namespace RootView.Physics
         /// frame's tens of thousands of generator particles that are never drawn, at t = 0, would
         /// otherwise start the clock 719 ns before the first track and show nothing for a third of
         /// the play). Both zero if the event is empty.
+        ///
+        /// The latest is where the event's activity ends, not its very last item: when a few
+        /// stragglers (fewer than one item in two hundred) come so late that waiting for them would
+        /// more than double the clock's run — a handful of reconstructed hits microseconds after
+        /// everything else — the clock ends before them, and they are shown with the event whole, at
+        /// its end. <see cref="TimeLast"/> is the very last item's time.
         /// </summary>
-        public double TimeMin { get; }
-        public double TimeMax { get; }
+        public double TimeMin => windowed ? windowMin : activityMin;
+        public double TimeMax => windowed ? windowMax : activityMax;
+        /// <summary>The time of the very last item, ns: <see cref="TimeMax"/>, or later when stragglers or a time window left some out of the clock's run.</summary>
+        public double TimeLast { get; }
+        /// <summary>The time of the very first item, ns: <see cref="TimeMin"/>, or earlier when a time window holds the clock.</summary>
+        public double TimeFirst => activityMin;
+
+        private readonly double activityMin, activityMax;
+        private bool windowed;
+        private double windowMin, windowMax;
+
+        /// <summary>
+        /// Holds the clock's run to a window of time (the filter's, about the impact): what is shown
+        /// is the filter's business; this is only how long the play takes. Nothing of the event's
+        /// data changes. A window that holds none of the event is not taken.
+        /// </summary>
+        public void HoldClock(double from, double to)
+        {
+            double low = Math.Max(from, activityMin), high = Math.Min(to, TimeLast);
+            windowed = high > low;
+            windowMin = low;
+            windowMax = high;
+        }
+
+        /// <summary>The clock runs over the whole event again.</summary>
+        public void FreeClock() => windowed = false;
 
         public bool IsEmpty => ItemCount == 0;
         public int ItemCount => Particles.Count + TrackPoints.Count + Hits.Count + Clusters.Count + Tracks.Count + Links.Count;
@@ -568,8 +598,26 @@ namespace RootView.Physics
             Extend(hits.Time, ref min, ref max);
             Extend(clusters.Time, ref min, ref max);
             if (!(min <= max)) Extend(particles.Time, ref min, ref max);
-            TimeMin = min <= max ? min : 0;
-            TimeMax = min <= max ? max : 0;
+            activityMin = min <= max ? min : 0;
+            TimeLast = min <= max ? max : 0;
+            activityMax = ActivityEnd(activityMin, TimeLast, trackPoints.Time, hits.Time, clusters.Time);
+        }
+
+        // Where the clock ends: at the last item, unless the last half percent of the items alone
+        // would more than double its run; then where the other 99.5 % have all appeared.
+        private static double ActivityEnd(double min, double last, ReadOnlySpan<double> points, ReadOnlySpan<double> hits, ReadOnlySpan<double> clusters)
+        {
+            int n = points.Length + hits.Length + clusters.Length;
+            if (n < 400 || !(last > min)) return last;
+            var times = new double[n];
+            int k = 0;
+            foreach (double t in points) if (!double.IsNaN(t)) times[k++] = t;
+            foreach (double t in hits) if (!double.IsNaN(t)) times[k++] = t;
+            foreach (double t in clusters) if (!double.IsNaN(t)) times[k++] = t;
+            if (k < 400) return last;
+            Array.Sort(times, 0, k);
+            double most = times[(int)(0.995 * (k - 1))];
+            return most > min && last - min > 2 * (most - min) ? most : last;
         }
 
         public ItemTable Table(ItemKind kind)

@@ -45,6 +45,38 @@ namespace RootView.Rendering
         [Tooltip("An event file (podio, or any ntuple a map reads): read when the scene is first opened.")]
         public string EventFile;
         public int EventsToRead = 10;
+        [Tooltip("Only what happens within a window of time about each event's impact is shown and played: in a time frame, the collision without the microseconds of background around it. The same switch as Physics > Filter > Time window.")]
+        public bool TimeWindow;
+        [Tooltip("The window's half-width, ns: this long before and after the impact.")]
+        public double TimeWindowNs = 50;
+
+        /// <summary>The scene's time window put on the filter in use (about the impact, this wide).</summary>
+        public void ApplyTimeWindow()
+        {
+            RootView.Physics.EventFilter filter = RootView.Physics.EventFilter.Current;
+            double half = System.Math.Max(0.1, TimeWindowNs);
+            if (filter.TimeWindow == TimeWindow && filter.TimeHalfWidth == half) return;
+            filter.TimeWindow = TimeWindow;
+            filter.TimeHalfWidth = half;
+            RootView.Physics.EventFilter.NotifyChanged();
+        }
+
+        private void OnEnable() => ApplyTimeWindow();
+
+#if UNITY_EDITOR
+        // A value changed in the Inspector: applied at the editor's next update (not from within validation).
+        private void OnValidate()
+        {
+            UnityEditor.EditorApplication.update -= ApplyOnce;
+            UnityEditor.EditorApplication.update += ApplyOnce;
+        }
+
+        private void ApplyOnce()
+        {
+            UnityEditor.EditorApplication.update -= ApplyOnce;
+            if (this != null && isActiveAndEnabled) ApplyTimeWindow();
+        }
+#endif
 
         /// <summary>The experiment of the active scene, or null.</summary>
         public static ExperimentScene OfActiveScene()

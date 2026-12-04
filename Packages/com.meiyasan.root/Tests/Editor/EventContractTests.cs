@@ -168,6 +168,39 @@ namespace RootView.Tests
         }
 
         [Test]
+        public void ATimeWindowKeepsWhatHappensAboutTheImpactAndHoldsTheClock()
+        {
+            // A time frame: background hits over two microseconds, and a collision's burst at 450 ns.
+            var b = new EventBuilder();
+            for (int i = 0; i < 40; i++) b.Add(new Hit { Collection = "A", Energy = 1, Time = 50.0 * i });
+            for (int i = 0; i < 30; i++) b.Add(new Hit { Collection = "A", Energy = 1, Time = 450 + i });
+            Event e = b.Build();
+            Assert.That(EventFilter.ImpactTime(e), Is.EqualTo(400).Within(51), "the impact is where the hits are densest");
+
+            var filter = new EventFilter();
+            int Passing() { int n = 0; for (int i = 0; i < e.Hits.Count; i++) if (filter.PassesHit(e, i)) n++; return n; }
+            Assert.That(Passing(), Is.EqualTo(70), "no window: every hit");
+            Assert.That(filter.IsOpen);
+
+            filter.TimeWindow = true;
+            filter.TimeAtImpact = false;
+            filter.TimeCentre = 465;
+            filter.TimeHalfWidth = 20;
+            Assert.That(Passing(), Is.EqualTo(31), "the burst, and the one background hit that falls in the window");
+            Assert.That(filter.IsOpen, Is.False);
+
+            double whole = e.TimeMax - e.TimeMin;
+            filter.HoldClockOf(e);
+            Assert.That(e.TimeMin, Is.EqualTo(445));
+            Assert.That(e.TimeMax, Is.EqualTo(485));
+            Assert.That(e.TimeFirst, Is.EqualTo(0));
+            Assert.That(e.TimeLast, Is.EqualTo(1950));
+            filter.TimeWindow = false;
+            filter.HoldClockOf(e);
+            Assert.That(e.TimeMax - e.TimeMin, Is.EqualTo(whole), "without the window the clock runs over the whole event again");
+        }
+
+        [Test]
         public void AnEventDoesNotChangeWhenItsBuilderIsReused()
         {
             var b = new EventBuilder();

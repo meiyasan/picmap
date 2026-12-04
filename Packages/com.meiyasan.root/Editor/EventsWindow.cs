@@ -157,9 +157,8 @@ namespace RootView.EditorTools
             theta = EditorGUILayout.Slider(new GUIContent("Polar angle (°)", "From the +z axis. 90 is across the beam."), theta, 0f, 180f);
             phi = EditorGUILayout.Slider(new GUIContent("Azimuth (°)", "About the z axis, from +x toward +y."), phi, -180f, 180f);
             vertexCm = EditorGUILayout.Vector3Field("Vertex (cm)", vertexCm);
-            count = EditorGUILayout.IntSlider(new GUIContent("How many", "More than one are spread about the direction above."), count, 1, 60);
-            using (new EditorGUI.DisabledScope(count < 2 && events < 2))
-                spread = EditorGUILayout.Slider(new GUIContent("Spread (°)", "Half-width of the spread in both angles."), spread, 0f, 90f);
+            count = EditorGUILayout.IntSlider(new GUIContent("How many", "How many particles an event has, each spread about the direction above."), count, 1, 60);
+            spread = EditorGUILayout.Slider(new GUIContent("Spread (°)", "Half-width of the spread in both angles: every particle fired, a single one too, goes at random within it about the direction above. 0: exactly where it is aimed."), spread, 0f, 90f);
 
             BeamsSection();
             ScoringSection();
@@ -412,7 +411,7 @@ namespace RootView.EditorTools
             g4.PhysicsList = lists[EditorGUILayout.Popup(new GUIContent("Physics list", "Geant4's reference physics lists, as this Geant4 offers them."), list, lists.ToArray())];
             g4.MinKineticMeV = EditorGUILayout.DoubleField(new GUIContent("Record above (MeV)", "Secondaries born with less kinetic energy than this are not kept as particles with tracks; what they deposit still is, under the particle they came from."), g4.MinKineticMeV);
             g4.MaxTimeNs = EditorGUILayout.DoubleField(new GUIContent("Follow up to (ns)", "Nothing is followed beyond this time: a neutron wandering for microseconds would stretch the event's clock a thousandfold. 0: no end."), g4.MaxTimeNs);
-            g4.Seed = EditorGUILayout.LongField(new GUIContent("Seed", "The next run's seed: it moves on by one with every run, so the same particles fired again give another event. Put a seed back to have its events again: the same seed, geometry, field and particles give the same events."), g4.Seed);
+            g4.Seed = Math.Max(0L, EditorGUILayout.LongField(new GUIContent("Seed", "0: random, a seed drawn afresh for every run (and for the gun's spread). Otherwise the next run's seed: it moves on by one with every run, so the same particles fired again give another event. Put a seed back to have its events again: the same seed, geometry, field and particles give the same events."), g4.Seed));
             g4.Threads = EditorGUILayout.IntSlider(new GUIContent("Threads", $"Events run in parallel on this many threads (0: one for each core, {UnityEngine.SystemInfo.processorCount} here). Several events go at once; one event stays on one thread. Another number starts Geant4 afresh."), g4.Threads, 0, Mathf.Max(1, UnityEngine.SystemInfo.processorCount));
             g4.WithoutHidden = EditorGUILayout.Toggle(new GUIContent("Without hidden parts", "Parts hidden in the scene are left out of what is simulated: what you see is what is there."), g4.WithoutHidden);
             if (EditorGUI.EndChangeCheck()) Geant4Tools.KeepSettings();
@@ -422,13 +421,13 @@ namespace RootView.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 using (new EditorGUI.DisabledScope(Geant4Tools.Running || primaries == 0))
-                    if (GUILayout.Button(new GUIContent("Simulate shown", "Its generator particles, through Geant4. The event then holds both — generation and simulation — drawn together."), GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent("Fire again", "The event shown fired again: its generator particles, through Geant4. The event then holds both — generation and simulation — drawn together."), GUILayout.ExpandWidth(false)))
                         Geant4Tools.Simulate(new[] { shown });
                 var generatorOnly = new List<Physics.Event>();
                 foreach (Physics.Event one in EventPlayer.Events)
                     if (one.Count(ItemKind.Particle, Stage.Simulation) == 0 && Geant4Tools.Primaries(one).Count > 0) generatorOnly.Add(one);
                 using (new EditorGUI.DisabledScope(Geant4Tools.Running || generatorOnly.Count == 0))
-                    if (GUILayout.Button(new GUIContent($"All {generatorOnly.Count} unsimulated", "Every kept event that has no simulation yet, in one run."), GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent($"Fire {generatorOnly.Count} unsimulated", "Every kept event that has no simulation yet, in one run."), GUILayout.ExpandWidth(false)))
                         Geant4Tools.Simulate(generatorOnly);
             }
             if (Geant4Tools.Running)
@@ -472,45 +471,44 @@ namespace RootView.EditorTools
         }
 
         // The events kept, where what was fired or read lands; a click shows one.
-        // Under it: forgetting those
-        // picked out (a click picks one and shows it; Ctrl or Cmd adds or takes one, Shift a run).
+        // Forget all is in its title's line; a click picks one and shows it, Ctrl or Cmd adds or takes
+        // one, Shift a run, and the × of a picked row forgets all those picked.
         internal void EventList(bool titled = false)
         {
             IReadOnlyList<Physics.Event> kept = EventPlayer.Events;
-            if (titled) PanelStyle.Header("Events", "The events kept: what was fired or read lands here. A click shows one; Ctrl/Cmd and Shift pick out several, to forget them together.");
-            else EditorGUILayout.Space(6);
+            bool forgetAll = false;
+            void ForgetAll()
+            {
+                using (new EditorGUI.DisabledScope(kept.Count == 0))
+                    forgetAll = GUILayout.Button(new GUIContent("Forget all", "Forget every event kept."), EditorStyles.miniButton, GUILayout.ExpandWidth(false));
+            }
+            if (titled) PanelStyle.Header("Events", "The events kept: what was fired or read lands here. A click shows one; Ctrl/Cmd and Shift pick out several, and the × of one of them forgets them all.", ForgetAll);
+            else
+            {
+                EditorGUILayout.Space(6);
+                // Fire here too (the Player's own list): new events as Generation's settings have them
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(FireRun.Running || Geant4Tools.Running || PodioTools.Reading || !CanFire))
+                        if (GUILayout.Button(new GUIContent(FireLabel, "New events, as Physics > Source > Generation has them set: generated, then simulated in the geometry and field shown."), GUILayout.Width(90)))
+                        {
+                            FireNow();
+                            Shown();
+                        }
+                    replaceOnFire = GUILayout.Toggle(replaceOnFire, new GUIContent("Replace", "On: the events a Fire makes take the place of those kept. Off: they are added after them."), GUILayout.ExpandWidth(false));
+                    GUILayout.FlexibleSpace();
+                    ForgetAll();
+                }
+            }
+            if (forgetAll)
+            {
+                EventPlayer.Clear();
+                picked.Clear();
+                Shown();
+            }
             picked.RemoveWhere(one => !Contains(kept, one));
             if (kept.Count > 0) EventTable(kept);
             else if (titled) PanelStyle.Note("None yet.");
-            if (kept.Count == 0) return;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                GUILayout.FlexibleSpace();
-                using (new EditorGUI.DisabledScope(picked.Count == 0))
-                {
-                    if (GUILayout.Button(new GUIContent(picked.Count > 1 ? $"Forget {picked.Count}" : "Forget picked", "Forget the events picked out in the list (Ctrl/Cmd click, Shift click)."), EditorStyles.miniButtonLeft, GUILayout.ExpandWidth(false)))
-                    {
-                        EventPlayer.Remove(new HashSet<Physics.Event>(picked));
-                        picked.Clear();
-                        Shown();
-                    }
-                    using (new EditorGUI.DisabledScope(picked.Count == kept.Count))
-                        if (GUILayout.Button(new GUIContent("Keep picked", "Forget every event but the ones picked out."), EditorStyles.miniButtonMid, GUILayout.ExpandWidth(false)))
-                        {
-                            var others = new HashSet<Physics.Event>();
-                            foreach (Physics.Event one in kept)
-                                if (!picked.Contains(one)) others.Add(one);
-                            EventPlayer.Remove(others);
-                            Shown();
-                        }
-                }
-                if (GUILayout.Button(new GUIContent("Forget all", "Forget every event kept."), EditorStyles.miniButtonRight, GUILayout.ExpandWidth(false)))
-                {
-                    EventPlayer.Clear();
-                    picked.Clear();
-                    Shown();
-                }
-            }
             // How the event is drawn: the top of the Detectors window (StagesAndShow, DrawingMore)
         }
 
@@ -541,9 +539,13 @@ namespace RootView.EditorTools
                 GUILayout.Space(4);
                 EventPlayer.SkipQuiet = GUILayout.Toggle(EventPlayer.SkipQuiet, new GUIContent(" Skip", "Skip quiet: stretches where nothing new appears are not waited through, and once 99 % of the event has appeared the rest is shown at once. While things happen, the pace is the one set here."), GUILayout.ExpandWidth(false));
                 double whole = EventPlayer.DurationOf(current), played = EventPlayer.PlayedSecondsOf(current);
-                PanelStyle.InlineNote(EventPlayer.SkipQuiet && played < 0.95 * whole ? $" {played:G2} s of {whole:G2}" : $" {whole:G2} s", GUILayout.MinWidth(0));
+                PanelStyle.InlineNote(EventPlayer.SkipQuiet && played < 0.95 * whole ? $" {Seconds(played)} of {Seconds(whole)}" : $" {Seconds(whole)}", GUILayout.MinWidth(0));
             }
         }
+
+        // A length of play in a few characters: 0.4 s, 12 s, 3 min, 2.5 h.
+        private static string Seconds(double seconds) =>
+            seconds < 10 ? $"{seconds:0.#} s" : seconds < 120 ? $"{seconds:0} s" : seconds < 7200 ? $"{seconds / 60:0} min" : $"{seconds / 3600:0.#} h";
 
         // What is set once and seldom: the tail, tracks seen through the detector, how hits are drawn,
         // and the account of every hit.
@@ -759,7 +761,7 @@ namespace RootView.EditorTools
                 }
                 GUI.Label(particles, one.Particles.Count.ToString("N0"), cellRight);
                 GUI.Label(hits, one.Hits.Count.ToString("N0"), cellRight);
-                if (GUI.Button(new Rect(cross.x + 2f, r.y + 2f, cross.width - 2f, r.height - 4f), new GUIContent("×", "Forget this event."), EditorStyles.miniButton)) forget = i;
+                if (GUI.Button(new Rect(cross.x + 2f, r.y + 2f, cross.width - 2f, r.height - 4f), new GUIContent("×", picked.Count > 1 && picked.Contains(one) ? $"Forget the {picked.Count} events picked." : "Forget this event."), EditorStyles.miniButton)) forget = i;
                 else if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
                 {
                     if (e.shift && pickedFrom != null && IndexIn(kept, pickedFrom) >= 0)
@@ -789,7 +791,13 @@ namespace RootView.EditorTools
             }
             EditorGUILayout.EndScrollView();
             listHeight = ListGrip(listHeight, height, this);
-            if (forget >= 0) { picked.Remove(kept[forget]); EventPlayer.Remove(forget); Shown(); }
+            if (forget >= 0)
+            {
+                if (picked.Count > 1 && picked.Contains(kept[forget])) EventPlayer.Remove(new HashSet<Physics.Event>(picked));
+                else EventPlayer.Remove(forget);
+                picked.Clear();
+                Shown();
+            }
             if (show >= 0 && show != EventPlayer.Index && EventPlayer.Show(show)) Shown();
             if (e.type == EventType.MouseMove) Repaint(); // the hover follows the pointer
         }
@@ -871,7 +879,13 @@ namespace RootView.EditorTools
                         SceneView.RepaintAll();
                     }
                     double clock = EventQueue.Clock, span = playable ? current.TimeMax - current.TimeMin : 0;
-                    GUILayout.Label(new GUIContent(playable ? $"{clock - current.TimeMin:F1} / {span:F1}" : "", "The clock, of the event's length, in nanoseconds."), RightLabel, GUILayout.Width(74));
+                    // in the unit the event's length is best read in, and as wide as that length written twice
+                    double unit = span >= 1e9 ? 1e9 : span >= 1e6 ? 1e6 : span >= 1e3 ? 1e3 : 1;
+                    string unitName = unit == 1e9 ? "s" : unit == 1e6 ? "ms" : unit == 1e3 ? "µs" : "ns";
+                    string digits = span / unit >= 100 ? "F1" : "F2";
+                    string whole = (span / unit).ToString(digits);
+                    float reading = playable ? RightLabel.CalcSize(new GUIContent($"{whole} / {whole} {unitName}")).x + 4f : 0f;
+                    GUILayout.Label(new GUIContent(playable ? $"{((clock - current.TimeMin) / unit).ToString(digits)} / {whole} {unitName}" : "", $"The clock, of the event's length ({span:N1} ns)."), RightLabel, GUILayout.Width(reading));
                 }
             }
             using (new EditorGUILayout.HorizontalScope())
@@ -1158,6 +1172,21 @@ namespace RootView.EditorTools
             filter.PrimariesOnly = EditorGUILayout.Toggle(new GUIContent("Primaries only", "Only what the generator made: nothing produced in the detector."), filter.PrimariesOnly);
             filter.GeneratorOnlyWhereNotSimulated = EditorGUILayout.Toggle(new GUIContent("Simulation takes over", "The generator shows the initial interaction — the incoming beams and what leaves the vertex — and the simulation takes over from there: a generator particle that was simulated is drawn as Geant4 transported it, not again as the generator's ideal path. Off: both paths, the theory's beside Geant4's."), filter.GeneratorOnlyWhereNotSimulated);
 
+            // A window of time about the impact (or a time given): what is outside is not shown, and the clock runs over it alone.
+            filter.TimeWindow = EditorGUILayout.Toggle(new GUIContent("Time window", "Only what happens within a window of time is shown — particles born in it, hits made in it — and the clock runs over that window alone. For a time frame, it keeps the collision and leaves out the background around it. A scene of an experiment keeps it too (its Experiment Scene component, in the Inspector)."), filter.TimeWindow);
+            if (filter.TimeWindow)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(16);
+                    GUILayout.Label("±", GUILayout.ExpandWidth(false));
+                    filter.TimeHalfWidth = Math.Max(0.1, EditorGUILayout.DoubleField(filter.TimeHalfWidth, GUILayout.Width(52)));
+                    GUILayout.Label("ns about", GUILayout.ExpandWidth(false));
+                    filter.TimeAtImpact = EditorGUILayout.Popup(filter.TimeAtImpact ? 0 : 1, new[] { "the impact", "a time" }, GUILayout.Width(92)) == 0;
+                    if (filter.TimeAtImpact) GUILayout.Label(new GUIContent($"{EventFilter.ImpactTime(current):F0} ns", "This event's impact: when its simulated primaries start, else where its hits are densest."), GUILayout.ExpandWidth(false));
+                    else filter.TimeCentre = EditorGUILayout.DoubleField(filter.TimeCentre, GUILayout.MinWidth(40));
+                    GUILayout.FlexibleSpace();
+                }
+
             // The kinds of particle in this event, each with a switch.
             var kinds = new SortedDictionary<int, int>();
             for (int i = 0; i < current.Particles.Count; i++)
@@ -1318,6 +1347,15 @@ namespace RootView.EditorTools
             if (changed)
             {
                 EventFilter.NotifyChanged();
+                // the scene's own time window follows (its Experiment Scene component, in the Inspector)
+                ExperimentScene scene = ExperimentScene.OfActiveScene();
+                if (scene != null && (scene.TimeWindow != filter.TimeWindow || scene.TimeWindowNs != filter.TimeHalfWidth))
+                {
+                    Undo.RecordObject(scene, "Time window");
+                    scene.TimeWindow = filter.TimeWindow;
+                    scene.TimeWindowNs = filter.TimeHalfWidth;
+                    EditorUtility.SetDirty(scene);
+                }
                 SceneView.RepaintAll();
             }
             if (layer != null)
@@ -1706,14 +1744,15 @@ namespace RootView.EditorTools
         // Attract mode: the events kept played at random, each in a few seconds; its switch and pace here.
         private void FireGun()
         {
-            var random = new System.Random(seed++);
+            // (with the simulation's seed at 0, random: the spread is drawn afresh too)
+            var random = Geant4Tools.Settings.Seed == 0 ? new System.Random() : new System.Random(seed++);
             var vertex = new Vec3(vertexCm.x, vertexCm.y, vertexCm.z);
             int first = EventPlayer.Events.Count;
             for (int n = 0; n < events; n++)
             {
                 var shots = new List<Shot>();
-                // One particle alone goes where it is aimed; several, or several events, are spread about that.
-                bool spreading = count > 1 || events > 1;
+                // Every particle, a single one too, is spread about where it is aimed (not at all with a spread of 0).
+                bool spreading = spread > 0f;
                 for (int i = 0; i < count; i++)
                 {
                     double dTheta = spreading ? (random.NextDouble() * 2 - 1) * spread : 0;

@@ -967,7 +967,10 @@ std::string RunOnce(const std::vector<std::string> &args, bool first)
    gRecorder.events.clear();
    gRecorder.dropped = 0;
    gRecorder.pastTime = 0;
-   const long seed = std::atol(Option(args, "--seed", "1").c_str());
+   // (the engine refuses a seed of 0: without one, or with 0 or less, the clock gives it)
+   long seed = std::atol(Option(args, "--seed", "1").c_str());
+   if (seed <= 0)
+      seed = 1 + static_cast<long>(std::chrono::steady_clock::now().time_since_epoch().count() % 2147483646LL);
    G4Random::setTheSeed(seed);
 
    auto started = std::chrono::steady_clock::now();

@@ -8,13 +8,13 @@ using UnityEngine;
 namespace RootView.EditorTools
 {
     /// <summary>
-    /// RootView in one window, laid out as the Inspector lays out components: Physics, Player, Camera,
-    /// Display, Detector, one under another (events are made, then played). Each folds: folded, its header says in a line what it
+    /// RootView in one window, laid out as the Inspector lays out components: Player, Physics, Camera,
+    /// Display, Detector, one under another. Each folds: folded, its header says in a line what it
     /// holds; unfolded, it shows its most used switches and, where it has more than one page, tabs.
     ///
-    ///   Physics  — where events come from (file, gun, generation, simulation) and the events kept;
+    ///   Player   — the event shown, playing it; Fire, and the events kept
+    ///   Physics  — where events come from (file, gun, generation, simulation) and the events kept again;
     ///              their particles and hits, the filter, the particle style
-    ///   Player   — the event shown, playing it
     ///   Camera   — orbiting, the detector's cameras; the section, the camera's cut, the exploded view, grids
     ///   Display  — what of the event is drawn (stages, tracks, hits), the field drawn, the outreach look
     ///   Detector — the geometry and its parts, which field, scored maps
@@ -31,14 +31,14 @@ namespace RootView.EditorTools
         public const int SourceTab = 0, ParticlesTab = 1, HitsTab = 2, FilterTab = 3, StyleTab = 4;
         public const int GeometryTab = 0, FieldsTab = 1, ScoredTab = 2;
 
-        // the order they are drawn in: events are made (Physics), then played
-        private static readonly Section[] Order = { Section.Physics, Section.Player, Section.Camera, Section.Display, Section.Detector };
+        // the order they are drawn in
+        private static readonly Section[] Order = { Section.Player, Section.Physics, Section.Camera, Section.Display, Section.Detector };
 
         private static readonly string[] Titles = { "Player", "Camera", "Display", "Physics", "Detector" };
 
         private static readonly string[] Tips =
         {
-            "The event shown, and playing it.",
+            "The event shown and playing it; Fire for new events, and the events kept.",
             "The Scene view's camera — orbiting, the detector's cameras — and the ways the detector is opened: section, camera cut, exploded view; grids and background.",
             "What is drawn: the event's stages, tracks and hits, the magnetic field, the outreach look and attract mode.",
             "Where events come from — an event file, the particle gun, generation and simulation — and the events kept; the event's particles and hits, the filter, how particles are styled.",
@@ -352,8 +352,9 @@ namespace RootView.EditorTools
             switch (section)
             {
                 case Section.Player:
-                    // the event shown and playing it (the events kept: Physics, under Simulation)
+                    // the event shown and playing it; Fire, and the events kept (as under Physics > Simulation)
                     EventsWindow.PlayControls(EventQueue.Current);
+                    Hosted(ref physics).EventList();
                     return;
 
                 case Section.Camera:

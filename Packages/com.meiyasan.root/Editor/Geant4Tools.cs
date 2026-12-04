@@ -384,14 +384,19 @@ namespace RootView.EditorTools
 
             // What a session is set up with (and kept for), and what each run asks of it.
             var arguments = new List<string> { "--geometry", gdml, "--parts", gdml + ".parts", "--physics", Settings.PhysicsList, "--threads", Threads.ToString(number) };
+            // A seed of 0 asks for one drawn afresh for this run (Geant4's engine itself refuses 0).
+            long seedNow = Settings.Seed > 0 ? Settings.Seed : new System.Random().Next(1, int.MaxValue);
             var perRun = new List<string>
             {
-                "--primaries", primariesFile, "--out", outputFile, "--seed", Settings.Seed.ToString(number),
+                "--primaries", primariesFile, "--out", outputFile, "--seed", seedNow.ToString(number),
                 "--min-kinetic", Settings.MinKineticMeV.ToString("R", number), "--max-time", Settings.MaxTimeNs.ToString("R", number),
             };
             // The next run takes the next seed: the same particles sent again give another event, not the same one.
-            Settings.Seed++;
-            KeepSettings();
+            if (Settings.Seed > 0)
+            {
+                Settings.Seed++;
+                KeepSettings();
+            }
             // ---- the field ----
             ToolchainSettings.SavedField field = FieldTools.Settings;
             string fieldSaid = "no field";

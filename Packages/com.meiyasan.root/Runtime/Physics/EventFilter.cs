@@ -65,6 +65,19 @@ namespace RootView.Physics
         /// <summary>A written selection, e.g. <c>pT &gt; 0.2 &amp;&amp; abs(eta) &lt; 1</c>. Empty: none.</summary>
         public string Selection = string.Empty;
 
+        /// <summary>
+        /// Only what happens within a window of time is shown, and the clock runs over that window
+        /// alone: particles born in it, hits and clusters made in it. For a time frame — one collision
+        /// among microseconds of background — it keeps the collision.
+        /// </summary>
+        public bool TimeWindow;
+        /// <summary>The window is about the event's impact (<see cref="ImpactTime"/>), found for each event; off: about <see cref="TimeCentre"/>.</summary>
+        public bool TimeAtImpact = true;
+        /// <summary>The window's centre, ns, when it is not the impact.</summary>
+        public double TimeCentre;
+        /// <summary>The window's half-width, ns: this long before and after its centre.</summary>
+        public double TimeHalfWidth = 50;
+
         [NonSerialized] private string compiledFrom;
         [NonSerialized] private Expression forParticles, forTracks;
         [NonSerialized] private string error;
@@ -85,7 +98,7 @@ namespace RootView.Physics
             get
             {
                 if (!Positive || !Negative || !Neutral || !Generator || !Simulation || !Reconstruction || PrimariesOnly) return false;
-                if (HiddenPdg.Count > 0 || HiddenCollections.Count > 0 || !string.IsNullOrWhiteSpace(Selection)) return false;
+                if (HiddenPdg.Count > 0 || HiddenCollections.Count > 0 || !string.IsNullOrWhiteSpace(Selection) || TimeWindow) return false;
                 foreach (QuantityRange range in Ranges)
                     if (range != null && range.On) return false;
                 return true;
@@ -150,6 +163,59 @@ namespace RootView.Physics
             }
         }
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Event, object> impacts = new System.Runtime.CompilerServices.ConditionalWeakTable<Event, object>();
+
+        /// <summary>
+        /// When an event's collision happens, ns: when the simulation's primaries start, if it has a
+        /// simulation of them; else where its hits (or, without hits, its track points) are densest —
+        /// the start of the 100 ns that hold the most of them; else its first item.
+        /// </summary>
+        public static double ImpactTime(Event e)
+        {
+            if (e == null || e.IsEmpty) return 0;
+            if (impacts.TryGetValue(e, out object known)) return (double)known;
+            double impact = double.NaN;
+            ParticleTable p = e.Particles;
+            for (int i = 0; i < p.Count; i++)
+                if (p.Stage[i] == Stage.Simulation && p.Status[i] == ParticleStatus.Primary && !double.IsNaN(p.Time[i]) && !(p.Time[i] >= impact)) impact = p.Time[i];
+            if (double.IsNaN(impact))
+            {
+                ReadOnlySpan<double> from = e.Hits.Count > 0 ? e.Hits.Time : e.TrackPoints.Time;
+                var times = new List<double>(from.Length);
+                foreach (double t in from) if (!double.IsNaN(t)) times.Add(t);
+                times.Sort();
+                int best = 0;
+                for (int low = 0, high = 0; low < times.Count; low++)
+                {
+                    while (high < times.Count && times[high] <= times[low] + 100) high++;
+                    if (high - low > best) { best = high - low; impact = times[low]; }
+                }
+            }
+            if (double.IsNaN(impact)) impact = e.TimeFirst;
+            impacts.Add(e, impact);
+            return impact;
+        }
+
+        /// <summary>The centre of the time window for an event, ns.</summary>
+        public double TimeCentreFor(Event e) => TimeAtImpact ? ImpactTime(e) : TimeCentre;
+
+        /// <summary>True if a time is within the window (or there is none, or the time is not known).</summary>
+        public bool PassesTime(Event source, double time)
+        {
+            if (!TimeWindow || double.IsNaN(time)) return true;
+            double centre = TimeCentreFor(source), half = Math.Max(0, TimeHalfWidth);
+            return time >= centre - half && time <= centre + half;
+        }
+
+        /// <summary>Holds an event's clock to the time window, or frees it if there is none.</summary>
+        public void HoldClockOf(Event e)
+        {
+            if (e == null || e.IsEmpty) return;
+            if (!TimeWindow) { e.FreeClock(); return; }
+            double centre = TimeCentreFor(e), half = Math.Max(0, TimeHalfWidth);
+            e.HoldClock(centre - half, centre + half);
+        }
+
         private bool PassesCharge(double charge) => charge > 0 ? Positive : charge < 0 ? Negative : Neutral;
 
         /// <summary>True unless the item's collection is switched off.</summary>
@@ -165,6 +231,7 @@ namespace RootView.Physics
             if (PrimariesOnly && particles.Status[index] != ParticleStatus.Primary) return false;
             if (HiddenPdg.Count > 0 && HiddenPdg.Contains(particles.Pdg[index])) return false;
             if (!PassesCollection(source, ItemKind.Particle, index)) return false;
+            if (!PassesTime(source, particles.Time[index])) return false;
             if (!PassesRanges(source, ItemKind.Particle, index)) return false;
             if (GeneratorOnlyWhereNotSimulated && Simulation && particles.Stage[index] == Stage.Generator && particles.Status[index] == ParticleStatus.Primary && WasSimulated(source, index)) return false;
             Compile();
@@ -217,6 +284,7 @@ namespace RootView.Physics
             HitTable hits = source.Hits;
             if (index < 0 || index >= hits.Count) return true;
             if (!Passes(hits.Stage[index]) || !PassesCollection(source, ItemKind.Hit, index)) return false;
+            if (!PassesTime(source, hits.Time[index])) return false;
             int particle = hits.Particle[index];
             return particle < 0 || particle >= source.Particles.Count || PassesParticle(source, particle);
         }
@@ -225,7 +293,7 @@ namespace RootView.Physics
         public bool PassesCluster(Event source, int index)
         {
             if (index < 0 || index >= source.Clusters.Count) return true;
-            return Passes(source.Clusters.Stage[index]) && PassesCollection(source, ItemKind.Cluster, index);
+            return Passes(source.Clusters.Stage[index]) && PassesCollection(source, ItemKind.Cluster, index) && PassesTime(source, source.Clusters.Time[index]);
         }
 
         /// <summary>True if what a trajectory belongs to — a particle or a reconstructed track — is to be shown.</summary>
@@ -277,11 +345,16 @@ namespace RootView.Physics
             set
             {
                 current = value ?? new EventFilter();
+                EventQueue.Reframe();
                 EventQueue.NotifyStyleChanged();
             }
         }
 
         /// <summary>Call after editing the current filter in place: what is shown changed, the data did not.</summary>
-        public static void NotifyChanged() => EventQueue.NotifyStyleChanged();
+        public static void NotifyChanged()
+        {
+            EventQueue.Reframe(); // a time window holds the clock too
+            EventQueue.NotifyStyleChanged();
+        }
     }
 }

@@ -51,7 +51,7 @@ namespace RootView.Physics
             if (sink == null || sinks.Contains(sink)) return;
             sinks.Add(sink);
             Guard(sink, s => s.OnEvent(Current));
-            Guard(sink, s => s.OnClock(Clock));
+            Guard(sink, s => s.OnClock(Shown(Clock)));
         }
 
         public static void Unregister(IEventSink sink) => sinks.Remove(sink);
@@ -77,6 +77,7 @@ namespace RootView.Physics
         public static void Push(Event next)
         {
             Current = next ?? Event.Empty;
+            EventFilter.Current.HoldClockOf(Current);
             Clock = Current.TimeMin;
             Version++;
             Published?.Invoke(Current);
@@ -89,8 +90,24 @@ namespace RootView.Physics
         {
             if (timeNs == Clock) return;
             Clock = timeNs;
-            Dispatch(s => s.OnClock(Clock));
+            double shown = Shown(Clock);
+            Dispatch(s => s.OnClock(shown));
         }
+
+        /// <summary>The filter's time window changed: the clock of the event shown is held to it (or freed), and stays within it.</summary>
+        public static void Reframe()
+        {
+            if (Current.IsEmpty) return;
+            EventFilter.Current.HoldClockOf(Current);
+            double within = Math.Min(Math.Max(Clock, Current.TimeMin), Current.TimeMax);
+            Clock = within;
+            double shown = Shown(Clock);
+            Dispatch(s => s.OnClock(shown));
+        }
+
+        // What is drawn at a clock's time: at the event's end, the event whole — stragglers that come
+        // after the clock's run (Event.TimeLast) with it.
+        private static double Shown(double clock) => !Current.IsEmpty && clock >= Current.TimeMax ? Current.TimeLast : clock;
 
         public static void NotifyStyleChanged() => Dispatch(s => s.OnStyleChanged());
 
