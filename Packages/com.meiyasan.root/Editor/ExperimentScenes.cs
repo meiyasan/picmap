@@ -187,7 +187,7 @@ namespace RootView.EditorTools
                 finally { EditorUtility.ClearProgressBar(); }
                 if (bundle == null) return true;
             }
-            DetectorImport.Show(bundle, experiment.VisLevel);
+            DetectorImport.Show(bundle, experiment.DetailDepth);
             return true;
         }
 

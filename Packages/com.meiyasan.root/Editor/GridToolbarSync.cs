@@ -50,6 +50,16 @@ namespace RootView.EditorTools
             return value is float f ? f : -1f;
         }
 
+        /// <summary>Sets the opacity of Unity's grid in a Scene view; nothing if it cannot be written.</summary>
+        public static void SetUnityOpacity(SceneView view, float opacity)
+        {
+            object grids = Grids?.GetValue(view);
+            PropertyInfo own = grids?.GetType().GetProperty("gridOpacity", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (own != null && own.CanWrite) own.SetValue(grids, Mathf.Clamp01(opacity));
+        }
+
+        private static readonly Dictionary<SceneView, float> seenOpacity = new Dictionary<SceneView, float>();
+
         private static void OnSceneGui(SceneView view)
         {
             if (Event.current.type != EventType.Layout) return;
@@ -59,8 +69,18 @@ namespace RootView.EditorTools
             if (grid == null) return;
             // Unity's grid size and opacity (the Grid and Snap settings, the Grid Visual slider) are the detector grid's too.
             grid.Cell = EditorSnapSettings.gridSize.x;
+            // Its opacity and Unity's (the Grid Visual slider) are one, whichever was moved: Unity's slider
+            // moved since the last look sets the grid's; otherwise the grid's own (its Strength, its number in
+            // the Inspector, the scene's as opened) is written to Unity's slider. Unity's taken at every look,
+            // as before, put the grid's own back as soon as it was moved.
             float opacity = UnityOpacity(view);
-            if (opacity >= 0f && !Mathf.Approximately(opacity, grid.Opacity)) grid.Opacity = opacity;
+            if (opacity >= 0f)
+            {
+                bool looked = seenOpacity.TryGetValue(view, out float last);
+                if (looked && !Mathf.Approximately(opacity, last)) grid.Opacity = opacity;
+                else if (!Mathf.Approximately(opacity, grid.Opacity)) { SetUnityOpacity(view, grid.Opacity); opacity = UnityOpacity(view); }
+                seenOpacity[view] = opacity;
+            }
             int axis = UnityAxis(view);
             string now = axis + "/" + view.showGrid;
             bool known = seen.TryGetValue(view, out string before);

@@ -21,8 +21,9 @@ namespace RootView.Rendering
         [Header("Geometry")]
         [Tooltip("A GDML file or a ROOT file holding a TGeoManager (relative to the project, or absolute).")]
         public string GeometryFile;
-        [Tooltip("How many levels of the volume tree are drawn, as ROOT's SetVisLevel.")]
-        public int VisLevel = 4;
+        [Tooltip("How deep into the detector's parts the drawing goes: 1 draws the large assemblies as single shapes, each level more opens them into the parts they are made of. Higher is finer and heavier. (ROOT's visibility level, SetVisLevel.)")]
+        [UnityEngine.Serialization.FormerlySerializedAs("VisLevel")]
+        public int DetailDepth = 4;
         [Tooltip("The file's real length unit, when it has it wrong (mm, cm or m); empty: as ROOT reads it.")]
         public string GeometryUnit = "";
 

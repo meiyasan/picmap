@@ -143,6 +143,27 @@ namespace RootView.Rendering
             Apply();
         }
 
+#if UNITY_EDITOR
+        // A setting changed in the detector's Inspector (its Look, there with all its numbers) is shown at
+        // once, as one changed in the outreach panel is: at the editor's next turn, since what Apply does to
+        // other objects is not allowed while the Inspector validates.
+        private bool applyAsked;
+
+        private void OnValidate()
+        {
+            if (applyAsked) return;
+            applyAsked = true;
+            UnityEditor.EditorApplication.update += ApplyOnce;
+        }
+
+        private void ApplyOnce()
+        {
+            UnityEditor.EditorApplication.update -= ApplyOnce;
+            applyAsked = false;
+            if (this != null && isActiveAndEnabled) { Apply(); UnityEditor.SceneView.RepaintAll(); }
+        }
+#endif
+
         private void OnDisable()
         {
             RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;

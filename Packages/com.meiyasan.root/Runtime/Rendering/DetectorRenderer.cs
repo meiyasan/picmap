@@ -58,14 +58,19 @@ namespace RootView.Rendering
         [Tooltip("The geometry bundle written by root-bridge convert. Absolute, or relative to the project folder.")]
         [SerializeField] private string bundlePath = string.Empty;
 
-        [Tooltip("How many levels below the world are shown, as ROOT's SetVisLevel. Containers above the last level are replaced by their daughters.")]
-        [SerializeField, Min(0)] private int visLevel = 3;
+        // (Kept under its first name in the scenes saved before: "Vis Level" in the Inspector said nothing.)
+        [Tooltip("How deep into the detector's parts the drawing goes: 1 draws the large assemblies as single shapes, each level more opens them into the parts they are made of. Higher is finer and heavier. (ROOT's visibility level, SetVisLevel.)")]
+        [UnityEngine.Serialization.FormerlySerializedAs("visLevel")]
+        [SerializeField, Min(0)] private int detailDepth = 3;
 
         [Tooltip("Stop adding solids once this many triangles are drawn. A safety net for huge geometries; the report says when it was hit.")]
         [SerializeField, Min(1000)] private int triangleBudget = 6_000_000;
 
         [Tooltip("Where colours come from. Auto uses the file's colours when it carries any (ROOT files from DD4hep do; GDML cannot).")]
         [SerializeField] private ColourSource colourSource = ColourSource.Auto;
+
+        [Tooltip("How see-through the detector's see-through parts are: 1 as the file makes them (and, in the outreach look, the glass as its settings make it), 0 every part solid. Lower it for a picture saved without its background: the detector then looks the same on any background put behind it.")]
+        [SerializeField, Range(0f, 1f)] private float transparency = 1f;
 
         // RootView's own colours for when the file has none: twelve hues that stay apart from each
         // other under shading and for common colour-vision deficiencies. sRGB, 0xRRGGBB.
@@ -148,8 +153,8 @@ namespace RootView.Rendering
 
         public int VisLevel
         {
-            get => visLevel;
-            set { visLevel = Mathf.Max(0, value); }
+            get => detailDepth;
+            set { detailDepth = Mathf.Max(0, value); }
         }
 
         public ColourSource ColourSource
@@ -157,6 +162,77 @@ namespace RootView.Rendering
             get => colourSource;
             set { colourSource = value; }
         }
+
+        /// <summary>
+        /// How see-through the detector's see-through parts are: 1 as the file makes them (and the outreach
+        /// look's glass as its settings make it), 0 every part solid, nothing shows through.
+        /// </summary>
+        public float Transparency
+        {
+            get => transparency;
+            set { transparency = Mathf.Clamp01(value); ApplyTransparency(); }
+        }
+
+        private static readonly int GlassSolidId = Shader.PropertyToID("_RVGlassSolid");
+        // The see-through materials, each with the opacity the file gives it (of 255).
+        private readonly Dictionary<Material, byte> fileAlphas = new Dictionary<Material, byte>();
+
+        /// <summary>The opacity (of 255) of a part the file gives one, at a transparency: the file's at 1, solid at 0.</summary>
+        public static byte AlphaAt(byte fileAlpha, float transparency) => (byte)Mathf.RoundToInt(255f - (255f - fileAlpha) * Mathf.Clamp01(transparency));
+
+        /// <summary>Brings what is drawn in line with <see cref="Transparency"/>: the see-through parts' materials, and the glass.</summary>
+        public void ApplyTransparency()
+        {
+            Shader.SetGlobalFloat(GlassSolidId, 1f - transparency);
+            foreach (KeyValuePair<Material, byte> one in fileAlphas)
+            {
+                Material material = one.Key;
+                if (material == null) continue;
+                bool own = !material.HasProperty("_Surface");
+                Color colour = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
+                byte alpha = AlphaAt(one.Value, transparency);
+                colour.a = alpha / 255f;
+                if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
+                Surface(material, own, alpha);
+            }
+            if (glass) ApplyGlass(); // one that became solid is glass as the solid ones are
+        }
+
+        // A material's way of being drawn for its opacity (of 255): blended after all that is solid, or solid itself.
+        private static void Surface(Material material, bool own, byte alpha)
+        {
+            bool through = alpha < 255;
+            material.SetFloat("_SrcBlend", (float)(through ? BlendMode.SrcAlpha : BlendMode.One));
+            material.SetFloat("_DstBlend", (float)(through ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
+            material.SetFloat("_ZWrite", through ? 0f : 1f);
+            if (!own && material.HasProperty("_Surface"))
+            {
+                material.SetFloat("_Surface", through ? 1f : 0f);
+                material.SetFloat("_Blend", 0f);
+                if (through) material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); else material.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            }
+            material.SetOverrideTag("RenderType", through ? "Transparent" : "");
+            material.renderQueue = through ? (int)RenderQueue.Transparent : -1;
+        }
+
+#if UNITY_EDITOR
+        // The Inspector's slider, shown at once: at the editor's next turn, as materials are not to be touched while it validates.
+        private bool transparencyAsked;
+
+        private void OnValidate()
+        {
+            if (transparencyAsked) return;
+            transparencyAsked = true;
+            UnityEditor.EditorApplication.update += TransparencyOnce;
+        }
+
+        private void TransparencyOnce()
+        {
+            UnityEditor.EditorApplication.update -= TransparencyOnce;
+            transparencyAsked = false;
+            if (this != null && isActiveAndEnabled) { ApplyTransparency(); UnityEditor.SceneView.RepaintAll(); }
+        }
+#endif
 
         public DetectorBundle Bundle => bundle;
 
@@ -228,7 +304,7 @@ namespace RootView.Rendering
             Discard();
             Highlighted = -1;
             HighlightedSolid = -1;
-            var report = new Report { VisLevel = visLevel };
+            var report = new Report { VisLevel = detailDepth };
             LastReport = report;
             string path = ResolvedBundlePath;
             if (path == null) return report;
@@ -251,6 +327,7 @@ namespace RootView.Rendering
             // The meshes are new: whatever was drawn over the old ones is put over these by whoever asked.
             overlayMaterial = null;
             partsLabelled = false;
+            Shader.SetGlobalFloat(GlassSolidId, 1f - transparency);
             if (glass) ApplyGlass(); // the new meshes, as glass too
             Rebuilt?.Invoke(this);
             AnyRebuilt?.Invoke(this);
@@ -265,6 +342,7 @@ namespace RootView.Rendering
             meshTransforms.Clear();
             meshMaterials.Clear();
             materials.Clear();
+            fileAlphas.Clear();
             subsystems.Clear();
             drawn = System.Array.Empty<DrawnSolid>();
             // The picked solid's own drawing hangs under a subsystem and goes with it; its mesh does not.
@@ -326,7 +404,7 @@ namespace RootView.Rendering
                 report.NodesVisited++;
                 BundleVolume volume = bundle.Volumes[volumeIndex];
                 bool visible = (volume.Flags & VolumeFlags.Visible) != 0;
-                bool showDaughters = (volume.Flags & VolumeFlags.VisibleDaughters) != 0 && depth < visLevel && volume.NodeCount > 0;
+                bool showDaughters = (volume.Flags & VolumeFlags.VisibleDaughters) != 0 && depth < detailDepth && volume.NodeCount > 0;
 
                 // ROOT's default: a container is replaced by its daughters, except at the last
                 // level, where it stands for them. The world is only drawn if it is all there is.
@@ -426,7 +504,7 @@ namespace RootView.Rendering
                 report.WorldBounds = new Bounds(transform.TransformPoint(bounds.center), bounds.size);
             }
             if (report.BudgetReached)
-                Debug.LogWarning($"RootView: the triangle budget ({triangleBudget:N0}) was reached at visibility level {visLevel}; " +
+                Debug.LogWarning($"RootView: the triangle budget ({triangleBudget:N0}) was reached at detail depth {detailDepth}; " +
                                  "some solids are not drawn. Lower the level or raise the budget.", this);
         }
 
@@ -1098,18 +1176,12 @@ namespace RootView.Rendering
             if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.2f);
             if (colour.a < 255)
             {
-                // Alpha blended, no depth write, drawn after everything opaque.
-                material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                material.SetFloat("_ZWrite", 0f);
-                if (!own && material.HasProperty("_Surface"))
-                {
-                    material.SetFloat("_Surface", 1f);
-                    material.SetFloat("_Blend", 0f);
-                    material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                }
-                material.SetOverrideTag("RenderType", "Transparent");
-                material.renderQueue = (int)RenderQueue.Transparent;
+                // See-through as the file makes it, less so by the detector's Transparency: alpha blended,
+                // no depth write, drawn after everything opaque (or solid as the rest, at none).
+                fileAlphas[material] = colour.a;
+                colour.a = AlphaAt(colour.a, transparency);
+                if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
+                if (colour.a < 255) Surface(material, own, colour.a);
             }
             materials.Add(material);
             cache[rgba] = material;
