@@ -20,6 +20,8 @@ Shader "RootView/Outreach"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+        float _RVGlassSolid; // the detector's Opacity: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
+
         CBUFFER_START(UnityPerMaterial)
             float _RVClock;
             float _RVHiddenOpacity;
@@ -61,7 +63,10 @@ Shader "RootView/Outreach"
             float facing = abs(dot(normalize(input.normalWS), toViewer));
             float edge = 1 - facing;
             half3 colour = input.color.rgb * (0.55 + 0.45 * facing) + input.color.rgb * 0.6 * edge * edge;
-            return half4(colour, input.color.a * opacity * (0.75 + 0.25 * edge));
+            // Towers and cones as solid as the detector is made (its Opacity): in the colour they have
+            // seen over black, so the picture is the same and nothing shows through.
+            float through = input.color.a * opacity * (0.75 + 0.25 * edge), solid = saturate(_RVGlassSolid);
+            return half4(colour * lerp(1.0, through, solid), lerp(through, 1.0, solid));
         }
         ENDHLSL
 

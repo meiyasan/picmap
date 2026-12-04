@@ -47,7 +47,7 @@ Shader "RootView/Detector"
         float4 _RVGlass;
         half4 _RVGlassTint; // rgb: the glass' colour; a: how much of each part's own colour it replaces
         float _RVGlassFace; // how much of a face turned toward the viewer shows, 0 to 1 (the outreach look's Face opacity)
-        float _RVGlassSolid; // how solid the glass is, all of it: 0 as see-through as the rest makes it, 1 nothing shows through (the outreach look's Transparency, the other way round)
+        float _RVGlassSolid; // how solid the glass is, all of it: 0 as see-through as the rest makes it, 1 nothing shows through (the detector's Opacity)
         // The glass: how far in front of the eye the nearest surface of the detector is at each pixel,
         // as the RVGlassNearest pass drew it before the camera rendered (DetectorView). Only that
         // surface of the glass is drawn, so nested parts do not pile up — without the glass writing
@@ -221,9 +221,15 @@ Shader "RootView/Detector"
                         alpha = cutFace ? 0.6 * _RVGlass.y : _RVGlass.y * (0.10 + 0.90 * lerp(0.35, 1.0, _RVGlass.w) * edge * edge * edge);
                         glass = tint * (0.45 + 0.85 * _RVGlass.w * edge);
                     }
+                    // The whole glass more solid: less of what is behind it through it, and its colour the one
+                    // it has seen over black, where it is made to be seen. (The glass' own colour is bright
+                    // past white at its outlines, to be seen thin: all of it solid was a pale, washed sheet,
+                    // and a solid part in the tint's own colour an electric blue.) Solid, the picture is the
+                    // one the glass gives on black, and stays it on any ground put behind.
+                    float solid = saturate(_RVGlassSolid);
+                    glass = lerp(glass, glass * alpha, solid);
+                    alpha = lerp(alpha, 1.0, solid);
                     if (_RVHighlight > 0.5) { glass = lerp(glass, half3(1.0, 0.86, 0.35), 0.6); alpha = max(alpha, 0.5); }
-                    // The whole glass more solid: its colour as it is, less of what is behind it through it.
-                    alpha = lerp(alpha, 1.0, saturate(_RVGlassSolid));
                     return half4(glass, alpha);
                 }
                 half3 colour = _BaseColor.rgb * light;

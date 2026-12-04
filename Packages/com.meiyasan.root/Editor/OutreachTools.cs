@@ -129,12 +129,12 @@ namespace RootView.EditorTools
                 look.GlassOpacity = EditorGUILayout.Slider(new GUIContent("Detector as glass", "How much of the detector shows: 0 none, 1 solid at its outline."), look.GlassOpacity, 0f, 1f);
                 look.GlassTint = EditorGUILayout.ColorField(new GUIContent("Glass colour", "Its alpha is how much it replaces each part's own colour."), look.GlassTint);
                 look.FaceOpacity = EditorGUILayout.Slider(new GUIContent("Face opacity", "How much of a face turned toward the viewer shows, against one seen edge-on. Lower: the faces go dark and see-through and the outlines carry the shapes."), look.FaceOpacity, 0f, 1f);
-                // The detector's own (its Transparency in the Inspector): one number, for the glass here and for the plain look's see-through parts.
+                // The detector's own (its Opacity in the Inspector): one number, for the glass here and for the plain look's see-through parts.
                 DetectorRenderer shown = display.GetComponent<DetectorRenderer>();
                 if (shown != null)
                 {
-                    float through = EditorGUILayout.Slider(new GUIContent("Transparency", "How see-through the detector is, all of it: 1 as the settings above make it, 0 solid, nothing shows through. Lower it for a picture saved without its background: the detector then looks the same on any background put behind it. The same number as Transparency on the detector's own Inspector."), shown.Transparency, 0f, 1f);
-                    if (!Mathf.Approximately(through, shown.Transparency)) { Undo.RecordObject(shown, "Detector transparency"); shown.Transparency = through; EditorUtility.SetDirty(shown); }
+                    float solid = EditorGUILayout.Slider(new GUIContent("Opacity", "How solid the detector is against what is behind it, with its tracks, hits, towers and jets: 0 see-through as the settings above make it, 1 nothing shows through, the picture otherwise the same. Raise it for a picture saved without its background: it then looks the same on any background put behind it. The same number as Opacity on the detector's own Inspector."), shown.Opacity, 0f, 1f);
+                    if (!Mathf.Approximately(solid, shown.Opacity)) { Undo.RecordObject(shown, "Detector opacity"); shown.Opacity = solid; EditorUtility.SetDirty(shown); }
                 }
                 look.EdgeGlow = EditorGUILayout.Slider(new GUIContent("Edge glow", "How much a surface seen edge-on glows. Less: fewer dots and streaks where walls are finer than a pixel (crystal gaps, sector plates), and outlines less bright."), look.EdgeGlow, 0f, 1f);
                 look.LitGlass = EditorGUILayout.Toggle(new GUIContent("Lit glass", "The glass lit as the solid detector is, so that faces turned differently are told apart. Off: by its silhouette alone."), look.LitGlass);

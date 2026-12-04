@@ -69,8 +69,8 @@ namespace RootView.Rendering
         [Tooltip("Where colours come from. Auto uses the file's colours when it carries any (ROOT files from DD4hep do; GDML cannot).")]
         [SerializeField] private ColourSource colourSource = ColourSource.Auto;
 
-        [Tooltip("How see-through the detector's see-through parts are: 1 as the file makes them (and, in the outreach look, the glass as its settings make it), 0 every part solid. Lower it for a picture saved without its background: the detector then looks the same on any background put behind it.")]
-        [SerializeField, Range(0f, 1f)] private float transparency = 1f;
+        [Tooltip("How solid the detector is against what is behind it: 0 see-through as it is made (the parts the file makes see-through, and the glass of the outreach look, with its tracks, hits, towers and jets), 1 nothing shows through, the picture otherwise the same. Raise it for a picture saved without its background: it then looks the same on any background put behind it.")]
+        [SerializeField, Range(0f, 1f)] private float opacity;
 
         // RootView's own colours for when the file has none: twelve hues that stay apart from each
         // other under shading and for common colour-vision deficiencies. sRGB, 0xRRGGBB.
@@ -164,33 +164,33 @@ namespace RootView.Rendering
         }
 
         /// <summary>
-        /// How see-through the detector's see-through parts are: 1 as the file makes them (and the outreach
-        /// look's glass as its settings make it), 0 every part solid, nothing shows through.
+        /// How solid the detector is against what is behind it: 0 see-through as it is made (the parts the file
+        /// makes see-through, the outreach look's glass and what is drawn with it), 1 nothing shows through.
         /// </summary>
-        public float Transparency
+        public float Opacity
         {
-            get => transparency;
-            set { transparency = Mathf.Clamp01(value); ApplyTransparency(); }
+            get => opacity;
+            set { opacity = Mathf.Clamp01(value); ApplyOpacity(); }
         }
 
         private static readonly int GlassSolidId = Shader.PropertyToID("_RVGlassSolid");
         // The see-through materials, each with the opacity the file gives it (of 255).
         private readonly Dictionary<Material, byte> fileAlphas = new Dictionary<Material, byte>();
 
-        /// <summary>The opacity (of 255) of a part the file gives one, at a transparency: the file's at 1, solid at 0.</summary>
-        public static byte AlphaAt(byte fileAlpha, float transparency) => (byte)Mathf.RoundToInt(255f - (255f - fileAlpha) * Mathf.Clamp01(transparency));
+        /// <summary>The opacity (of 255) of a part the file gives one, at the detector's opacity: the file's at 0, solid at 1.</summary>
+        public static byte AlphaAt(byte fileAlpha, float opacity) => (byte)Mathf.RoundToInt(255f - (255f - fileAlpha) * (1f - Mathf.Clamp01(opacity)));
 
-        /// <summary>Brings what is drawn in line with <see cref="Transparency"/>: the see-through parts' materials, and the glass.</summary>
-        public void ApplyTransparency()
+        /// <summary>Brings what is drawn in line with <see cref="Opacity"/>: the see-through parts' materials, and the glass.</summary>
+        public void ApplyOpacity()
         {
-            Shader.SetGlobalFloat(GlassSolidId, 1f - transparency);
+            Shader.SetGlobalFloat(GlassSolidId, opacity);
             foreach (KeyValuePair<Material, byte> one in fileAlphas)
             {
                 Material material = one.Key;
                 if (material == null) continue;
                 bool own = !material.HasProperty("_Surface");
                 Color colour = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
-                byte alpha = AlphaAt(one.Value, transparency);
+                byte alpha = AlphaAt(one.Value, opacity);
                 colour.a = alpha / 255f;
                 if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
                 Surface(material, own, alpha);
@@ -217,20 +217,20 @@ namespace RootView.Rendering
 
 #if UNITY_EDITOR
         // The Inspector's slider, shown at once: at the editor's next turn, as materials are not to be touched while it validates.
-        private bool transparencyAsked;
+        private bool opacityAsked;
 
         private void OnValidate()
         {
-            if (transparencyAsked) return;
-            transparencyAsked = true;
-            UnityEditor.EditorApplication.update += TransparencyOnce;
+            if (opacityAsked) return;
+            opacityAsked = true;
+            UnityEditor.EditorApplication.update += OpacityOnce;
         }
 
-        private void TransparencyOnce()
+        private void OpacityOnce()
         {
-            UnityEditor.EditorApplication.update -= TransparencyOnce;
-            transparencyAsked = false;
-            if (this != null && isActiveAndEnabled) { ApplyTransparency(); UnityEditor.SceneView.RepaintAll(); }
+            UnityEditor.EditorApplication.update -= OpacityOnce;
+            opacityAsked = false;
+            if (this != null && isActiveAndEnabled) { ApplyOpacity(); UnityEditor.SceneView.RepaintAll(); }
         }
 #endif
 
@@ -327,7 +327,7 @@ namespace RootView.Rendering
             // The meshes are new: whatever was drawn over the old ones is put over these by whoever asked.
             overlayMaterial = null;
             partsLabelled = false;
-            Shader.SetGlobalFloat(GlassSolidId, 1f - transparency);
+            Shader.SetGlobalFloat(GlassSolidId, opacity);
             if (glass) ApplyGlass(); // the new meshes, as glass too
             Rebuilt?.Invoke(this);
             AnyRebuilt?.Invoke(this);
@@ -1176,10 +1176,10 @@ namespace RootView.Rendering
             if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.2f);
             if (colour.a < 255)
             {
-                // See-through as the file makes it, less so by the detector's Transparency: alpha blended,
+                // See-through as the file makes it, less so by the detector's Opacity: alpha blended,
                 // no depth write, drawn after everything opaque (or solid as the rest, at none).
                 fileAlphas[material] = colour.a;
-                colour.a = AlphaAt(colour.a, transparency);
+                colour.a = AlphaAt(colour.a, opacity);
                 if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colour); else material.color = colour;
                 if (colour.a < 255) Surface(material, own, colour.a);
             }

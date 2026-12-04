@@ -18,6 +18,8 @@ Shader "RootView/Hit"
 
         float _RVPictureScale; // a picture drawn larger than the view it is of: how many of its pixels make one of the view's (0 or 1: none)
 
+        float _RVGlassSolid; // the detector's Opacity: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
+
         CBUFFER_START(UnityPerMaterial)
             float _RVHitTime;
             float _RVHitFlare;
@@ -62,7 +64,10 @@ Shader "RootView/Hit"
             if (input.when.x > _RVHitTime) discard; // not yet
             float cover = saturate((input.mark.z + 0.5 - length(input.mark.xy)) * max(_RVPictureScale, 1.0));
             half3 colour = lerp(input.color.rgb, half3(1, 1, 1), 0.6 * input.when.y);
-            return half4(colour, input.color.a * cover * opacity);
+            // As solid as the detector is made (its Opacity); its round edge stays soft.
+            // (In the colour it has seen over black: the same picture, nothing through it.)
+            float solid = saturate(_RVGlassSolid), through = input.color.a * opacity;
+            return half4(colour * lerp(1.0, through, solid), lerp(through, 1.0, solid) * cover);
         }
         ENDHLSL
 

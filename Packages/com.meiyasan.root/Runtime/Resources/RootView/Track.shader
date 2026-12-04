@@ -36,6 +36,8 @@ Shader "RootView/Track"
         float4 _RVDashB[11];       //                 and its next four
         float _RVDashPeriod[11];   //                 and their sum; 0 for a solid line
 
+        float _RVGlassSolid; // the detector's Opacity: 0 as see-through as the rest makes it, 1 solid (set for all by the detector)
+
         CBUFFER_START(UnityPerMaterial)
             float _RVTrackTime;
             float _RVHiddenOpacity;
@@ -87,6 +89,12 @@ Shader "RootView/Track"
         half4 Shade(Varyings input, float opacity)
         {
             if (input.along.y > _RVTrackTime) discard; // the particle has not got here yet
+            // As solid as the detector is made (its Opacity): in the colour the line has seen over
+            // black (its own opacity, and the hidden part's), and no halo, so the line ends at its soft
+            // edge. Its tail still fades.
+            float solid = saturate(_RVGlassSolid);
+            float through = input.color.a * opacity;
+            opacity = 1.0;
             // A tail: what the particle passed longer ago is fainter, and beyond the tail's length gone.
             if (_RVTrackTail > 0) opacity *= saturate(1.0 - (_RVTrackTime - input.along.y) / _RVTrackTail);
             int lineStyle = (int)round(input.along.z);
@@ -121,7 +129,8 @@ Shader "RootView/Track"
             float cover = saturate((halfWidth + 2.0 - fromMiddle) * picture);
             half3 rim = lerp(input.color.rgb * 0.12, input.color.rgb, _RVTrackGlow);
             float halo = lerp(0.75, 0.28 * saturate((halfWidth + 2.0 - fromMiddle) / 2.0), _RVTrackGlow);
-            return half4(lerp(rim, input.color.rgb, inLine), input.color.a * lerp(halo, 1.0, inLine) * cover * opacity);
+            halo = lerp(halo, lerp(halo, 0.0, _RVTrackGlow), solid); // (the dark rim stays: it is the line's own edge)
+            return half4(lerp(rim, input.color.rgb, inLine) * lerp(1.0, through, solid), lerp(through, 1.0, solid) * lerp(halo, 1.0, inLine) * cover * opacity);
         }
         ENDHLSL
 

@@ -541,13 +541,13 @@ namespace RootView.Player
             }
             using (new GUILayout.HorizontalScope())
             {
-                // How see-through the detector is, all of it: 1 as glass and faces make it, 0 solid.
-                GUILayout.Label("clear", small, GUILayout.Width(40));
+                // How solid the detector is against what is behind it: 0 as glass and faces make it, 1 nothing shows through.
+                GUILayout.Label("solid", small, GUILayout.Width(40));
                 DetectorRenderer shown = display.GetComponent<DetectorRenderer>();
-                float was = shown != null ? shown.Transparency : 1f;
+                float was = shown != null ? shown.Opacity : 0f;
                 float clear = GUILayout.HorizontalSlider(was, 0f, 1f, GUILayout.Width(150));
                 GUILayout.Label(clear.ToString("F2"), small, GUILayout.Width(36));
-                if (shown != null && !Mathf.Approximately(clear, was)) shown.Transparency = clear;
+                if (shown != null && !Mathf.Approximately(clear, was)) shown.Opacity = clear;
             }
             GUI.enabled = true;
             GUILayout.Label("Tab hides this panel, the bar and the plots and leaves the picture with its caption.", small);

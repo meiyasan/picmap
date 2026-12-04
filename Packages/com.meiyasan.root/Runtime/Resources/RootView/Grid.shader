@@ -32,6 +32,7 @@ Shader "RootView/Grid"
             // The detector as glass writes no depth; where the grid lies behind it, the glass's nearest
             // surface (DetectorView draws it before each camera) says so, and the grid is seen through it, faint.
             float4 _RVGlass;
+            float _RVGlassSolid; // the detector's Opacity: 1 solid, nothing seen through it
             TEXTURE2D(_RVGlassNearest);
             #define RV_GRID_BEHIND_GLASS 0.1
 
@@ -94,7 +95,8 @@ Shader "RootView/Grid"
                 {
                     float nearest = LOAD_TEXTURE2D(_RVGlassNearest, RVInsidePixel(input.positionWS)).r;
                     float mine = dot(input.positionWS - _RVCameraPosition.xyz, _RVCameraForward.xyz);
-                    if (mine > nearest + 4e-6 * abs(nearest) + 5e-4) alpha *= RV_GRID_BEHIND_GLASS;
+                    // (Not at all through a detector made solid: its Opacity at full.)
+                    if (mine > nearest + 4e-6 * abs(nearest) + 5e-4) alpha *= RV_GRID_BEHIND_GLASS * (1.0 - saturate(_RVGlassSolid));
                 }
                 if (alpha < 0.002) discard;
                 return half4(0.62, 0.66, 0.72, alpha);
