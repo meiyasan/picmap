@@ -389,6 +389,9 @@ namespace RootView.EditorTools
                 "--primaries", primariesFile, "--out", outputFile, "--seed", Settings.Seed.ToString(number),
                 "--min-kinetic", Settings.MinKineticMeV.ToString("R", number), "--max-time", Settings.MaxTimeNs.ToString("R", number),
             };
+            // The next run takes the next seed: the same particles sent again give another event, not the same one.
+            Settings.Seed++;
+            KeepSettings();
             // ---- the field ----
             ToolchainSettings.SavedField field = FieldTools.Settings;
             string fieldSaid = "no field";

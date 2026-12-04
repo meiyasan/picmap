@@ -215,7 +215,11 @@ namespace RootView.EditorTools
             scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             scroll.x = 0f; // up and down only: a line wider than a narrow window slid the whole window sideways
             // Held to the window's width, less the scroll bar: what is wider is cut at the edge, not scrolled to.
-            EditorGUILayout.BeginVertical(GUILayout.MaxWidth(Mathf.Max(100f, position.width - 14f)));
+            // (A width of its own, not a largest one: one row too wide no longer widens every other row with it.)
+            float room = Mathf.Max(100f, position.width - 14f);
+            float labelWas = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = Mathf.Clamp(room * 0.42f, 96f, 170f); // a narrow window's fields keep some room
+            EditorGUILayout.BeginVertical(GUILayout.Width(room));
             foreach (Section section in Order)
             {
                 bool open = Header(section);
@@ -226,6 +230,7 @@ namespace RootView.EditorTools
             }
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndVertical();
+            EditorGUIUtility.labelWidth = labelWas;
             EditorGUILayout.EndScrollView();
         }
 

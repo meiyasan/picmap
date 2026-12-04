@@ -412,7 +412,7 @@ namespace RootView.EditorTools
             g4.PhysicsList = lists[EditorGUILayout.Popup(new GUIContent("Physics list", "Geant4's reference physics lists, as this Geant4 offers them."), list, lists.ToArray())];
             g4.MinKineticMeV = EditorGUILayout.DoubleField(new GUIContent("Record above (MeV)", "Secondaries born with less kinetic energy than this are not kept as particles with tracks; what they deposit still is, under the particle they came from."), g4.MinKineticMeV);
             g4.MaxTimeNs = EditorGUILayout.DoubleField(new GUIContent("Follow up to (ns)", "Nothing is followed beyond this time: a neutron wandering for microseconds would stretch the event's clock a thousandfold. 0: no end."), g4.MaxTimeNs);
-            g4.Seed = EditorGUILayout.LongField(new GUIContent("Seed", "The same seed, geometry, field and particles give the same events."), g4.Seed);
+            g4.Seed = EditorGUILayout.LongField(new GUIContent("Seed", "The next run's seed: it moves on by one with every run, so the same particles fired again give another event. Put a seed back to have its events again: the same seed, geometry, field and particles give the same events."), g4.Seed);
             g4.Threads = EditorGUILayout.IntSlider(new GUIContent("Threads", $"Events run in parallel on this many threads (0: one for each core, {UnityEngine.SystemInfo.processorCount} here). Several events go at once; one event stays on one thread. Another number starts Geant4 afresh."), g4.Threads, 0, Mathf.Max(1, UnityEngine.SystemInfo.processorCount));
             g4.WithoutHidden = EditorGUILayout.Toggle(new GUIContent("Without hidden parts", "Parts hidden in the scene are left out of what is simulated: what you see is what is there."), g4.WithoutHidden);
             if (EditorGUI.EndChangeCheck()) Geant4Tools.KeepSettings();
@@ -531,15 +531,15 @@ namespace RootView.EditorTools
             using (new EditorGUI.DisabledScope(!(current.TimeMax > current.TimeMin)))
             using (new EditorGUILayout.HorizontalScope())
             {
-                GUILayout.Label(new GUIContent("Speed", "How many milliseconds of play one nanosecond of the event takes. Type it, or step by ten with − and +. Every event plays in proportion to its own length."), GUILayout.Width(Mathf.Min(EditorGUIUtility.labelWidth, 110f)));
+                GUILayout.Label(new GUIContent("Speed", "How many milliseconds of play one nanosecond of the event takes. Type it, or step by ten with − and +. Every event plays in proportion to its own length."), GUILayout.ExpandWidth(false));
                 GUILayout.Label("1 ns =", GUILayout.ExpandWidth(false));
-                double ms = EditorGUILayout.DoubleField(EventPlayer.SecondsPerNanosecond * 1000.0, GUILayout.Width(60));
+                double ms = EditorGUILayout.DoubleField(EventPlayer.SecondsPerNanosecond * 1000.0, GUILayout.Width(48));
                 if (Math.Abs(ms - EventPlayer.SecondsPerNanosecond * 1000.0) > 1e-9 && ms > 0) EventPlayer.SecondsPerNanosecond = ms / 1000.0;
                 GUILayout.Label("ms", GUILayout.ExpandWidth(false));
                 if (GUILayout.Button(new GUIContent("−", "Ten times faster"), EditorStyles.miniButtonLeft, GUILayout.Width(24))) { EventPlayer.SecondsPerNanosecond = EventPlayer.SecondsPerNanosecond / 10.0; GUI.FocusControl(null); }
                 if (GUILayout.Button(new GUIContent("+", "Ten times slower"), EditorStyles.miniButtonRight, GUILayout.Width(24))) { EventPlayer.SecondsPerNanosecond = EventPlayer.SecondsPerNanosecond * 10.0; GUI.FocusControl(null); }
                 GUILayout.Space(4);
-                EventPlayer.SkipQuiet = GUILayout.Toggle(EventPlayer.SkipQuiet, new GUIContent(" Skip quiet", "Stretches where nothing new appears are not waited through, and once 99 % of the event has appeared the rest is shown at once. While things happen, the pace is the one set here."), GUILayout.ExpandWidth(false));
+                EventPlayer.SkipQuiet = GUILayout.Toggle(EventPlayer.SkipQuiet, new GUIContent(" Skip", "Skip quiet: stretches where nothing new appears are not waited through, and once 99 % of the event has appeared the rest is shown at once. While things happen, the pace is the one set here."), GUILayout.ExpandWidth(false));
                 double whole = EventPlayer.DurationOf(current), played = EventPlayer.PlayedSecondsOf(current);
                 PanelStyle.InlineNote(EventPlayer.SkipQuiet && played < 0.95 * whole ? $" {played:G2} s of {whole:G2}" : $" {whole:G2} s", GUILayout.MinWidth(0));
             }
@@ -660,7 +660,10 @@ namespace RootView.EditorTools
                 cellIndex = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight, clipping = TextClipping.Clip };
                 badge = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset(0, 0, 0, 0) };
             }
-            const float Index = 30f, Badges = 54f, Particles = 70f, HitsWidth = 62f, Forget = 20f;
+            // (narrower, with a shorter title, in a narrow window: the event's name keeps most of the room)
+            bool narrow = EditorGUIUtility.currentViewWidth < 400f;
+            float Index = narrow ? 20f : 30f, Particles = narrow ? 40f : 70f, HitsWidth = narrow ? 40f : 62f;
+            const float Badges = 54f, Forget = 20f;
             // the columns, right to left, within a row's rect
             void Columns(Rect r, out Rect index, out Rect name, out Rect stages, out Rect particles, out Rect hits, out Rect forget)
             {
@@ -679,7 +682,7 @@ namespace RootView.EditorTools
             GUI.Label(hIndex, "#", cellIndex);
             GUI.Label(hName, "Event", EditorStyles.miniLabel);
             GUI.Label(hStages, new GUIContent("Stages", "G generator, S simulation, R reconstruction: what the event holds."), EditorStyles.centeredGreyMiniLabel);
-            GUI.Label(hParticles, "Particles", new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight });
+            GUI.Label(hParticles, new GUIContent(narrow ? "Part." : "Particles", "Particles"), new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight });
             GUI.Label(hHits, "Hits", new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight });
 
             float content = kept.Count * RowHeight;
@@ -836,6 +839,9 @@ namespace RootView.EditorTools
 
         // Playing the event shown, as the player bar along the Scene view does it: step, play,
         // the clock, speed, loop, end. The same EventPlayer behind both.
+        private static GUIStyle rightLabel;
+        private static GUIStyle RightLabel => rightLabel ?? (rightLabel = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleRight, clipping = TextClipping.Clip });
+
         private static void PlayRow(Physics.Event current)
         {
             bool playable = current != null && !current.IsEmpty && current.TimeMax > current.TimeMin;
@@ -845,16 +851,16 @@ namespace RootView.EditorTools
                 {
                     // the event before and after on the outside, a step back and on beside play
                     using (new EditorGUI.DisabledScope(EventPlayer.Events.Count < 2))
-                        if (GUILayout.Button(Icon("Animation.FirstKey", "The event before (from the first, the last)"), EditorStyles.miniButtonLeft, GUILayout.Width(30), GUILayout.Height(20)) && EventPlayer.Previous()) Shown();
-                    if (GUILayout.Button(Icon("Animation.PrevKey", "A step back: a fiftieth of the event"), EditorStyles.miniButtonMid, GUILayout.Width(30), GUILayout.Height(20))) { EventPlayer.Step(-0.02); SceneView.RepaintAll(); }
-                    if (GUILayout.Button(Icon(EventPlayer.Playing ? "PauseButton" : "PlayButton", EventPlayer.Playing ? "Pause" : "Play"), EditorStyles.miniButtonMid, GUILayout.Width(36), GUILayout.Height(20)))
+                        if (GUILayout.Button(Icon("Animation.FirstKey", "The event before (from the first, the last)"), EditorStyles.miniButtonLeft, GUILayout.Width(26), GUILayout.Height(20)) && EventPlayer.Previous()) Shown();
+                    if (GUILayout.Button(Icon("Animation.PrevKey", "A step back: a fiftieth of the event"), EditorStyles.miniButtonMid, GUILayout.Width(26), GUILayout.Height(20))) { EventPlayer.Step(-0.02); SceneView.RepaintAll(); }
+                    if (GUILayout.Button(Icon(EventPlayer.Playing ? "PauseButton" : "PlayButton", EventPlayer.Playing ? "Pause" : "Play"), EditorStyles.miniButtonMid, GUILayout.Width(30), GUILayout.Height(20)))
                     {
                         if (EventPlayer.Playing) EventTools.Pause(); else EventTools.Play();
                         SceneView.RepaintAll();
                     }
-                    if (GUILayout.Button(Icon("Animation.NextKey", "A step on: a fiftieth of the event"), EditorStyles.miniButtonMid, GUILayout.Width(30), GUILayout.Height(20))) { EventPlayer.Step(0.02); SceneView.RepaintAll(); }
+                    if (GUILayout.Button(Icon("Animation.NextKey", "A step on: a fiftieth of the event"), EditorStyles.miniButtonMid, GUILayout.Width(26), GUILayout.Height(20))) { EventPlayer.Step(0.02); SceneView.RepaintAll(); }
                     using (new EditorGUI.DisabledScope(EventPlayer.Events.Count < 2))
-                        if (GUILayout.Button(Icon("Animation.LastKey", "The event after (from the last, the first)"), EditorStyles.miniButtonRight, GUILayout.Width(30), GUILayout.Height(20)) && EventPlayer.Next()) Shown();
+                        if (GUILayout.Button(Icon("Animation.LastKey", "The event after (from the last, the first)"), EditorStyles.miniButtonRight, GUILayout.Width(26), GUILayout.Height(20)) && EventPlayer.Next()) Shown();
                     // The clock, even along the slider at the pace set; the reading in ns.
                     EditorGUI.BeginChangeCheck();
                     float progress = GUILayout.HorizontalSlider((float)EventPlayer.Progress, 0f, 1f, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true));
@@ -865,7 +871,7 @@ namespace RootView.EditorTools
                         SceneView.RepaintAll();
                     }
                     double clock = EventQueue.Clock, span = playable ? current.TimeMax - current.TimeMin : 0;
-                    GUILayout.Label(playable ? $"{clock - current.TimeMin:F1} / {span:F1} ns" : "", GUILayout.Width(118));
+                    GUILayout.Label(new GUIContent(playable ? $"{clock - current.TimeMin:F1} / {span:F1}" : "", "The clock, of the event's length, in nanoseconds."), RightLabel, GUILayout.Width(74));
                 }
             }
             using (new EditorGUILayout.HorizontalScope())
@@ -873,7 +879,7 @@ namespace RootView.EditorTools
                 using (new EditorGUI.DisabledScope(!playable))
                 {
                     // at the end: stop there, play it again, or the next event — one choice
-                    GUILayout.Label(new GUIContent("At the end", "What happens when the event has played to its end. (Attract mode plays the events at random whatever is set here.)"), GUILayout.ExpandWidth(false));
+                    GUILayout.Label(new GUIContent("At end", "What happens when the event has played to its end. (Attract mode plays the events at random whatever is set here.)"), GUILayout.ExpandWidth(false));
                     string[] tips = { "Stop at the end, the event whole.", "Play this event again and again.", "Go on to the next event; after the last, the first again." };
                     EventPlayer.EndAction now = EventPlayer.AtTheEnd;
                     Color was = GUI.backgroundColor;
@@ -882,11 +888,11 @@ namespace RootView.EditorTools
                         var choice = (EventPlayer.EndAction)k;
                         GUI.backgroundColor = choice == now ? new Color(0.55f, 0.75f, 1.25f) : was;
                         GUIStyle style = k == 0 ? EditorStyles.miniButtonLeft : k == 2 ? EditorStyles.miniButtonRight : EditorStyles.miniButtonMid;
-                        if (GUILayout.Toggle(choice == now, new GUIContent(EventPlayer.EndActionNames[k], tips[k]), style, GUILayout.ExpandWidth(false)) && choice != now) EventPlayer.AtTheEnd = choice;
+                        if (GUILayout.Toggle(choice == now, new GUIContent(k == 2 ? "Next" : EventPlayer.EndActionNames[k], tips[k]), style, GUILayout.ExpandWidth(false)) && choice != now) EventPlayer.AtTheEnd = choice;
                     }
                     GUI.backgroundColor = was;
-                    GUILayout.Space(8);
-                    EventPlayer.KeepTime = GUILayout.Toggle(EventPlayer.KeepTime, new GUIContent(" Keep time", "Before, after or picking an event keeps the time into it."), GUILayout.Width(84));
+                    GUILayout.Space(4);
+                    EventPlayer.KeepTime = GUILayout.Toggle(EventPlayer.KeepTime, new GUIContent(" Keep time", "Before, after or picking an event keeps the time into it."), GUILayout.ExpandWidth(false));
                     GUILayout.FlexibleSpace();
                     // lit while held: every event gone to is shown at its end, until Play, a step or a scrub
                     Color before = GUI.backgroundColor;
