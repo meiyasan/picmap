@@ -174,6 +174,22 @@ namespace Picmap
         public PicAxis y;
     }
 
+    /// <summary>A timeline: steps the map goes through, played or dragged at the foot of the map. Each step has a map
+    /// (one name repeated: the points stay in place), a colouring and a name. With an arrival field the items come
+    /// onto the map in its order: those with no value are there from the start (none: the map starts empty), the
+    /// others appear as the timeline reaches their arrival.</summary>
+    [Serializable]
+    public class PicTimeline
+    {
+        public string name;          // what the strip calls it ("learning rounds", "arrival")
+        public string[] maps;        // each step's map (fewer than the steps: the last one stays)
+        public string[] colors;      // each step's colouring field (optional)
+        public string[] labels;      // each step's name (optional)
+        public string arrival;       // a number field: when each item comes onto the map (optional)
+        public float[] until;        // each step: the items whose arrival is at most this are on the map (optional:
+                                     // step 0 before the first arrival, then evenly to the last)
+    }
+
     [Serializable]
     public class PicDataset
     {
@@ -198,6 +214,7 @@ namespace Picmap
         public string[] timeline;            // maps of the same items in order (a learning loop's rounds...), optional
         public string[] timeline_colors;     // the colouring field of each step
         public string[] timeline_labels;     // each step's name
+        public PicTimeline[] timelines;      // timelines, each chosen at the foot of the map (optional; the three above: one more)
         public int n_pcs;
         public float[] pc_variance;
         public int k_neighbors;

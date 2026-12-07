@@ -303,6 +303,8 @@ namespace Picmap
                     for (int i = 0; i < n; i++) { int c = codes[i]; if (c >= 0 && c < left.Length && left[c]) kept[i] = false; }
                 }
             }
+            if (tlArrival != null && tlPos >= 0f && tlArrival.Length == n)
+                for (int i = 0; i < n; i++) if (tlArrival[i] > tlUntil) kept[i] = false;     // the timeline has not reached it yet
             int count = 0;
             for (int i = 0; i < n; i++) if (kept[i]) count++;
             KeptCount = count;
@@ -1577,7 +1579,7 @@ namespace Picmap
             livePca = false;
             morph = 0f;
             morphTarget = "";
-            tlPos = -1f; tlPlay = false;
+            EndTimeline(false);
             gain = Vector3.one;
             brightness = 1f;
             cloud.Build(DrawRoot, n, atlasTex != null ? ds.atlases : null, atlasTex);
@@ -1678,7 +1680,7 @@ namespace Picmap
             if (spaceShown) { spaceShown = false; planes = PlaneLayout.One; }
             mapName = name;
             livePca = false;
-            tlPos = -1f; tlPlay = false;
+            EndTimeline(true);
             Glide(p);
             if (colorBy == ByHonesty) SetColorBy(ByHonesty);
             onMapChanged.Invoke(mapName);

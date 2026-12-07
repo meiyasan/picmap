@@ -583,6 +583,7 @@ A data folder holds `index.json` - `{"datasets": [{folder, name, mode, n, about}
 | `channels` | 3 names when red, green, blue are three planes; else empty |
 | `picture_axes` | optional: `{file, x: {title, unit, log}, y: {...}}`, file float32 left, right, bottom, top per item (what each picture's edges stand for, e.g. time and frequency) |
 | `default_map`, `default_color` | the map shown first; the field that colours it |
+| `timelines` | optional: `[{name, maps, colors, labels, arrival, until}]`, each played or dragged at the foot of the map: per step a map (fewer maps than steps: the last one stays), a colouring field and a name. `arrival`: a number field, when each item comes onto the map; items with no value (NaN) are there from the start, and with none the map starts empty. `until`: per step, the arrival reached (default: step 0 before the first arrival, then evenly to the last). The first form, `timeline`, `timeline_colors`, `timeline_labels` (three lists), is one more timeline |
 | `choices`, `n_choices` | the labels one can give items (the first `n_choices` are classes) |
 | `n_pcs`, `pc_variance` | optional: `pcs.bytes`, float32 `n_pcs` main components per item, and their shares of the variance |
 | `k_neighbors` | optional: `neighbors.bytes`, int32 `k_neighbors` nearest items per item |
