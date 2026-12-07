@@ -195,6 +195,9 @@ namespace Picmap
         public PicFeatureSpace[] features;    // the items' feature spaces (a model's latent space...), optional
         public string default_map;
         public string default_color;
+        public string[] timeline;            // maps of the same items in order (a learning loop's rounds...), optional
+        public string[] timeline_colors;     // the colouring field of each step
+        public string[] timeline_labels;     // each step's name
         public int n_pcs;
         public float[] pc_variance;
         public int k_neighbors;

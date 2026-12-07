@@ -1577,6 +1577,7 @@ namespace Picmap
             livePca = false;
             morph = 0f;
             morphTarget = "";
+            tlPos = -1f; tlPlay = false;
             gain = Vector3.one;
             brightness = 1f;
             cloud.Build(DrawRoot, n, atlasTex != null ? ds.atlases : null, atlasTex);
@@ -1677,6 +1678,7 @@ namespace Picmap
             if (spaceShown) { spaceShown = false; planes = PlaneLayout.One; }
             mapName = name;
             livePca = false;
+            tlPos = -1f; tlPlay = false;
             Glide(p);
             if (colorBy == ByHonesty) SetColorBy(ByHonesty);
             onMapChanged.Invoke(mapName);
@@ -4678,6 +4680,7 @@ namespace Picmap
                     dirty = true;
                 }
             }
+            else if (TickTimeline(dt)) { }
             else if (anim < 1f)
             {
                 anim = Mathf.Min(1f, anim + dt / 0.9f);

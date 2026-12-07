@@ -988,6 +988,7 @@ namespace Picmap
                     }
                 }
             }
+            if (ds != null && cur != null && !outreach && !home) TimelineGui(H);
             if (status.Length > 0) GUI.Label(new Rect(view.x + 10f, H - 24f, view.width - 20f, 20f), status, small);
             if (error.Length > 0)
             {
