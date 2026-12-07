@@ -446,7 +446,7 @@
    "settings": "label-free features, 2-D",
    "group": "settings",
    "file": "maps/free_umap2.bytes",
-   "quality": 0.06603927165269852
+   "quality": 0.21152937412261963
   },
   {
    "name": "free_umap3",
@@ -456,7 +456,7 @@
    "settings": "label-free features, 3-D",
    "group": "settings",
    "file": "maps/free_umap3.bytes",
-   "quality": 0.08057117462158203
+   "quality": 0.2970382273197174
   },
   {
    "name": "umap2_n50",
