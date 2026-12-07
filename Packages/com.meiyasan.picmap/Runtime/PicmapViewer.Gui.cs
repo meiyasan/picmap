@@ -971,6 +971,7 @@ namespace Picmap
             {
                 if (!outreach) Overlay();
                 else HeldInOutreach(W, H);
+                if (!outreach && !home) TimelineGui(H);       // before the map's mouse: its buttons and slider take their clicks first
                 MapEvents(outreach || home, home);
                 if (!outreach && Event.current.type == EventType.Repaint)
                 {
@@ -988,7 +989,6 @@ namespace Picmap
                     }
                 }
             }
-            if (ds != null && cur != null && !outreach && !home) TimelineGui(H);
             if (status.Length > 0) GUI.Label(new Rect(view.x + 10f, H - 24f, view.width - 20f, 20f), status, small);
             if (error.Length > 0)
             {
