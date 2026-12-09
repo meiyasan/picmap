@@ -119,8 +119,8 @@ namespace Picmap.Live
     /// The test stream's producer, as the mock's (Mock~/mock_server.py) and the producer's Redis layout (version
     /// 1, LIVE_PROMPT.md) have it: each second, per detector, the strain, what each beta sees above the noise and
     /// a wavelet tile; now and then a glitch - a real reference glitch's strip when there are strips, else a
-    /// drawn stand-in - written as a trigger with its pictures, its place and its neighbours, sometimes seen by a
-    /// second detector too; stats every second; view, rename and refit requests answered. Runs on its own thread.
+    /// drawn stand-in - written as a trigger with its pictures, its place and its neighbours, an injected
+    /// gravitational wave now and then, seen by every detector at once (a glitch by one alone); stats every second; view, rename and refit requests answered. Runs on its own thread.
     /// </summary>
     public sealed class LiveTestProducer
     {
@@ -197,6 +197,7 @@ namespace Picmap.Live
             redis.HSet("live:meta", "labels", "0");
             WriteManifest();
             foreach (string ifo in ifos) { nextOutage[ifo] = o.gps + Uniform(20, 90); nextInjection[ifo] = o.gps + Uniform(60, 240); }
+            nextWave = o.gps + 10;
             redis.Added += Requested;
         }
 
@@ -228,6 +229,8 @@ namespace Picmap.Live
 
         // the state vector's made-up history: an outage now and then, a hardware injection more rarely
         readonly Dictionary<string, double> nextOutage = new Dictionary<string, double>(), nextInjection = new Dictionary<string, double>();
+        readonly Dictionary<string, double> lastGlitch = new Dictionary<string, double>();   // the second of each detector's last glitch
+        double nextWave;
         readonly Dictionary<string, double> outageUntil = new Dictionary<string, double>(), injectionUntil = new Dictionary<string, double>();
         readonly Dictionary<string, double> outageFrom = new Dictionary<string, double>(), injectionFrom = new Dictionary<string, double>();
 
@@ -387,18 +390,27 @@ namespace Picmap.Live
         }
 
         // a trigger: a class, a reference glitch of it to stand next to, a glitch (real, or a shape from its name)
-        Made MakeTrigger(string ifo, double t0, Made twin)
+        Made MakeTrigger(string ifo, double t0, Made twin, bool wave = false)
         {
             LiveTestGlitch g;
             int c, near;
             bool novel;
             if (twin != null)
             {
+                // the same wave seen by another detector: within the light's travel time, at its own strength
                 g = twin.Glitch.Copy();
-                g.Gps += Uniform(-0.01, 0.01);
-                g.T0 = g.Gps - g.Dur / 2;
-                g.T1 = g.Gps + g.Dur / 2;
+                double shift = Uniform(-0.01, 0.01);
+                g.Gps += shift; g.T0 += shift; g.T1 += shift;
+                g.Amp0 *= Uniform(0.6, 1.1);
                 c = twin.C; near = twin.Near; novel = twin.Novel;
+            }
+            else if (wave)
+            {
+                // an injected gravitational wave: a binary's inspiral, ending (the merger) late in this second
+                double dur = Uniform(0.35, 0.8), peak = t0 + Uniform(dur + 0.05, 0.97);
+                g = new LiveTestGlitch { Shape = "chirp", Wave = true, Gps = peak, Dur = dur, T0 = peak - dur, T1 = peak,
+                    FLo = Uniform(25, 40), FHi = Uniform(250, 500), S = Round(Uniform(12, 60), 1), Amp0 = Uniform(0.8, 1.6) };
+                c = 0; near = -1; novel = false;
             }
             else if (stripRows.Count > 0)
             {
@@ -429,15 +441,17 @@ namespace Picmap.Live
             }
             string name = r.Classes[c];
             float[] xyz = new float[3];
-            for (int k = 0; k < 3; k++) xyz[k] = novel ? (float)Uniform(r.Lo[k], r.Hi[k]) : (float)(r.Xyz[3 * near + k] + Gauss(0, 0.015));
-            double conf = novel ? Uniform(0.3, 0.55) : Uniform(0.6, 1.0);
+            for (int k = 0; k < 3; k++)
+                xyz[k] = twin != null && g.Wave ? (float)(twin.Xyz[k] + Gauss(0, 0.015))          // beside the first detector's
+                    : novel || g.Wave ? (float)Uniform(r.Lo[k], r.Hi[k]) : (float)(r.Xyz[3 * near + k] + Gauss(0, 0.015));
+            double conf = g.Wave ? Uniform(0.85, 0.99) : novel ? Uniform(0.3, 0.55) : Uniform(0.6, 1.0);
             string tid = ifo + "-" + g.Gps.ToString("0.0000", CultureInfo.InvariantCulture);
-            int cluster = novel ? -1 : (r.Cluster != null ? r.Cluster[near] : c);
+            int cluster = novel || g.Wave ? -1 : (r.Cluster != null ? r.Cluster[near] : c);
             if (novel) novelIds.Add(tid);
             byte[] xyzBytes = new byte[12];
             Buffer.BlockCopy(xyz, 0, xyzBytes, 0, 12);
             string shown;
-            lock (state) shown = novel ? "" : clusterNames.TryGetValue(cluster.ToString(CultureInfo.InvariantCulture), out string nm) ? nm : name;
+            lock (state) shown = g.Wave ? "Software Injection" : novel ? "" : clusterNames.TryGetValue(cluster.ToString(CultureInfo.InvariantCulture), out string nm) ? nm : name;
             var entry = new List<KeyValuePair<string, byte[]>> {
                 F("id", B(tid)), F("ifo", B(ifo)), F("gps", B(Round(g.Gps, 4))), F("t0", B(Round(g.T0, 4))), F("t1", B(Round(g.T1, 4))),
                 F("f_lo", B(Round(g.FLo, 2))), F("f_hi", B(Round(g.FHi, 2))), F("S", B(g.S)), F("conf", B(Round(conf, 3))), F("others", B(0)),
@@ -445,6 +459,7 @@ namespace Picmap.Live
                 F("xyz", xyzBytes), F("pcs", r.PcsOf(near >= 0 ? near : Math.Max(0, g.Row))), F("map_version", B(mapVersion)),
                 F("neighbors", B(LiveJson.Write(new List<object>(r.Nearest(xyz, 10))))), F("coinc", B("[]")),
                 F("strip_url", B("glitch:" + tid + ":strip")), F("views_url", B("glitch:" + tid + ":view:{view}")) };
+            if (g.Wave) entry.Add(F("kind", B("software injection")));        // what it is, when it is not a glitch
             return new Made { Id = tid, Glitch = g, C = c, Near = near, Novel = novel, Xyz = xyz, Entry = entry };
         }
 
@@ -479,7 +494,18 @@ namespace Picmap.Live
                         }
                         continue;
                     }
-                    if (g.Shape == "blip")
+                    if (g.Shape == "chirp")
+                    {
+                        if (g.T0 <= t && t <= g.T1)
+                        {
+                            // the amplitude grows as the frequency to the 2/3, the wave itself at that frequency
+                            double f = LiveTestPictures.ChirpF(g, t), e = g.Amp0 * Math.Pow(f / g.FLo, 2.0 / 3.0);
+                            double w = e * Math.Sin(2 * Math.PI * f * (t - g.T0));
+                            lo += Math.Min(0.0, w) - 0.2 * e; hi += Math.Max(0.0, w) + 0.2 * e;
+                            for (int p = 0; p < 3; p++) { rb[2 * p] -= 0.6 * e; rb[2 * p + 1] += 0.6 * e; }
+                        }
+                    }
+                    else if (g.Shape == "blip")
                     {
                         double e = 9 * Math.Exp(-Math.Pow((t - g.Gps) / Math.Max(g.Dur / 2, 0.003), 2));
                         lo -= e; hi += e;
@@ -524,30 +550,39 @@ namespace Picmap.Live
                 while (!stop)
                 {
                     double t0 = Round(o.gps + tick, 3);
-                    Made twin = null;
+                    Made wave = null;
+                    var waveIds = new List<object>();
                     foreach (string ifo in ifos)
                     {
                         var glitches = new List<LiveTestGlitch>();
                         var entries = new List<Made>();
-                        if (twin != null && rnd.NextDouble() < 0.5)
+                        if (wave != null)
                         {
-                            Made m = MakeTrigger(ifo, t0, twin);             // the same glitch seen by a second detector
-                            if (m != null)
-                            {
-                                m.Entry[m.Entry.FindIndex(x => x.Key == "coinc")] = F("coinc", B(LiveJson.Write(new List<object> { twin.Id })));
-                                glitches.Add(m.Glitch);
-                                entries.Add(m);
-                            }
-                            twin = null;
+                            // an injected wave goes on to every detector, at the same time with the same shape
+                            Made m = MakeTrigger(ifo, t0, wave);
+                            m.Entry[m.Entry.FindIndex(x => x.Key == "coinc")] = F("coinc", B(LiveJson.Write(new List<object>(waveIds))));
+                            waveIds.Add(m.Id);
+                            glitches.Add(m.Glitch);
+                            entries.Add(m);
                         }
-                        else if (rnd.NextDouble() < o.rate / 60.0)
+                        else if (o.waveEvery > 0 && ifo == ifos[0] && t0 >= nextWave)
                         {
+                            nextWave = t0 + Uniform(0.6, 1.4) * o.waveEvery;
+                            wave = MakeTrigger(ifo, t0, null, true);
+                            waveIds.Add(wave.Id);
+                            glitches.Add(wave.Glitch);
+                            entries.Add(wave);
+                        }
+                        else if (rnd.NextDouble() < o.rate / 60.0 && Alone(ifo, t0))
+                        {
+                            // a glitch belongs to one detector: none is copied to another, and none comes within 2 s
+                            // of another detector's (its 1 s view spans two seconds): no accidental coincidence
                             Made m = MakeTrigger(ifo, t0, null);
                             if (m != null)
                             {
                                 glitches.Add(m.Glitch);
                                 entries.Add(m);
-                                if (rnd.NextDouble() < 0.3) twin = m;
+                                lastGlitch[ifo] = t0;
                             }
                         }
                         active[ifo].RemoveAll(g => g.Gps + 0.5 <= t0);
@@ -572,6 +607,13 @@ namespace Picmap.Live
                 }
             }
             catch (Exception e) { log("the producer stopped: " + e.Message); }
+        }
+
+        // no other detector's glitch in this second or the one before
+        bool Alone(string ifo, double t0)
+        {
+            foreach (var kv in lastGlitch) if (kv.Key != ifo && t0 - kv.Value < 2) return false;
+            return true;
         }
 
         void Publish(string kind, string ifo, double t0, List<KeyValuePair<string, byte[]>> fields)
@@ -620,7 +662,7 @@ namespace Picmap.Live
             {
                 if (!liveXyz.ContainsKey(tid)) liveOrder.Add(tid);
                 liveXyz[tid] = m.Xyz;
-                liveCluster[tid] = m.Novel ? -1 : (r.Cluster != null ? r.Cluster[m.Near] : m.C);
+                liveCluster[tid] = m.Novel || m.Glitch.Wave ? -1 : (r.Cluster != null ? r.Cluster[m.Near] : m.C);
                 while (liveOrder.Count > 5000) { liveXyz.Remove(liveOrder[0]); liveCluster.Remove(liveOrder[0]); liveOrder.RemoveAt(0); }
                 addedSinceFit++;
                 redis.HSet("live:meta", "added_since_fit", addedSinceFit.ToString(CultureInfo.InvariantCulture));

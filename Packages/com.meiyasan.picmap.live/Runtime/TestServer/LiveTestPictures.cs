@@ -195,6 +195,18 @@ namespace Picmap.Live
                         Put(x, y, 90, (plane + 1) % 3);
                     }
             }
+            else if (g.Shape == "chirp")
+            {
+                // an inspiral: one rising track, in all three planes (white), brighter toward the merger
+                int steps = Math.Max(16, 4 * (X(g.T1) - X(g.T0)));
+                for (int s = 0; s <= steps; s++)
+                {
+                    double u = (double)s / steps, t = g.T0 + u * (g.T1 - g.T0);
+                    int x = X(t), y = Y(ChirpF(g, t));
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int p = 0; p < 3; p++) Put(x, y + dy, 120 + 120 * u - 40 * Math.Abs(dy), p);
+                }
+            }
             else if (g.Shape == "line")
             {
                 int y0 = Y(Math.Sqrt(g.FLo * g.FHi));
@@ -212,6 +224,15 @@ namespace Picmap.Live
                     for (int dy = -2; dy <= 2; dy++) Put(x, y + dy, 200 - 40 * Math.Abs(dy), plane);
                 }
             }
+        }
+
+        /// <summary>An injected inspiral's frequency at time t: rising as (time to merger)^(-3/8), from FLo at its
+        /// start to FHi at the merger.</summary>
+        public static double ChirpF(LiveTestGlitch g, double t)
+        {
+            double u = Math.Min(1.0, Math.Max(0.0, (t - g.T0) / (g.T1 - g.T0)));
+            double k = 1.0 - Math.Pow(g.FLo / g.FHi, 8.0 / 3.0);
+            return g.FLo * Math.Pow(Math.Max(1e-6, 1.0 - u * k), -3.0 / 8.0);
         }
 
         /// <summary>The window's edges faded out (a Tukey window over 15 % each side): no seam where it ends.</summary>
@@ -251,6 +272,8 @@ namespace Picmap.Live
         public int Row = -1;
         public byte[] Png, Rgb;                 // a real one's strip as stored, and its 512 x 128 RGB
         public double[][] Amp;                  // a real one's amplitude above the noise per beta, per view column
+        public double Amp0;                     // an injected wave's strength at its start
+        public bool Wave;                       // an injected gravitational wave: every detector sees it
 
         public LiveTestGlitch Copy() { return (LiveTestGlitch)MemberwiseClone(); }
     }

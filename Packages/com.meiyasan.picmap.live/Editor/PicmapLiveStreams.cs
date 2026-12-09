@@ -331,6 +331,7 @@ namespace Picmap.Live
             o.port = EditorGUILayout.IntField("Port", o.port);
             o.ifos = EditorGUILayout.TextField(new GUIContent("Detectors", "Comma separated: H1,L1,V1,K1."), o.ifos);
             o.rate = EditorGUILayout.Slider(new GUIContent("Rate", "Triggers a minute, per detector."), o.rate, 0.5f, 120f);
+            o.waveEvery = EditorGUILayout.Slider(new GUIContent("Wave Every (s)", "Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector."), o.waveEvery, 0f, 600f);
             EditorGUILayout.BeginHorizontal();
             o.strips = EditorGUILayout.TextField(new GUIContent("Strips", "A folder of real glitch strips (index.json and PNGs); empty: <project>/MockData/strips_128. Without them, drawn stand-ins."), o.strips);
             if (GUILayout.Button("Browse", EditorStyles.miniButton, GUILayout.Width(60f)))

@@ -19,6 +19,8 @@ namespace Picmap.Live
         public string ifos = "H1,L1";
         [Tooltip("Glitches a minute, per detector.")]
         public float rate = 6f;
+        [Tooltip("Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector.")]
+        public float waveEvery = 60f;
         [Tooltip("GPS time of the first second.")]
         public double gps = 1437300084.0;
         [Tooltip("Seconds of each stream kept (the oldest dropped).")]

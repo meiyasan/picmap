@@ -636,6 +636,7 @@ class Mock(MiniRedis):
         # each detector's made-up reach: how far it sees (Mpc), wandering slowly
         self.reach = {ifo: r for ifo, r in zip(self.ifos, [155.0, 165.0, 55.0, 10.0, 1.2, 80.0, 80.0, 80.0])}
         self.wander = {ifo: 0.0 for ifo in self.ifos}
+        self.character = {}                 # each detector's own noise spectrum and its slow state (character_of)
         # the state vector's made-up history: an outage now and then, a hardware injection more rarely
         self.next_outage = {ifo: args.gps + random.uniform(20, 90) for ifo in self.ifos}
         self.next_injection = {ifo: args.gps + random.uniform(60, 240) for ifo in self.ifos}
@@ -650,17 +651,69 @@ class Mock(MiniRedis):
             return 0.0
         return self.reach[ifo] * (1.0 + self.wander[ifo])
 
-    def spectrum_of(self, ifo, n=256):
-        """A made-up noise spectrum (the power, 1/Hz, as float64: 1e-46 is below a float32) on n points, log-spaced 10 Hz to 4096 Hz: a seismic
-        wall, a thermal slope, shot noise rising, a few lines; lower as the detector reaches further."""
+    def character_of(self, ifo):
+        """Each detector's own noise, fixed for the run (from its name, so the same every run): where its seismic
+        wall stands and how steep, its thermal and shot noise, a few broad bumps, its mains (60 Hz in America and
+        Japan, 50 Hz in Europe) and harmonics, its violin modes, its calibration lines; and its slow state."""
+        c = self.character.get(ifo)
+        if c is not None:
+            return c
+        r = random.Random("psd:" + ifo)
+        mains = 50.0 if ifo[0] in "VG" else 60.0
+        violin = {"H": 500.0, "L": 505.0, "V": 450.0, "K": 180.0, "G": 650.0}.get(ifo[0], r.uniform(300, 700))
+        lines = [(mains * k, 0.3, r.uniform(3, 40) / k) for k in (1, 2, 3, 4) if r.random() < (1.0 if k < 3 else 0.6)]
+        for k in (1, 2, 3):                                              # violin modes: a cluster of close lines, per harmonic
+            for _ in range(r.randint(2, 4)):
+                lines.append((violin * k * r.uniform(0.99, 1.01), 0.4 * k, r.uniform(5, 60) / k))
+        for _ in range(r.randint(3, 6)):                                 # calibration lines and stray lines of its own
+            lines.append((10 * (300 ** r.random()), 0.15, r.uniform(2, 30)))
+        bumps = [(10 * (200 ** r.random()), r.uniform(0.08, 0.25), r.uniform(0.3, 2.5)) for _ in range(r.randint(2, 4))]
+        c = dict(seis_f=r.uniform(14, 28), seis_p=r.uniform(6, 10), therm_f=r.uniform(35, 90), shot_f=r.uniform(250, 700),
+                 lines=lines, bumps=bumps, micro=0.0, scatter=0.0, scatter_on=False, wiggle=[r.uniform(0, 6.3) for _ in range(3)])
+        self.character[ifo] = c
+        return c
+
+    def spectrum_of(self, ifo, t0, glitches, n=256):
+        """The detector's noise spectrum at t0 (the power, 1/Hz, as float64: 1e-46 is below a float32) on n points,
+        log-spaced 10 Hz to 4096 Hz, as estimated from a few seconds of its data: its own shape (character_of); its
+        state now - the microseism rising and falling, scattered light coming and going, the lines breathing; the
+        glitches and waves of these seconds as excess power in their band; much higher while it is not locked;
+        and the scatter of an estimate from 8 averages (no smooth curve)."""
+        c = self.character_of(ifo)
+        # the slow state: the microseism's level (log, about +-1), scattered light switching on and off
+        c["micro"] = 0.98 * c["micro"] + random.gauss(0, 0.12)
+        if random.random() < (0.02 if not c["scatter_on"] else 0.04):
+            c["scatter_on"] = not c["scatter_on"]
+        c["scatter"] += ((1.0 if c["scatter_on"] else 0.0) - c["scatter"]) * 0.15
         floor = 4e-24 * 160.0 / max(1.0, self.reach[ifo]) * (1.0 - self.wander[ifo])
+        o = self.outage.get(ifo, (0, 0))
+        unlocked = o[0] <= t0 + 0.5 < o[1]
+        seis = math.exp(c["micro"])
+        recent = [g for g in glitches if t0 - 2 <= g["gps"] <= t0 + 1]
         out = []
         for i in range(n):
             f = 10.0 * (4096.0 / 10.0) ** (i / (n - 1))
-            v = floor * math.sqrt((30.0 / f) ** 16 + (60.0 / f) ** 4 + 1.0 + (f / 400.0) ** 2)
-            for line, width, height in ((60.0, 0.6, 30.0), (120.0, 0.8, 8.0), (505.0, 3.0, 60.0), (1010.0, 5.0, 25.0)):
-                v *= 1.0 + height * math.exp(-0.5 * ((f - line) / width) ** 2)
-            out.append((v * math.exp(random.gauss(0, 0.04))) ** 2)      # the power: the amplitude squared
+            lf = math.log(f)
+            v2 = (seis * (c["seis_f"] / f) ** c["seis_p"]) ** 2 + ((c["therm_f"] / f) ** 2) ** 2 + 1.0 + (f / c["shot_f"]) ** 2
+            for fb, wb, hb in c["bumps"]:
+                v2 *= 1.0 + hb * math.exp(-0.5 * ((lf - math.log(fb)) / wb) ** 2)
+            if c["scatter"] > 0.01:
+                # scattered light: a hump from 10 to 30-60 Hz whose reach follows the ground's motion
+                top = 25.0 + 20.0 * seis
+                v2 *= 1.0 + 40.0 * c["scatter"] * seis * max(0.0, 1.0 - f / top) ** 2
+            v = floor * math.sqrt(v2)
+            for k, (line, width, height) in enumerate(c["lines"]):
+                w = max(width, 0.012 * line)                         # at least about one bin wide
+                breathe = 1.0 + 0.4 * math.sin(t0 / (20.0 + 7 * k) + c["wiggle"][k % 3])
+                v *= 1.0 + height * breathe * math.exp(-0.5 * ((f - line) / w) ** 2)
+            for g in recent:
+                lo, hi = g["f"]
+                if lo * 0.8 <= f <= hi * 1.25:
+                    # a glitch or a wave in these seconds: excess power in its band, more as it is louder
+                    v *= 1.0 + min(30.0, 0.15 * math.sqrt(g.get("S", 20.0))) * (0.6 if g.get("wave") else 1.0)
+            if unlocked:
+                v *= 30.0 * (1.0 + (40.0 / f) ** 2)
+            out.append(v * v * random.gammavariate(8, 1 / 8.0))   # the power: the amplitude squared, as estimated
         return struct.pack("<%dd" % n, *out)
 
     def flags(self, ifo, t0):
@@ -1141,8 +1194,13 @@ class Mock(MiniRedis):
             if not waiting:
                 del self.coincs[first]
 
+    def alone(self, ifo, t0):
+        """No other detector's glitch in this second or the one before."""
+        return all(t0 - t >= 2 for other, t in self.last_glitch.items() if other != ifo)
+
     async def run(self):
         tick = 0
+        self.last_glitch = {}
         self.next_wave = self.gps0 + 10
         last_map = time.time()
         while True:
@@ -1163,13 +1221,15 @@ class Mock(MiniRedis):
                     glitches.append(info["glitch"])
                     entries.append((entry, info))
                     twin = dict(info, id=entry["id"])
-                elif random.random() < self.args.rate / 60.0:
+                elif random.random() < self.args.rate / 60.0 and (self.args.glitch_coinc > 0 or self.alone(ifo, t0)):
+                    self.last_glitch[ifo] = t0
                     entry, info = self.make_trigger(ifo, t0, kind=self.kind_spot is not None and random.random() < self.args.new_kind)
                     glitches.append(info["glitch"])
                     entries.append((entry, info))
                     # a glitch belongs to one detector: only a wave (an injection) is seen by several at the same
                     # time with the same shape. --glitch-coinc gives the chance one is copied to the next detector
-                    # (0 by default; an accidental coincidence, for testing the display)
+                    # (0 by default; an accidental coincidence, for testing the display). Otherwise none comes within
+                    # 2 s of another detector's glitch (its 1 s view spans two seconds): no coincidence by chance
                     if random.random() < self.args.glitch_coinc:
                         twin = dict(info, id=entry["id"])
                 # a train of blips: the blips due in this second, then perhaps a new train, in this detector alone
@@ -1202,8 +1262,7 @@ class Mock(MiniRedis):
                 kinds.append(("cwt", dict(t0=t0, t1=t0 + 1, rows=ROWS, cols=COLS, rgb=tile)))
                 kinds.append(("state", dict(t0=t0, dt=1 / 16, n=16, bits=self.flags(ifo, t0))))
                 kinds.append(("range", dict(t0=t0, dt=1, n=1, values=struct.pack("<f", self.range_of(ifo, t0)))))
-                if int(t0) % 4 == 0:
-                    kinds.append(("psd", dict(t0=t0, n=256, bytes=8, values=self.spectrum_of(ifo))))
+                kinds.append(("psd", dict(t0=t0, n=256, bytes=8, values=self.spectrum_of(ifo, t0, self.active[ifo]))))
                 for kind, fields in kinds:
                     sid = await self.xadd(kind + ":" + ifo, fields, STREAM_LEN)
                     self.zadd("index:%s:%s" % (kind, ifo), t0, sid)
@@ -1289,7 +1348,7 @@ async def main():
     ap.add_argument("--labels", action="store_true", help="say labels are taken (live:meta labels = 1; weber has 0)")
     ap.add_argument("--refit-after", type=int, default=1024, help="new glitches after which a refit is due (live:meta refit_after)")
     ap.add_argument("--refit-seconds", type=float, default=12.0, help="how long a refit takes (its progress is sent as `refit` events)")
-    ap.add_argument("--wave-every", type=float, default=0, help="seconds between injected gravitational waves, on average, seen by every detector (0: none)")
+    ap.add_argument("--wave-every", type=float, default=60, help="seconds between injected gravitational waves, on average, seen by every detector (0: none)")
     ap.add_argument("--channels", type=int, default=3, help="channels of the bands and planes of the wavelet tiles (3: the three betas; 6: six Q planes...)")
     ap.add_argument("--seed", type=int, default=None, help="the same glitches at the same times every run (for comparing screenshots)")
     ap.add_argument("--seconds", type=int, default=0, help="stop producing after this many seconds of data (0: never)")
