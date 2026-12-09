@@ -1204,8 +1204,13 @@ namespace Picmap
             return down;
         }
 
+        [Tooltip("Frames a second at most in Play, when nothing else caps them (no VSync, no target frame rate set): the map does not need more, and an uncapped Game view keeps the machine's fans going. 0: no cap.")]
+        public int frameRate = 60;
+
         void OnEnable()
         {
+            if (Application.isPlaying && frameRate > 0 && Application.targetFrameRate <= 0 && QualitySettings.vSyncCount == 0)
+                Application.targetFrameRate = frameRate;
             Close();                     // a script reload hands back half of the old state: start clean
             if (!openViewers.Contains(this)) openViewers.Add(this);
             stoodDown = false;

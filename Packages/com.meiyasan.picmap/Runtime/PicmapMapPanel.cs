@@ -24,6 +24,8 @@ namespace Picmap
         [Range(0.25f, 2f)] public float sharpness = 1f;
         [Tooltip("Times a second the map is drawn again at most while it moves.")]
         [Range(5f, 60f)] public float rate = 30f;
+        [Tooltip("Times a second it is drawn again while nothing seems to move (for what changes without saying so).")]
+        [Range(0.5f, 10f)] public float idleRate = 4f;
         [Tooltip("The groups' names beside them, as in the Game view.")]
         public bool names = true;
         [Tooltip("The row choosing the mapping and 2-D or 3-D, in the panel's top-left corner.")]
@@ -37,6 +39,7 @@ namespace Picmap
         readonly PicmapDraw draw = new PicmapDraw();
         bool due = true;
         float lastPaint = -1f;
+        Matrix4x4 lastView;                     // the camera's view when last drawn: drawn again when it moves
         // the corner's row: the mappings offered and where each choice was drawn
         readonly List<string> offered = new List<string>();
         Rect mappingRow, dimsRow;
@@ -74,7 +77,21 @@ namespace Picmap
         void Due() { due = true; }
         void OnRectTransformDimensionsChange() { due = true; }
 
-        void LateUpdate() { if (Application.isPlaying) { due = true; Paint(); } }
+        // in Play: drawn again when the camera moved (turning, a drag, a zoom), when the viewer said something
+        // changed, while work or arrivals are shown, and otherwise only now and then - not at every frame
+        void LateUpdate()
+        {
+            if (!Application.isPlaying) return;
+            PicmapViewer v = Viewer;
+            Camera cam = v != null ? v.ViewCamera : null;
+            if (cam != null)
+            {
+                Matrix4x4 view = cam.projectionMatrix * cam.worldToCameraMatrix;
+                if (view != lastView || v.LiveArriving || v.Busy(out _, out _)) due = true;
+                else if (Time.realtimeSinceStartup - lastPaint >= 1f / idleRate) due = true;
+            }
+            Paint();
+        }
 
 #if UNITY_EDITOR
         void EditorTick()
@@ -98,6 +115,7 @@ namespace Picmap
             if (lastPaint >= 0f && now - lastPaint < 1f / rate && now >= lastPaint) return false;
             lastPaint = now;
             due = false;
+            lastView = cam.projectionMatrix * cam.worldToCameraMatrix;
             Rect r = ((RectTransform)transform).rect;
             Canvas c = image.canvas;
             float pixels = sharpness * (c != null && c.renderMode != RenderMode.WorldSpace ? c.scaleFactor : 1f);
