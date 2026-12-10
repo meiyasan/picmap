@@ -115,8 +115,7 @@ namespace Picmap
                     return;
                 }
                 Undo.RecordObject(v, "Picmap data folder");
-                v.dataRoot = folder;
-                v.dataset = "";
+                v.UseData(folder, "");                 // (a start from zero ends with it)
                 EditorUtility.SetDirty(v);
                 v.Reload();
                 Refresh();
@@ -124,8 +123,7 @@ namespace Picmap
             if (v.dataRoot.Length > 0) m.AddItem(new GUIContent("The project's data folder"), false, () =>
             {
                 Undo.RecordObject(v, "Picmap data folder");
-                v.dataRoot = "";
-                v.dataset = "";
+                v.UseData("", "");
                 EditorUtility.SetDirty(v);
                 v.Reload();
                 Refresh();

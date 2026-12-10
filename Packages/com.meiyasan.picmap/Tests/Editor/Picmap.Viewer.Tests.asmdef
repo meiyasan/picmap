@@ -1,0 +1,10 @@
+{
+  "name": "Picmap.Viewer.Tests",
+  "rootNamespace": "Picmap.Tests",
+  "references": ["Picmap.Viewer", "Picmap.Viewer.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

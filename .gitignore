@@ -29,6 +29,14 @@ mono_crash.*.json
 /PicmapData/
 /PicmapData.download/
 /PicmapData_v3/
+# the datasets of the .picmap files opened here
+/PicmapOpened/
+# .picmap files, wherever they are made or dropped (large: shared some other way); one dragged into the Project
+# window is copied into Assets with a .meta
+*.picmap
+*.picmap.meta
+# (the package's own folder is named so too: kept)
+!/Packages/com.meiyasan.picmap/
 # the Asset Store tools as the toolkit's installer copies them in (taken out of this project on purpose)
 /Packages/com.unity.asset-store-tools/
 

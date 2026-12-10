@@ -249,6 +249,7 @@ namespace Picmap
         public override void OnInspectorGUI()
         {
             PicmapViewer v = (PicmapViewer)target;
+            PicmapPack.HandleDrop(new Rect(), v);          // a .picmap dropped anywhere on it is opened
             if (!PicmapMainWindow.Hosting) { PicmapMainWindow.Card(ShowSummary(v, v.Dataset), "Viewer"); return; }
             serializedObject.Update();
             // what was shown, to go back to if the maps a new choice needs are not made
@@ -473,6 +474,12 @@ namespace Picmap
 
             EditorGUILayout.Space();
             if (!string.IsNullOrEmpty(v.Error)) EditorGUILayout.HelpBox(v.Error, MessageType.Error);
+            if (v.DataMissing) DataMissingRow(v);
+            if (v.startEmpty && ds != null)
+            {
+                EditorGUILayout.HelpBox("Started from zero: the maps of " + ds.name + " stay, its own points are hidden. The live detections make the map.", MessageType.Info);
+                if (GUILayout.Button(new GUIContent("Back to the data", "The dataset's own points shown again; the live detections stay."))) ShowData(v);
+            }
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(ds != null ? ds.n + " items, " + v.Selection.Count + " selected" : "no dataset open", EditorStyles.miniLabel);
             if (EditorGUILayout.DropdownButton(new GUIContent("Actions"), FocusType.Passive, GUILayout.Width(80f)))
@@ -493,10 +500,58 @@ namespace Picmap
                     if (v.Tags.Count > 0) menu.AddItem(new GUIContent("Remove tags"), false, () => v.ClearTags());
                     if (ds.mode != "outreach") menu.AddItem(new GUIContent("Outreach"), v.Presenting, () => { if (v.Presenting) v.StopOutreach(); else v.StartOutreach(); });
                 }
+                menu.AddSeparator("");
+                menu.AddItem(new GUIContent("Open .picmap..."), false, () => OpenPack(v));
+                if (ds != null) menu.AddItem(new GUIContent("Export dataset as .picmap..."), false, () => EditorApplication.ExecuteMenuItem("Picmap/Export Dataset as .picmap..."));
+                // a start from zero needs a dataset open (its maps); it is ended from here with or without one
+                if (v.startEmpty) menu.AddItem(new GUIContent("Back to the data (the points shown again)"), false, () => ShowData(v));
+                else if (ds != null) menu.AddItem(new GUIContent("Start from zero (the maps, without the points)"), false, () => StartFromZero(v));
                 menu.AddItem(new GUIContent("Reload data"), false, () => v.Reload());
                 menu.ShowAsContext();
             }
             EditorGUILayout.EndHorizontal();
+        }
+
+        // the data folder named is not on this machine: the ways on (no start from zero: without maps there is
+        // nothing to place the live detections on)
+        static void DataMissingRow(PicmapViewer v)
+        {
+            EditorGUILayout.LabelField("A .picmap of the maps and values alone, without the pictures, is a few MB and is enough.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button(new GUIContent("Open a .picmap...", "Datasets whose maps are made, in one file, written on the machine that has them (Picmap > Export Dataset as .picmap...). Also dropped here."))) OpenPack(v);
+            if (GUILayout.Button(new GUIContent("Use the project's data", "The datasets in Assets/StreamingAssets/Picmap, which are in the repository.")))
+            {
+                Undo.RecordObject(v, "Picmap data");
+                bool there = !string.IsNullOrEmpty(v.dataset) && System.IO.Directory.Exists(System.IO.Path.Combine(Application.streamingAssetsPath, "Picmap", v.dataset));
+                v.UseData("", there ? v.dataset : "");
+                EditorUtility.SetDirty(v);
+            }
+            EditorGUILayout.EndHorizontal();
+        }
+
+        // the file panel, then the unpacking and its progress, after this pass of the Inspector, not inside it (as a
+        // drop is): a button calls it between two layout groups
+        static void OpenPack(PicmapViewer v)
+        {
+            EditorApplication.delayCall += () =>
+            {
+                string path = EditorUtility.OpenFilePanel("Open a .picmap", "", "picmap");
+                if (!string.IsNullOrEmpty(path)) PicmapPack.Open(path, v);
+            };
+        }
+
+        static void StartFromZero(PicmapViewer v)
+        {
+            Undo.RecordObject(v, "Picmap start from zero");
+            v.StartFromZero();
+            EditorUtility.SetDirty(v);
+        }
+
+        static void ShowData(PicmapViewer v)
+        {
+            Undo.RecordObject(v, "Picmap back to the data");
+            v.ShowData();
+            EditorUtility.SetDirty(v);
         }
     }
 }

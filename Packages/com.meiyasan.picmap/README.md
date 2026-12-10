@@ -472,6 +472,42 @@ Written by `tools/picmap_export.py` (see its header for the format): `index.json
 files: its maps in `maps/`, the feature spaces it keeps in `features/`, and its list in
 `mappings.json`.
 
+A data folder named in the viewer (its Data Root) but not on this machine - a copy of
+the project without its data, which is not in the repository - is said so in the
+Inspector, with two ways on: open a `.picmap` (one of the maps and values alone, without
+the pictures, is a few MB and is enough), or use the project's own data
+(`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
+so too (one dataset's own folder: name the folder above it).
+
+### A .picmap: maps already made, in one file
+
+**Picmap > Export Dataset as .picmap...** writes the open dataset into one file, to take
+to another machine and open there without computing anything again: a zip whose top
+is a small data folder - its `index.json` and the dataset's folder (its maps - the UMAP
+spaces made from its features, which cannot be made again without them - its values,
+ids and neighbours), with the dataset it is placed on (its `reference`) when there is
+one. Its pictures are put in only if asked: by default it is its maps and values alone
+(the Gravity Spy glitches: 8 MB instead of 1.1 GB), shown as points coloured by their
+values, with the live detections placed on them; the thumbnails, or the thumbnails and
+the full pictures, can be added.
+
+**Picmap > Open .picmap...**, a `.picmap` dropped on the viewer's Inspector or the Map
+window, or one double-clicked in the Project window, unpacks it into `PicmapOpened/`
+beside Assets (kept out of the repository; its `index.json` lists every dataset opened
+so) and shows it. Nothing already opened is touched until the whole file has been read:
+a cancel or a damaged file leaves it as it was. The same dataset opened again takes the
+pack's files and keeps the others it has there (maps made here, `mappings.json`, and its
+pictures while its items are the same ones: a pack of it made again with other items takes
+away the thumbnails it does not bring); a dataset it is placed on that is already there is
+kept as it is. Only plain folder names are taken from a `.picmap`, and nothing is written
+outside them.
+
+**Start from zero** (the viewer's Actions, with a dataset open) keeps the dataset's maps -
+the space a live source places its detections in - and hides its points and takes away the
+live ones so far: the live detections alone make the map, from the first one that comes.
+**Back to the data** shows its points again. The viewer's Start Empty field, under Other, is
+the same without taking the live points away: it only hides or shows the dataset's points.
+
 ### Adding a dataset, and a classifier (or any model) of your own
 
 Picmap knows nothing of any particular data: a dataset is items, a picture for each

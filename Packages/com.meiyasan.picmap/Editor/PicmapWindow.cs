@@ -105,6 +105,7 @@ namespace Picmap
                 GUILayout.Label(Application.isPlaying ? "Playing: Picmap is shown in the Game view." : "The viewer is not active.", EditorStyles.boldLabel);
                 return;
             }
+            if (PicmapPack.HandleDrop(new Rect(), viewer)) return;          // a .picmap dropped on the map is opened
             EditorGUI.DrawRect(new Rect(0f, 0f, position.width, position.height), Color.black);
             viewer.SetWindow(this);
             Event e = Event.current;
