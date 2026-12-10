@@ -91,9 +91,10 @@ namespace Picmap.Live
                 }
                 if (stream != null) Axis(d, lane, live.Manifest.Axis(stream));
                 // whose lane it is, in its corner; what it has not, in a word
-                float w = d.Size(group, PicmapFont.Title).x;
+                string named = live.DetectorName(group);
+                float w = d.Size(named, PicmapFont.Title).x;
                 d.Rect(new Rect(lane.x + 4f, lane.y + 3f, w + 10f, 19f), new Color(0f, 0f, 0f, 0.6f));
-                d.Text(new Rect(lane.x + 9f, lane.y + 4f, w + 4f, 18f), group, PicmapFont.Title, group == live.detector ? Color.white : Ink);
+                d.Text(new Rect(lane.x + 9f, lane.y + 4f, w + 4f, 18f), named, PicmapFont.Title, group == live.detector ? Color.white : Ink);
                 if (shown == 0) d.Text(new Rect(lane.x + w + 24f, lane.y + 6f, lane.width - w - 30f, 16f), stream == null ? "the source has no reference picture for it" : "none at this time", PicmapFont.Small, Dim);
             }
             LiveAxes.Time(d, plot, from, to, at);

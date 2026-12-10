@@ -140,7 +140,8 @@ namespace Picmap.Live
             GUILayout.Space(8);
             for (int k = 0; k < 3; k++)
             {
-                view.on[k] = GUILayout.Toggle(view.on[k], Planes[k], EditorStyles.miniButton, GUILayout.Width(66));
+                // (under its name in the Betas table when it changes it there)
+                view.on[k] = GUILayout.Toggle(view.on[k], live.ChannelName(k, Planes[k]), EditorStyles.miniButton, GUILayout.Width(66));
                 using (new EditorGUI.DisabledScope(!view.on[k]))
                     view.gain[k] = GUILayout.HorizontalSlider(view.gain[k], 0.25f, 4f, GUILayout.Width(44));
             }

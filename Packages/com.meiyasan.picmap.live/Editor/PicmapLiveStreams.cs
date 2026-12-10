@@ -244,7 +244,7 @@ namespace Picmap.Live
             kind = MessageType.Info;
             copy = "";
             bool open = live.State == LiveRedis.State.Open;
-            string got = open ? live.Mode + "  ·  " + string.Join(" ", live.Detectors) + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received" : "";
+            string got = open ? live.Mode + "  ·  " + string.Join(" ", live.SourceDetectors) + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received" : "";
             if (src == 2) return "";
             if (src == 0)
             {
@@ -262,7 +262,7 @@ namespace Picmap.Live
             if (!string.IsNullOrEmpty(live.tunnelTo))
             {
                 string there = live.tunnelTo + "'s port " + live.tunnelRemotePort;
-                if (open && live.Detectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + there + " through the tunnel, but nothing has come yet: is the producer there sending?"; }
+                if (open && live.SourceDetectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + there + " through the tunnel, but nothing has come yet: is the producer there sending?"; }
                 if (open) return "Receiving from " + there + " through the tunnel: " + got;
                 if (!LiveTunnel.Running(live.tunnelTo, live.port, live.tunnelRemotePort))
                 {
@@ -278,7 +278,7 @@ namespace Picmap.Live
                 kind = MessageType.Warning;
                 return "The tunnel to " + live.tunnelTo + " is open, but nothing answers at " + there + (live.Problem.Length > 0 ? " (" + live.Problem + ")" : "") + ". Is the producer running there?";
             }
-            if (open && live.Detectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + at + ", but nothing has come yet: is the producer sending?"; }
+            if (open && live.SourceDetectors.Count == 0) { kind = MessageType.Warning; return "Connected to " + at + ", but nothing has come yet: is the producer sending?"; }
             if (open) return "Receiving from " + at + ": " + got;
             kind = MessageType.Warning;
             if (Local(live.host))
@@ -359,7 +359,7 @@ namespace Picmap.Live
             int n = live.Detectors.Count, late = 0;
             foreach (string ifo in live.Detectors)
                 foreach (string k in new[] { "strain:", "cwt:" }) { float a = live.Age(k + ifo); if (a < 0f || a >= 10f) late++; }
-            string holds = n == 0 ? "none yet" : string.Join(" ", live.Detectors) + "  ·  " + (late == 0 ? "all arriving" : late + " late or missing");
+            string holds = n == 0 ? "none yet" : live.DetectorNames(string.Join(" ", live.Detectors)) + "  ·  " + (late == 0 ? "all arriving" : late + " late or missing");
             if (!PicmapStyle.Section("live.streams", "Streams", holds, "Each detector's streams: when each last came, the detector's state, how far behind and how fast the producer works.")) return;
             if (n == 0) GUILayout.Label("Nothing has come yet.", EditorStyles.miniLabel);
             else

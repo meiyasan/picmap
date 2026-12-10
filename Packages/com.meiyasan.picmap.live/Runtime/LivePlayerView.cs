@@ -25,7 +25,7 @@ namespace Picmap.Live
         public static string StateText(PicmapLive live)
         {
             string what = live.Following ? (live.Silent ? PicmapLive.SilenceText(live.Silence) : "live") : live.Playing ? "playing ×" + live.Speed : "paused";
-            return live.detector + "  ·  " + what + "  ·  GPS " + (double.IsNaN(live.Cursor) ? "-" : live.Cursor.ToString("0.00")) +
+            return live.DetectorName(live.detector) + "  ·  " + what + "  ·  GPS " + (double.IsNaN(live.Cursor) ? "-" : live.Cursor.ToString("0.00")) +
                    (live.Following || double.IsNaN(live.Cursor) ? "" : "  ·  " + (live.Cursor - live.store.Newest).ToString("0.0") + " s");
         }
 
@@ -58,11 +58,14 @@ namespace Picmap.Live
             for (int i = 0; i < n; i++)
             {
                 ifos[i] = live.Detectors[i];
-                ifoButtons[i] = new Rect(x, y, 34f, H);
+                // (under its name in the Detectors table: as wide as it needs)
+                string name = live.DetectorName(ifos[i]);
+                float bw = Mathf.Max(34f, d.Size(name, PicmapFont.BoldCentre).x + 10f);
+                ifoButtons[i] = new Rect(x, y, bw, H);
                 bool on = live.detector == ifos[i];
                 Button(d, ifoButtons[i], on, ifoButtons[i].Contains(at), true);
-                d.Text(ifoButtons[i], ifos[i], PicmapFont.BoldCentre, on ? Color.white : Ink);
-                x += 34f + 2f;
+                d.Text(ifoButtons[i], name, PicmapFont.BoldCentre, on ? Color.white : Ink);
+                x += bw + 2f;
             }
             x += Gap;
 

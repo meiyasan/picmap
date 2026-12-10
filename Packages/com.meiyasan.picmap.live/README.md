@@ -55,7 +55,18 @@ these sections:
 - **Built-in Test Stream:** start / stop, its options and its log.
 - **Streams:** each detector's streams and when each last came.
 - **Map:** the version, new events towards the next refit, a refit under way, and **Refit now**.
-- Picmap Live's own settings: Player, Zoom and scales, State vector, Placing, Encoder.
+- Picmap Live's own settings: Player, Detectors, Betas, Zoom and scales, State vector, Placing, Encoder.
+  **Detectors** and **Betas** are the switches over the time series, a row each, saved with the scene: a
+  detector's name, the stream group it shows, shown or not, its place; a channel's (a beta's) name, the channel
+  of the series and the pictures it stands for, its colour, shown or not. Nothing set there: the source's own,
+  every detector it announces and every channel it sends; one it announces later gets a row of its own, and a
+  row whose stream is no longer sent says so. A name or a colour not changed there (an empty name, or one the
+  same as the source's) stays the source's own: it follows the source, and the row when it is bound to another
+  stream or channel. A detector left out there is left out everywhere: its lanes, its switch, its detections in
+  the lists, the counts, the Score and on the map. **Reset** goes back to the source's own.
+  The channels' own names are the manifest's. A source that names none but gives its wavelet betas in
+  `live:meta` (`cwt.betas`, one per plane) has its planes and series named after them (β=4, β=40, β=400), where
+  they used to read β=3, β=30, β=300 whatever its betas; with no betas, or not one per plane, they read as before.
 The time series and the player are a window of their own, **Picmap > Live > Traces** (also the Player section's Traces button).
 
 **What a source's streams are** comes from its manifest, the Redis hash `picmap:manifest`: one field per

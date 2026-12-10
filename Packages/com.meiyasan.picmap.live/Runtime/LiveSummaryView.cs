@@ -20,7 +20,15 @@ namespace Picmap.Live
         /// <summary>Detectors left out of the counts and the list (shared with the screen's own switches).</summary>
         [NonSerialized] public List<string> hide;
 
-        bool Hidden(LiveTrigger t) { return hide != null && hide.Contains(t.ifo); }
+        // (and the detectors Picmap Live's Detectors table leaves out: the one last drawn for, else the one shown;
+        // one found by several at once only when each of them is left out)
+        bool Hidden(LiveTrigger t)
+        {
+            PicmapLive live = drawnFor != null ? drawnFor : PicmapLive.Current;
+            return live != null ? live.Hides(t.ifo, hide) : LiveEntries.LeftOut(t.ifo, hide);
+        }
+
+        [NonSerialized] PicmapLive drawnFor;
 
         // What the list is restricted to: the classes pressed in "By class" (several; none: all), and one of the
         // large numbers pressed (a kind of thing, "common", "novel"; null: all). Pressed again: off.
@@ -83,11 +91,12 @@ namespace Picmap.Live
             // (no ground of its own: the panel's, the block's colour)
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
+            drawnFor = live;
             if (compact) { Compact(live, d, area, pointer); return; }
             bool roomy = area.height >= 330f;
 
             // the source and the time, in two lines
-            string ifos = live.Detectors.Count > 0 ? string.Join(" ", live.Detectors) : "no detector yet";
+            string ifos = live.Detectors.Count > 0 ? live.DetectorNames(string.Join(" ", live.Detectors)) : "no detector yet";
             bool open = live.source == PicmapLive.Source.Archive || live.State == LiveRedis.State.Open;
             d.Text(new Rect(x, y, w, 18f), "Live  ·  " + ifos, PicmapFont.Title, Ink);
             string link = live.source == PicmapLive.Source.Archive ? "archive" : open ? live.Mode + "  ·  " + (live.Received / 1048576.0).ToString("0.0") + " MB received" : "connecting to " + live.host + ":" + live.port;
@@ -99,19 +108,9 @@ namespace Picmap.Live
             d.Text(new Rect(x, y, w, Row), (double.IsNaN(newest) ? "waiting for data" : "GPS " + newest.ToString("0") + "  ·  " + Duration(kept) + " kept") + where, PicmapFont.Small, Dim);
             y += Row + 4f;
 
-            // the headline numbers
-            int found = 0, novel = 0, coinc = 0, confident = 0;
+            // the headline numbers (of the detectors shown, as the list)
             var byClass = new Dictionary<string, int>();
-            foreach (LiveTrigger t in s.Triggers)
-            {
-                found++;
-                if (t.novel) novel++;
-                if (t.coinc.Count > 0) coinc++;
-                if (t.p >= 0.5) confident++;
-                string c = ClassOf(t);
-                if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
-                byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
-            }
+            Headline(s.Triggers, Hidden, byClass, out int found, out int novel, out int coinc, out int confident);
             double worst = double.NaN;
             foreach (string ifo in live.Detectors) { double wk = live.Work(ifo); if (!double.IsNaN(wk) && (double.IsNaN(worst) || wk > worst)) worst = wk; }
             bool keeps = !double.IsNaN(worst) && worst > 0 && worst < 1;
@@ -140,6 +139,26 @@ namespace Picmap.Live
             float listW = both ? w * 0.6f - 8f : w;
             List(live, d, new Rect(x, y, listW, bottom - y), pointer);
             if (both) Clusters(live, d, byClass, new Rect(x + w * 0.6f + 8f, y, w * 0.4f - 8f, bottom - y));
+        }
+
+        /// <summary>The full view's headline numbers, of the detections `leftOut` does not leave out (null: all): how
+        /// many were found, how many are novel, found in several groups at once, of a class at 50 % or more; and
+        /// `byClass`, how many of each class (a train of blips once, as one Repeating Blips).</summary>
+        public static void Headline(IEnumerable<LiveTrigger> triggers, Predicate<LiveTrigger> leftOut, Dictionary<string, int> byClass,
+            out int found, out int novel, out int coinc, out int confident)
+        {
+            found = novel = coinc = confident = 0;
+            foreach (LiveTrigger t in triggers)
+            {
+                if (leftOut != null && leftOut(t)) continue;
+                found++;
+                if (t.novel) novel++;
+                if (t.coinc.Count > 0) coinc++;
+                if (t.p >= 0.5) confident++;
+                string c = ClassOf(t);
+                if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
+                if (byClass != null) byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
+            }
         }
 
         // The essentials: what is found, counted by what it is, the list, and the classes beside it. Only the
@@ -274,7 +293,7 @@ namespace Picmap.Live
                 Rect line = new Rect(gx - 4f, gy, colW + 8f, GroupRow);
                 if (pointer.HasValue && line.Contains(pointer.Value)) d.Rect(line, new Color(1f, 1f, 1f, 0.06f));
                 d.Rect(new Rect(gx, gy + 5f, 10f, 10f), colours[k]);
-                d.Text(new Rect(gx + 16f, gy, 44f, GroupRow), ifo, PicmapFont.Title, off ? Off : Ink);
+                d.Text(new Rect(gx + 16f, gy, 44f, GroupRow), live.DetectorName(ifo), PicmapFont.Title, off ? Off : Ink);
                 d.Text(new Rect(gx + Head, gy + 2f, wordW + 4f, GroupRow), words[k], PicmapFont.Small, colours[k]);
                 float tx = gx + Head + wordW + Space;
                 d.Text(new Rect(tx, gy + 2f, Mathf.Max(0f, gx + colW - tx), GroupRow), brief ? shorts[k] : tails[k], PicmapFont.SmallTopRight, off ? Off : Dim);
@@ -338,11 +357,11 @@ namespace Picmap.Live
                 d.Text(new Rect(row.x + 14f, row.y, 58f, Row), when, PicmapFont.Small, Dim);
                 // where: the detector that found it, then (dim) the others that saw it at the same time
                 // (a coincidence still waiting: the detectors it waits for, with "?"; with a time-shifted one: not physical)
-                string also = live.store.Also(t);
+                string also = live.DetectorNames(live.store.Also(t));
                 List<string> awaited = live.AwaitedBy(live.store.CoincOf(t));
                 bool physical = live.Physical(t);
-                d.Text(new Rect(row.x + 72f, row.y, 26f, Row), t.ifo, PicmapFont.Small, Ink);
-                string with = (also.Length > 0 ? "+ " + also : "") + (awaited.Count > 0 ? " " + string.Join(" ", awaited) + "?" : "") + (!physical ? " (shifted)" : "");
+                d.Text(new Rect(row.x + 72f, row.y, 26f, Row), live.DetectorNames(t.ifo), PicmapFont.Small, Ink);
+                string with = (also.Length > 0 ? "+ " + also : "") + (awaited.Count > 0 ? " " + live.DetectorNames(string.Join(" ", awaited)) + "?" : "") + (!physical ? " (shifted)" : "");
                 if (with.Length > 0) d.Text(new Rect(row.x + 98f, row.y, 74f, Row), Cut(d, with.Trim(), 74f), PicmapFont.Small, physical ? Dim : Off);
                 // what it is, and its band at the right, before how sure
                 float nameX = row.x + 176f, bandW = 82f, nameW = row.xMax - 52f - bandW - 6f - nameX;

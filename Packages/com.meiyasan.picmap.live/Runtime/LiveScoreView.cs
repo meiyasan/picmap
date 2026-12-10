@@ -7,8 +7,9 @@ namespace Picmap.Live
     /// <summary>
     /// The score, for a room to watch: how many were found since the last Reset, how fast, how many novel or
     /// seen in several groups at once, and by class, the most found first; how the processing keeps up. Each
-    /// is counted once, when it arrives after the Reset, and stays counted when the store lets it go. Its words
-    /// are the scene's (`title`, `reset`) or the source's (its nouns); none is Picmap's own.
+    /// is counted once, when it arrives after the Reset, and stays counted when the store lets it go; those of a
+    /// detector the Detectors table leaves out are not shown while it does. Its words are the scene's (`title`,
+    /// `reset`) or the source's (its nouns); none is Picmap's own.
     /// </summary>
     [Serializable]
     public class LiveScoreView : LiveView
@@ -26,7 +27,7 @@ namespace Picmap.Live
         static readonly Color Good = new Color(0.42f, 0.86f, 0.52f);
         static readonly Color Bad = new Color(0.98f, 0.5f, 0.38f);
 
-        sealed class Counted { public string cls; public bool novel, coinc; }
+        sealed class Counted { public string cls, ifo; public bool novel, coinc; }
 
         [NonSerialized] Dictionary<string, Counted> counted;
         [NonSerialized] double since = double.NaN;             // GPS of the Reset; NaN: from the first data
@@ -34,13 +35,14 @@ namespace Picmap.Live
         [NonSerialized] Rect button;
         [NonSerialized] bool wasReset;
 
-        /// <summary>How many were counted since the last Reset.</summary>
-        public int Found { get { return counted != null ? counted.Count : 0; } }
+        /// <summary>How many were counted since the last Reset (as last drawn: of the detectors shown).</summary>
+        public int Found { get; private set; }
 
         /// <summary>Counting starts again from now.</summary>
         public void Reset(PicmapLive live)
         {
             counted = new Dictionary<string, Counted>();
+            Found = 0;
             since = live != null ? live.store.Newest : double.NaN;
             sinceClock = DateTime.UtcNow;
             wasReset = true;
@@ -56,6 +58,7 @@ namespace Picmap.Live
                 if (!double.IsNaN(since) && t.gps < since) continue;
                 if (!counted.TryGetValue(t.id, out Counted c)) counted[t.id] = c = new Counted();
                 c.cls = string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls;
+                c.ifo = t.ifo;
                 c.novel = t.novel;
                 c.coinc = t.coinc.Count > 0;
             }
@@ -73,14 +76,20 @@ namespace Picmap.Live
             d.Text(button, reset, PicmapFont.BoldCentre, Ink);
             y += 26f;
 
-            int found = counted.Count, novel = 0, coinc = 0;
+            // (those of a detector the Detectors table leaves out: not shown, as everywhere else; counted still, for
+            // when it is shown again)
+            int found = 0, novel = 0, coinc = 0;
             var byClass = new Dictionary<string, int>();
+            bool leaves = live.HidesAny;
             foreach (Counted c in counted.Values)
             {
+                if (leaves && live.Hides(c.ifo)) continue;
+                found++;
                 if (c.novel) novel++;
                 if (c.coinc) coinc++;
                 byClass[c.cls] = byClass.TryGetValue(c.cls, out int n) ? n + 1 : 1;
             }
+            Found = found;
             double minutes = (DateTime.UtcNow - sinceClock).TotalMinutes;
             double worst = double.NaN;
             foreach (string ifo in live.Detectors) { double wk = live.Work(ifo); if (!double.IsNaN(wk) && (double.IsNaN(worst) || wk > worst)) worst = wk; }

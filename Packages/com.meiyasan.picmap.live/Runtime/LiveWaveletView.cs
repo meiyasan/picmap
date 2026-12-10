@@ -52,7 +52,7 @@ namespace Picmap.Live
             if (mode == 0) LiveView(live, d, pointer);
             else SelectedViews(live, d);
             // whose picture this is: the detector's name, at the top left over everything
-            string who = live.detector ?? "";
+            string who = live.DetectorName(live.detector);
             if (who.Length > 0)
             {
                 float w = d.Size(who, PicmapFont.Title).x;
@@ -63,13 +63,22 @@ namespace Picmap.Live
 
         List<KeyValuePair<Rect, string>> Boxes() { return boxesDrawn ?? (boxesDrawn = new List<KeyValuePair<Rect, string>>()); }
 
-        // the betas drawn: -1 for the one picture of them together, else each beta switched on, a plane each
+        // the betas drawn: -1 for the one picture of them together, else each beta switched on (and shown by the
+        // Betas table), a plane each
         int[] Shown(PicmapLive live)
         {
             if (!live.cwtSplit) return new[] { -1 };
             var ks = new List<int>();
-            for (int k = 0; k < 3; k++) if (on[k]) ks.Add(k);
+            for (int k = 0; k < 3; k++) if (on[k] && live.ChannelShown(k)) ks.Add(k);
             return ks.ToArray();
+        }
+
+        // the betas switched on here that the Betas table shows
+        bool[] OnShown(PicmapLive live)
+        {
+            var now = new bool[on.Length];
+            for (int k = 0; k < on.Length; k++) now[k] = on[k] && live.ChannelShown(k);
+            return now;
         }
 
         void LiveView(PicmapLive live, PicmapDraw d, Vector2? pointer)
@@ -78,14 +87,15 @@ namespace Picmap.Live
             if (double.IsNaN(end)) { LiveCwtPicture.Switch(d, plot, live.cwtSplit); return; }
             double span = end - start;
             int[] ks = Shown(live);
+            bool[] lit = OnShown(live);
             Rect[] planes = LiveCwtPicture.Planes(plot, ks.Length);
             for (int i = 0; i < ks.Length; i++)
             {
-                Texture2D pic = picture[i].Build(live, live.detector, start, end, on, gain, out Rect uv, ks[i]);
+                Texture2D pic = picture[i].Build(live, live.detector, start, end, lit, gain, out Rect uv, ks[i]);
                 d.Picture(planes[i], pic, uv, false);
             }
             live.SourceBand(live.detector, out double lo, out double hi);            // the pictures' band: 1 Hz to fs/2
-            for (int i = 0; i < ks.Length; i++) { LiveAxes.Frequency(d, planes[i], lo, hi); if (ks[i] >= 0) LiveCwtPicture.PlaneName(d, planes[i], LiveCwtPicture.PlaneNameOf(live, live.detector, ks[i]), LiveCwtPicture.Hues[ks[i]]); }
+            for (int i = 0; i < ks.Length; i++) { LiveAxes.Frequency(d, planes[i], lo, hi); if (ks[i] >= 0) LiveCwtPicture.PlaneName(d, planes[i], LiveCwtPicture.PlaneNameOf(live, live.detector, ks[i]), LiveCwtPicture.HueOf(live, ks[i], 3)); }
             LiveAxes.Time(d, plot, start, end, double.IsNaN(live.Cursor) ? end : live.Cursor);
             Rect pl0 = plot;
             Func<double, float> X = t => pl0.x + (float)((t - start) / span) * pl0.width;
@@ -118,7 +128,8 @@ namespace Picmap.Live
                         Boxes().Add(new KeyValuePair<Rect, string>(box, t.id));
                         Dashed(d, box, chosen ? Color.white : new Color(1f, 0.85f, 0.3f, live.Passes(t) ? 0.95f : 0.3f));
                         if (i != 0) continue;
-                        string text = t.Label + " | " + (t.p * 100).ToString("0.0") + "%" + (live.store.Also(t).Length > 0 ? "  also " + live.store.Also(t) : "");
+                        string also = live.DetectorNames(live.store.Also(t));
+                        string text = t.Label + " | " + (t.p * 100).ToString("0.0") + "%" + (also.Length > 0 ? "  also " + also : "");
                         Vector2 size = d.Size(text, PicmapFont.Bold);
                         Rect lr = new Rect(box.x, Mathf.Max(pl.y + 1, box.y - 17), size.x + 6, 16);       // kept inside the picture
                         d.Rect(lr, new Color(0, 0, 0, 0.75f));
@@ -191,7 +202,7 @@ namespace Picmap.Live
                         d.Picture(r, v, new Rect(0, 0, 1, 1), false, tint);
                     }
                     else d.Text(new Rect(r.x + 4, r.y + 4, r.width - 8, 18), state == "loading" ? "loading..." : state, PicmapFont.Small, PicmapDraw.Own);
-                    if (k == 0 && ks[j] >= 0) LiveCwtPicture.PlaneName(d, r, LiveCwtPicture.PlaneNameOf(live, live.detector, ks[j]), LiveCwtPicture.Hues[ks[j]]);
+                    if (k == 0 && ks[j] >= 0) LiveCwtPicture.PlaneName(d, r, LiveCwtPicture.PlaneNameOf(live, live.detector, ks[j]), LiveCwtPicture.HueOf(live, ks[j], 3));
                     if (j == ks.Length - 1) d.Text(new Rect(r.x, r.yMax + 2, side, 16), Views[k] + " s", PicmapFont.SmallCentre, PicmapDraw.Own);
                 }
             }

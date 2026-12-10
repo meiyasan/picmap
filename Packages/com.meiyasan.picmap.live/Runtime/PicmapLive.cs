@@ -49,6 +49,10 @@ namespace Picmap.Live
         [Range(1f, 60f)] public float keptPictureMinutes = 5f;
         [Tooltip("The detector shown in the player, the traces and the wavelet picture: one at a time, each is one R, G, B picture.")]
         public string detector = "H1";
+        [Tooltip("The detectors shown, a row each: the name it is shown under, the source's group it shows, shown or not, in the order of their switches. Empty: every detector the source announces, in its order, under its own name; one it announces that no row shows gets a row of its own.")]
+        public List<LiveDetectorEntry> detectorEntries = new List<LiveDetectorEntry>();
+        [Tooltip("The channels' switches (the betas), a row each: the name it is shown under, the channel of the series and the pictures it stands for, its colour, shown or not. Empty: every channel the source sends, under the source's names, red, green and blue for three.")]
+        public List<LiveChannelEntry> channelEntries = new List<LiveChannelEntry>();
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
         [Range(0.1f, 64f)] public float window = 8f;
         [Header("Zoom")]
@@ -208,7 +212,185 @@ namespace Picmap.Live
         bool archiveProprietary;
         string archiveRead;
         Source sourceUsed = (Source)(-1);
-        public IReadOnlyList<string> Detectors { get { return ifos; } }
+        /// <summary>The groups the source announces (live:meta's `ifos`; an archive's, from its triggers, sorted), in
+        /// its order, before the Detectors table: what its rows are bound to.</summary>
+        public IReadOnlyList<string> SourceDetectors { get { return ifos; } }
+
+        /// <summary>The detectors shown, in the Detectors table's order: each the source's group a row shows (its data
+        /// are kept and read under that group). No row kept: every group the source announces, in its order.</summary>
+        public IReadOnlyList<string> Detectors { get { Resolve(); return tables.Shown; } }
+
+        /// <summary>The groups a row of the Detectors table can show: those the source announces, then any other its
+        /// manifest's streams belong to.</summary>
+        public IReadOnlyList<string> DetectorGroups { get { Resolve(); return tables.Groups; } }
+
+        /// <summary>The name a group is shown under: its row's in the Detectors table, else its own.</summary>
+        public string DetectorName(string group) { Resolve(); return tables.Name(group); }
+
+        /// <summary>A text of groups ("H1 + L1", "H1,L1", "L1 V1") with each put under its name in the Detectors table.</summary>
+        public string DetectorNames(string text) { Resolve(); return tables.Names(text); }
+
+        /// <summary>Whether a detection found by `ifo` is left out: its group's row in the Detectors table is not
+        /// shown (its lanes, its switch and its detections, everywhere), or `also` leaves it out (a screen's own
+        /// switches). One found by several groups at once ("a,b"): only when each of them is.</summary>
+        public bool Hides(string ifo, ICollection<string> also = null) { Resolve(); return tables.Hides(ifo, also); }
+
+        /// <summary>True when the Detectors table leaves some detector out.</summary>
+        public bool HidesAny { get { Resolve(); return tables.HidesAny; } }
+
+        /// <summary>The Detectors table as it stands (copies of its rows): the rows kept, then a row for each group the
+        /// source announces that none shows. `notes`, when given: for each row why it shows nothing ("" when it does).</summary>
+        public List<LiveDetectorEntry> DetectorTable(List<string> notes = null)
+        {
+            Resolve();
+            return tables.DetectorTable(detectorEntries, ifos, notes);
+        }
+
+        /// <summary>How many channels the detectors' series and pictures hold: the first detector shown's planes (3
+        /// until one comes).</summary>
+        public int ChannelCount { get { Resolve(); return tables.ChannelCount; } }
+
+        /// <summary>The channels' switches in the Betas table's order: each row shown, its name and colour filled in.</summary>
+        public IReadOnlyList<LiveChannelEntry> ChannelEntries { get { Resolve(); return tables.ShownChannels; } }
+
+        /// <summary>The Betas table as it stands (copies of its rows): the rows kept, then a row for each channel the
+        /// source sends that none stands for. `notes`, when given: for each row why it shows nothing ("" when it does).</summary>
+        public List<LiveChannelEntry> ChannelTable(List<string> notes = null)
+        {
+            Resolve();
+            return tables.ChannelTable(channelEntries, notes);
+        }
+
+        /// <summary>The source's own names of the Betas table's channels (the first detector shown's).</summary>
+        public IReadOnlyList<string> ChannelDefaults { get { Resolve(); return tables.ChannelDefaults; } }
+
+        /// <summary>Whether the Betas table shows a channel (by its place, 0 the first); one past the table: shown.</summary>
+        public bool ChannelShown(int channel) { Resolve(); return tables.ChannelShown(channel); }
+
+        /// <summary>A channel's name: its row's in the Betas table when it was changed there, else `otherwise` (the
+        /// source's, as the place it is drawn in names it).</summary>
+        public string ChannelName(int channel, string otherwise)
+        {
+            Resolve();
+            return tables.ChannelName(channel) ?? otherwise;
+        }
+
+        /// <summary>A channel's colour: its row's in the Betas table when it was changed there, else `otherwise`.</summary>
+        public Color ChannelColour(int channel, Color otherwise) { Resolve(); return tables.ChannelColour(channel, otherwise); }
+
+        /// <summary>True when the Betas table changes some channel's colour (the pictures are then drawn in them).</summary>
+        public bool ChannelColoursChanged { get { Resolve(); return tables.HuesChanged; } }
+
+        /// <summary>A channel's name as the source gives it: the stream's own in the manifest (the wavelet tiles' for
+        /// the pictures, the bands' for the series), else live:meta's betas, else LiveManifest.DefaultChannels.</summary>
+        public string SourceChannelName(string ifo, int channel, bool series)
+        {
+            int n = series ? store.Channels(ifo) : store.Planes(ifo);
+            string stream = series ? "bands:" + ifo : Manifest.StreamOf("tiles", ifo);
+            List<string> names = LiveEntries.ChannelNames(Manifest.Channels(stream), betas, n, series);
+            return channel >= 0 && channel < names.Count ? names[channel] : "channel " + (channel + 1);
+        }
+
+        /// <summary>Counts each change of what the tables resolve to (a row changed, the source announced other groups
+        /// or channels, other names): what is built from them is built again. live:meta and the manifest read again
+        /// alike leave it as it is.</summary>
+        public int TablesVersion { get { Resolve(); return tables.Version; } }
+
+        /// <summary>The tables as resolved, in a few words (the groups shown and their names, the channels' switches):
+        /// what changes when the switches are to be made again.</summary>
+        public string TablesKey { get { Resolve(); return tables.Key; } }
+
+        // -- the tables resolved: again when what they depend on may have changed (the groups announced and live:meta,
+        // the manifest, the rows kept, the first group's planes), looked at whenever they are read ------------------
+        readonly LiveTables tables = new LiveTables();
+        readonly List<double> betas = new List<double>();             // live:meta's cwt betas
+        int announced;                                                // counts each time the groups announced (or live:meta) are read
+        int tablesSig = int.MinValue;
+        LiveManifest tablesManifest;
+        Func<string, List<string>> planeNames;
+
+        void Resolve()
+        {
+            LiveManifest m = Manifest;
+            string first = tables.Shown.Count > 0 ? tables.Shown[0] : null;
+            int sig;
+            unchecked
+            {
+                sig = ((17 + announced) * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(m)) * 31 + store.Planes(first);
+                sig = sig * 31 + (first ?? "").GetHashCode();
+                if (detectorEntries != null)
+                {
+                    sig = sig * 31 + detectorEntries.Count;
+                    foreach (LiveDetectorEntry e in detectorEntries)
+                        if (e != null) sig = ((sig * 31 + (e.name ?? "").GetHashCode()) * 31 + (e.group ?? "").GetHashCode()) * 31 + (e.shown ? 1 : 2);
+                }
+                if (channelEntries != null)
+                {
+                    sig = sig * 31 + channelEntries.Count;
+                    foreach (LiveChannelEntry e in channelEntries)
+                        if (e != null) sig = (((sig * 31 + (e.name ?? "").GetHashCode()) * 31 + e.channel) * 31 + e.colour.GetHashCode()) * 31 + (e.shown ? 1 : 2);
+                }
+            }
+            if (sig == tablesSig && ReferenceEquals(m, tablesManifest)) return;
+            tablesSig = sig;
+            tablesManifest = m;
+            // (made again even when nothing changed: its version goes up only when what it resolves to does)
+            if (planeNames == null) planeNames = PlaneNames;
+            tables.Resolve(detectorEntries, ifos, m, channelEntries, planeNames);
+            // the detector shown is one of those shown
+            if (tables.Shown.Count > 0 && !Contains(tables.Shown, detector)) detector = tables.Shown[0];
+        }
+
+        // the source's names of a group's planes: its tiles stream's in the manifest, else live:meta's betas, else
+        // the usual ones (no group shown yet: the betas, else the usual three)
+        List<string> PlaneNames(string ifo)
+        {
+            LiveManifest m = Manifest;
+            return LiveEntries.ChannelNames(ifo != null ? m.Channels(m.StreamOf("tiles", ifo)) : null, betas, store.Planes(ifo), false);
+        }
+
+        /// <summary>What keeps the detections of the detectors the Detectors table leaves out off the map: given to
+        /// the viewer (its liveItemShown) when nothing else is. A PicmapLiveHud gives its own in its place, which
+        /// leaves them out too, with its own switches.</summary>
+        public Predicate<string> MapShown { get { if (mapShown == null) mapShown = ShownOnMap; return mapShown; } }
+        Predicate<string> mapShown;
+        int mapToldFor = -1;          // the tables' version the map was last told of
+        bool mapHid;                  // whether the tables left some detector out then
+
+        // (asked for each detection on the map when it is sorted again: nothing resolved here)
+        bool ShownOnMap(string id)
+        {
+            if (!tables.HidesAny) return true;
+            LiveTrigger t = store.Trigger(id);
+            return t == null || !tables.Hides(t.ifo);
+        }
+
+        // the map told which detections it leaves out, with this one's choice when no other is given; again when the
+        // tables change. The panels are told too when the tables change without a word (an Undo or a Redo of an edit
+        // in the Inspector: only the Inspector's own edits say so)
+        [NonSerialized] int tablesSaid = -1;
+        void TellMap()
+        {
+            int now = TablesVersion;
+            if (now != tablesSaid)
+            {
+                bool first = tablesSaid < 0;
+                tablesSaid = now;
+                if (!first && Changed != null) Changed();
+            }
+            PicmapViewer v = Viewer;
+            if (v == null) return;
+            if (v.liveItemShown == null) { v.liveItemShown = MapShown; mapToldFor = -1; mapHid = false; }
+            if (!ReferenceEquals(v.liveItemShown, mapShown)) return;
+            int version = TablesVersion;
+            if (version == mapToldFor) return;
+            // (sorted again when it leaves some out, or left some out before)
+            bool hides = tables.HidesAny;
+            if (hides || mapHid) v.RefilterLive();
+            mapToldFor = version;
+            mapHid = hides;
+        }
+
         public IReadOnlyList<string> Classes { get { return classes; } }
         public string ReferenceMap { get { return referenceMap; } }
         public string ReferenceCollection { get { return referenceCollection; } }
@@ -473,7 +655,12 @@ namespace Picmap.Live
 #endif
             link.Stop();
             hostUsed = null;
-            if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
+            if (Viewer != null)
+            {
+                Viewer.ClearLive();
+                Viewer.fullPictureFetch = null;
+                if (mapShown != null && ReferenceEquals(Viewer.liveItemShown, mapShown)) Viewer.liveItemShown = null;
+            }
             store.Clear();
             asked.Clear();
             waiting.Clear();
@@ -520,6 +707,7 @@ namespace Picmap.Live
                 Viewer.BackgroundTask = refitStage.Length > 0 || refitAsked ? "Updating the map" : "";
                 Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
             }
+            TellMap();
             float now = Time.realtimeSinceStartup, dt = Mathf.Clamp(now - lastTick, 0f, 0.25f);
             // the newest time, running with the clock between the seconds that arrive (they come one at a time)
             if (double.IsNaN(store.Newest)) smoothNewest = double.NaN;
@@ -626,6 +814,8 @@ namespace Picmap.Live
             pictures.Clear();
             classes.Clear();
             ifos.Clear();
+            betas.Clear();
+            announced++;
             clusterNames.Clear();
             renaming.Clear();
             observing.Clear();
@@ -656,6 +846,7 @@ namespace Picmap.Live
             waiting.Clear();
             classes.Clear();
             ifos.Clear();
+            announced++;
             if (Viewer != null) Viewer.ClearLive();
             Selected = null;
             referenceCollection = archiveCollection;
@@ -697,7 +888,8 @@ namespace Picmap.Live
                     read++;
                 }
             ifos.Sort();
-            if (ifos.Count > 0 && !ifos.Contains(detector)) detector = ifos[0];
+            announced++;
+            if (Detectors.Count > 0 && !Contains(Detectors, detector)) detector = Detectors[0];
             string readme = Path.Combine(root, "README.json");
             if (File.Exists(readme))
             {
@@ -831,6 +1023,13 @@ namespace Picmap.Live
         void ReadMeta()
         {
             ReadList(Meta("ifos"), ifos);
+            // the betas the wavelet tiles are made with (cwt's `betas`): the channels' names when the manifest gives none
+            betas.Clear();
+            object cwt = null;
+            try { cwt = LiveJson.Parse(Meta("cwt", "")); } catch (Exception) { }
+            List<object> bs = (cwt as Dictionary<string, object>).List("betas");
+            if (bs != null) foreach (object b in bs) if (b is double beta) betas.Add(beta);
+            announced++;
             shift.Clear();
             foreach (string g in ifos)
                 if (double.TryParse(Meta("shift:" + g, "0"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sh) && sh != 0.0) shift[g] = sh;
@@ -838,7 +1037,7 @@ namespace Picmap.Live
             referenceCollection = r.Str("collection");
             referenceMap = r.Str("map");
             mapVersion = (int)r.Num("map_version", 1);
-            if (ifos.Count > 0 && !ifos.Contains(detector)) detector = ifos[0];
+            if (Detectors.Count > 0 && !Contains(Detectors, detector)) detector = Detectors[0];
             PicmapViewer v = Viewer;
             if (v != null)
             {
@@ -1680,11 +1879,19 @@ namespace Picmap.Live
         }
 
         // a trigger's detector to show: its own, or the first of its list when it was found by several at once ("a,b")
+        // (one the Detectors table shows)
         string DetectorOf(LiveTrigger t)
         {
-            if (string.IsNullOrEmpty(t.ifo) || ifos.Contains(t.ifo)) return string.IsNullOrEmpty(t.ifo) ? detector : t.ifo;
-            foreach (string one in t.ifo.Split(',')) if (ifos.Contains(one.Trim())) return one.Trim();
+            IReadOnlyList<string> shown = Detectors;
+            if (string.IsNullOrEmpty(t.ifo) || Contains(shown, t.ifo)) return string.IsNullOrEmpty(t.ifo) ? detector : t.ifo;
+            foreach (string one in t.ifo.Split(',')) if (Contains(shown, one.Trim())) return one.Trim();
             return detector;
+        }
+
+        static bool Contains(IReadOnlyList<string> list, string s)
+        {
+            foreach (string x in list) if (x == s) return true;
+            return false;
         }
 
         // past what is kept here: read back from the streams. Their ids are wall-clock ms, so a GPS time

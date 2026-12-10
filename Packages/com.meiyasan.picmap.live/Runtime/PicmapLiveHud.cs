@@ -78,6 +78,7 @@ namespace Picmap.Live
         readonly Dictionary<string, UIE.Button> ifoButtons = new Dictionary<string, UIE.Button>();
         readonly List<UIE.Button> channelButtons = new List<UIE.Button>();
         string mapHiddenFor;                // the detectors left out when the map was last told
+        System.Predicate<string> mapShown;  // what the map is told to leave out (given to the viewer, in Picmap Live's place)
         string ifoTabsFor = "";
         readonly List<string> hiddenIfos = new List<string>();
         readonly List<int> hiddenChannels = new List<int>();        // channels left out, by their place
@@ -152,6 +153,10 @@ namespace Picmap.Live
 #endif
             if (stilled != null) stilled.attractMode = true;
             stilled = null;
+            // the map left to Picmap Live's own choice again (the detectors its table leaves out)
+            PicmapViewer map = PicmapViewer.Showing;
+            if (map != null && mapShown != null && ReferenceEquals(map.liveItemShown, mapShown)) { map.liveItemShown = null; map.RefilterLive(); }
+            mapHiddenFor = null;
             foreach (MonoBehaviour m in quieted) if (m != null) m.enabled = true;
             quieted.Clear();
             Kill(docObject);
@@ -412,14 +417,14 @@ namespace Picmap.Live
         }
 
         // One switch per detector, beside the tabs: pressed, its lane is shown or left out, in every tab (the last
-        // one shown stays).
+        // one shown stays). The detectors and the channels are Picmap Live's Detectors and Betas tables: their
+        // names, order and colours, those they leave out having no switch.
         void IfoSwitches()
         {
             PicmapLive live = PicmapLive.Current;
             string first = live != null && live.Detectors.Count > 0 ? live.Detectors[0] : null;
-            int planes = first != null ? live.store.Planes(first) : 0;
-            string key = live != null ? string.Join(",", live.Detectors) + "/" + planes : "";
-            if (live != null) for (int k = 0; k < planes; k++) key += "/" + LiveCwtPicture.PlaneNameOf(live, first, k);
+            int planes = first != null ? live.ChannelCount : 0;
+            string key = live != null ? live.TablesKey + "/" + planes : "";
             if (key != ifoTabsFor)
             {
                 ifoTabsFor = key;
@@ -427,30 +432,35 @@ namespace Picmap.Live
                 ifoButtons.Clear();
                 channelButtons.Clear();
                 hiddenChannels.RemoveAll(k => k >= planes);
+                // (a detector the table no longer shows: no longer counted among those left out)
+                if (live != null && live.Detectors.Count > 0) hiddenIfos.RemoveAll(g => { foreach (string d in live.Detectors) if (d == g) return false; return true; });
+                // (the last one shown stays, whatever the table has left out since: the ones switched off last shown again)
+                if (live != null && live.Detectors.Count > 0) while (hiddenIfos.Count >= live.Detectors.Count) hiddenIfos.RemoveAt(hiddenIfos.Count - 1);
                 if (live != null)
                 {
                     foreach (string each in live.Detectors)
                     {
-                        string ifo = each;
-                        ifoButtons[ifo] = ifoTabs.Add(ifo, () => !hiddenIfos.Contains(ifo), () =>
+                        string ifo = each, name = live.DetectorName(each);
+                        ifoButtons[ifo] = ifoTabs.Add(name, () => !hiddenIfos.Contains(ifo), () =>
                         {
                             PicmapLive l = PicmapLive.Current;
                             if (hiddenIfos.Contains(ifo)) hiddenIfos.Remove(ifo);
                             else if (l != null && hiddenIfos.Count < l.Detectors.Count - 1) hiddenIfos.Add(ifo);
                             Redrawn();
-                        }, "Show or leave out " + ifo);
+                        }, "Show or leave out " + name);
                     }
                     // the channels, after a gap: each with a line of its own colour, shown or left out of the series and the pictures
-                    for (int k = 0; k < planes; k++)
+                    IReadOnlyList<LiveChannelEntry> channels = first != null ? live.ChannelEntries : new List<LiveChannelEntry>();
+                    for (int i = 0; i < channels.Count; i++)
                     {
-                        int at = k, count = planes;
-                        string name = LiveCwtPicture.PlaneNameOf(live, first, k);
+                        int at = channels[i].channel;
+                        string name = channels[i].name;
                         channelButtons.Add(ifoTabs.Add(name, () => !hiddenChannels.Contains(at), () =>
                         {
                             if (hiddenChannels.Contains(at)) hiddenChannels.Remove(at);
                             else hiddenChannels.Add(at);          // (all may be off: the strain stays)
                             Redrawn();
-                        }, "Show or leave out " + name, LiveCwtPicture.Hue(k, planes), k == 0 ? 12f : 0f));
+                        }, "Show or leave out " + name, channels[i].colour, i == 0 ? 12f : 0f));
                     }
                 }
             }
@@ -724,15 +734,22 @@ namespace Picmap.Live
             PicmapViewer v = PicmapViewer.Showing;
             PicmapLive live = PicmapLive.Current;
             if (v == null || live == null) return;
-            if (v.liveItemShown == null)
-                v.liveItemShown = id =>
-                {
-                    // (its detector shown, and its class and kind among those chosen in the list)
-                    PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null;
-                    if (t == null) return true;
-                    return listPart != null ? listPart.view.Passes(t) : !hiddenIfos.Contains(t.ifo);
-                };
-            string key = string.Join(",", hiddenIfos);
+            // (in the place of Picmap Live's own, which leaves out only the detectors its table does)
+            if (v.liveItemShown == null || ReferenceEquals(v.liveItemShown, live.MapShown))
+            {
+                if (mapShown == null)
+                    mapShown = id =>
+                    {
+                        // (its detector shown, and its class and kind among those chosen in the list)
+                        PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null;
+                        if (t == null) return true;
+                        return listPart != null ? listPart.view.Passes(t) : !l.Hides(t.ifo, hiddenIfos);
+                    };
+                v.liveItemShown = mapShown;
+                mapHiddenFor = null;
+            }
+            // (told again when the switches or the Detectors table leave out others)
+            string key = string.Join(",", hiddenIfos) + "/" + live.TablesVersion;
             if (key == mapHiddenFor) return;
             mapHiddenFor = key;
             v.RefilterLive();
@@ -935,6 +952,7 @@ namespace Picmap.Live
             if (live != null && live.store != null)
             {
                 if (!string.IsNullOrEmpty(live.Selected)) t = live.store.Trigger(live.Selected);
+                if (t != null && live.Hides(t.ifo, hiddenIfos)) t = null;          // held, but its detector left out since
                 if (t == null && !double.IsNaN(live.Cursor))
                 {
                     // none held: the one of the detector shown nearest the cursor, within the span shown
@@ -942,11 +960,11 @@ namespace Picmap.Live
                     foreach (LiveTrigger c in live.store.Triggers)
                     {
                         double d = Math.Abs(c.gps - live.Cursor);
-                        if (c.Seen(live.detector) && d < best) { best = d; t = c; }
+                        if (c.Seen(live.detector) && d < best && !live.Hides(c.ifo, hiddenIfos)) { best = d; t = c; }
                     }
                 }
             }
-            string key = t == null ? "" : t.id + "/" + t.cls + "/" + t.p.ToString("0.00", Inv) + "/" + t.userLabel + "/" + t.coinc.Count;
+            string key = t == null ? "" : t.id + "/" + t.cls + "/" + t.p.ToString("0.00", Inv) + "/" + t.userLabel + "/" + t.coinc.Count + "/" + live.TablesVersion;      // (a detector renamed in the table)
             if (key == cardFor) return;
             cardFor = key;
             cardRows.Clear();
@@ -964,7 +982,7 @@ namespace Picmap.Live
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ColourOf(t);
             string also = live.store.Also(t);
-            cardSub.text = t.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId
+            cardSub.text = live.DetectorNames(t.ifo) + (also.Length > 0 ? " + " + live.DetectorNames(also) : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId
                          + (t.train != null ? "  ·  blip " + (t.train.blips.IndexOf(t) + 1) + " of " + t.train.Words : "")
                          + (!string.IsNullOrEmpty(t.truth) ? "  ·  truth: " + t.truth + (t.truth == t.Label ? "" : " (wrong)") : "");
             cardNote.text = "";
