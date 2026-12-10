@@ -45,6 +45,7 @@
     "com.unity.modules.vr": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0",
-    "com.unity.probuilder": "6.0.9"
+    "com.unity.probuilder": "6.0.9",
+    "io.glitchr.toolkit": "https://github.com/glitchr-studio/unity-toolkit.git#73b2dbe6ff94ce2f209e007f20c11d24b7fde7d2"
   }
 }

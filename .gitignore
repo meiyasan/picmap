@@ -29,6 +29,8 @@ mono_crash.*.json
 /PicmapData/
 /PicmapData.download/
 /PicmapData_v3/
+# the Asset Store tools as the toolkit's installer copies them in (taken out of this project on purpose)
+/Packages/com.unity.asset-store-tools/
 
 # Python caches
 __pycache__/
