@@ -35,6 +35,8 @@ mono_crash.*.json
 # window is copied into Assets with a .meta
 *.picmap
 *.picmap.meta
+# but those the project shares, in share/ (a few MB each: maps and values, no pictures), to drop on the map
+!/share/*.picmap
 # (the package's own folder is named so too: kept)
 !/Packages/com.meiyasan.picmap/
 # the Asset Store tools as the toolkit's installer copies them in (taken out of this project on purpose)

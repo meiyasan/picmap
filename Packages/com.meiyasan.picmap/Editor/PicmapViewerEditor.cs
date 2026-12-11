@@ -516,7 +516,10 @@ namespace Picmap
         // nothing to place the live detections on)
         static void DataMissingRow(PicmapViewer v)
         {
-            EditorGUILayout.LabelField("A .picmap of the maps and values alone, without the pictures, is a few MB and is enough.", EditorStyles.wordWrappedMiniLabel);
+            string[] shared = PicmapPack.Shared();
+            EditorGUILayout.LabelField(shared.Length > 0
+                ? "The project shares " + string.Join(", ", shared) + " in its " + PicmapPack.SharedFolder + "/ folder: drop it here or on the Map window, or open it."
+                : "A .picmap of the maps and values alone, without the pictures, is a few MB and is enough.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button(new GUIContent("Open a .picmap...", "Datasets whose maps are made, in one file, written on the machine that has them (Picmap > Export Dataset as .picmap...). Also dropped here."))) OpenPack(v);
             if (GUILayout.Button(new GUIContent("Use the project's data", "The datasets in Assets/StreamingAssets/Picmap, which are in the repository.")))
@@ -535,7 +538,7 @@ namespace Picmap
         {
             EditorApplication.delayCall += () =>
             {
-                string path = EditorUtility.OpenFilePanel("Open a .picmap", "", "picmap");
+                string path = EditorUtility.OpenFilePanel("Open a .picmap", PicmapPack.StartFolder, "picmap");
                 if (!string.IsNullOrEmpty(path)) PicmapPack.Open(path, v);
             };
         }

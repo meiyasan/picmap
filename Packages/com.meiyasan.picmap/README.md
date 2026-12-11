@@ -475,8 +475,9 @@ files: its maps in `maps/`, the feature spaces it keeps in `features/`, and its 
 A data folder named in the viewer (its Data Root) but not on this machine - a copy of
 the project without its data, which is not in the repository - is said so in the
 Inspector, with two ways on: open a `.picmap` (one of the maps and values alone, without
-the pictures, is a few MB and is enough), or use the project's own data
-(`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
+the pictures, is a few MB and is enough: the project shares the Gravity Spy one,
+`share/gravityspy.picmap`, to drop on the Map window or the Inspector), or use the
+project's own data (`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
 so too (one dataset's own folder: name the folder above it).
 
 ### A .picmap: maps already made, in one file
@@ -491,8 +492,10 @@ one. Its pictures are put in only if asked: by default it is its maps and values
 values, with the live detections placed on them; the thumbnails, or the thumbnails and
 the full pictures, can be added.
 
-**Picmap > Open .picmap...**, a `.picmap` dropped on the viewer's Inspector or the Map
-window, or one double-clicked in the Project window, unpacks it into `PicmapOpened/`
+**Picmap > Open .picmap...** (it starts in the project's `share/` folder, where the
+`.picmap` files it shares are kept in the repository), a `.picmap` dropped on the viewer's
+Inspector or the Map window (from the Finder or the Explorer), or one double-clicked in the
+Project window, unpacks it into `PicmapOpened/`
 beside Assets (kept out of the repository; its `index.json` lists every dataset opened
 so) and shows it. Nothing already opened is touched until the whole file has been read:
 a cancel or a damaged file leaves it as it was. The same dataset opened again takes the

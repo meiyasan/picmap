@@ -27,6 +27,8 @@ namespace Picmap
     {
         /// <summary>The folder, beside Assets, the datasets of the .picmap files opened are unpacked into.</summary>
         public const string OpenedFolder = "PicmapOpened";
+        /// <summary>The folder beside Assets with the .picmap files the project shares (in the repository).</summary>
+        public const string SharedFolder = "share";
 
         /// <summary>A dataset's full pictures, when its full_image_url names no folder of its own for them: large,
         /// and left out unless asked for.</summary>
@@ -68,6 +70,16 @@ namespace Picmap
         public static bool IsPack(string path) { return !string.IsNullOrEmpty(path) && path.EndsWith(".picmap", StringComparison.OrdinalIgnoreCase); }
 
         static string ProjectRoot { get { return Path.GetDirectoryName(Application.dataPath); } }
+
+        /// <summary>The .picmap files the project shares (its share/ folder), by name.</summary>
+        public static string[] Shared()
+        {
+            string folder = Path.Combine(ProjectRoot, SharedFolder);
+            return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.picmap").Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray() : new string[0];
+        }
+
+        /// <summary>Where a file panel for a .picmap starts: the project's share/ folder when it has some.</summary>
+        public static string StartFolder { get { return Shared().Length > 0 ? Path.Combine(ProjectRoot, SharedFolder) : ""; } }
 
         // ---- writing ---------------------------------------------------------------------------------------------
 
@@ -225,7 +237,7 @@ namespace Picmap
         [MenuItem("Picmap/Open .picmap...", false, 2)]
         static void OpenMenu()
         {
-            string path = EditorUtility.OpenFilePanel("Open a .picmap", "", "picmap");
+            string path = EditorUtility.OpenFilePanel("Open a .picmap", StartFolder, "picmap");
             if (!string.IsNullOrEmpty(path)) Open(path, PicmapWindow.Current(null));
         }
 
