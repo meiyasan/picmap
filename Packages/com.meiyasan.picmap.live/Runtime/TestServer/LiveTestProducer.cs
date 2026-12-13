@@ -190,9 +190,11 @@ namespace Picmap.Live
             redis.HSet("live:meta", "refit_after", o.refitAfter.ToString(CultureInfo.InvariantCulture));
             redis.HSet("live:meta", "added_since_fit", "0");
             redis.HSet("live:meta", "names_version", "1");
-            redis.HSet("live:meta", "cwt", LiveJson.Write(new Dictionary<string, object> {
+            var cwt = new Dictionary<string, object> {
                 { "rows", (double)LiveTestPictures.Rows }, { "cols_per_s", (double)LiveTestPictures.Cols }, { "f_lo", LiveTestPictures.FLo }, { "f_hi", LiveTestPictures.FHi },
-                { "betas", new List<object> { 3.0, 30.0, 300.0 } }, { "s_floor", 3.0 }, { "s_sat", 100000.0 } }));
+                { "s_floor", 3.0 }, { "s_sat", 100000.0 } };
+            if (Planes == 3) cwt["betas"] = new List<object> { 3.0, 30.0, 300.0 };       // (Q planes: named by the manifest)
+            redis.HSet("live:meta", "cwt", LiveJson.Write(cwt));
             redis.HSet("live:meta", "reference", Reference());
             redis.HSet("live:meta", "labels", "0");
             WriteManifest();
@@ -201,8 +203,49 @@ namespace Picmap.Live
             redis.Added += Requested;
         }
 
-        // the planes sent each second (bands: a min and a max each; cwt: a picture's red, green and blue), named from this count
-        const int Planes = 3;
+        // the planes sent each second (bands: a min and a max each; cwt: a picture's planes): made as three - the
+        // three betas - and spread over as many as asked (six: the Q planes of gravityspy_mj6, named as it names them)
+        int Planes { get { return Math.Max(1, o.channels); } }
+
+        List<object> ChannelNames(bool series)
+        {
+            if (Planes == 6) return new List<object> { "Q 1", "Q 3.16", "Q 10", "Q 31.6", "Q 100", "Q 316" };
+            return new List<object>(LiveManifest.DefaultChannels(Planes, series));
+        }
+
+        // `per` values a sample (3 planes, or 3 channels' (min, max) pairs as 3 groups) spread over n: each new one
+        // between the two old ones nearest its place, so the first and the last stay what they were (the mock's spread)
+        static float[] Spread(float[] values, int per, int n)
+        {
+            int group = per / 3, samples = values.Length / per;
+            float[] outv = new float[samples * n * group];
+            int at = 0;
+            for (int i = 0; i < samples * per; i += per)
+                for (int j = 0; j < n; j++)
+                {
+                    double u = 2.0 * j / Math.Max(1, n - 1);
+                    int k = Math.Min(1, (int)u);
+                    double f = u - k;
+                    for (int q = 0; q < group; q++) { float a = values[i + k * group + q], b = values[i + (k + 1) * group + q]; outv[at++] = (float)(a + (b - a) * f); }
+                }
+            return outv;
+        }
+
+        static byte[] Spread(byte[] values, int n)
+        {
+            int samples = values.Length / 3;
+            byte[] outv = new byte[samples * n];
+            int at = 0;
+            for (int i = 0; i < samples * 3; i += 3)
+                for (int j = 0; j < n; j++)
+                {
+                    double u = 2.0 * j / Math.Max(1, n - 1);
+                    int k = Math.Min(1, (int)u);
+                    double f = u - k;
+                    outv[at++] = (byte)(values[i + k] + (values[i + k + 1] - values[i + k]) * f);
+                }
+            return outv;
+        }
 
         // what the streams are, for a display that knows none by name (LiveManifest): GW words, as this is a GW sample
         void WriteManifest()
@@ -218,11 +261,15 @@ namespace Picmap.Live
             {
                 m["strain:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "series" }, { "group", ifo }, { "label", "strain (whitened)" }, { "units", "σ" }, { "layout", "minmax" } }));
                 m["bands:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "series" }, { "group", ifo }, { "label", "what each beta sees above the noise" }, { "units", "σ" },
-                                                                                       { "channels", new List<object>(LiveManifest.DefaultChannels(Planes, true)) }, { "layout", "minmax" } }));
-                m["cwt:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "tiles" }, { "group", ifo }, { "label", "CWT" }, { "channels", new List<object>(LiveManifest.DefaultChannels(Planes, false)) }, { "axis", logAxis } }));
+                                                                                       { "channels", ChannelNames(true) }, { "layout", "minmax" } }));
+                m["cwt:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "tiles" }, { "group", ifo }, { "label", Planes == 3 ? "CWT" : "Q planes" }, { "channels", ChannelNames(false) }, { "axis", logAxis } }));
                 m["qscan:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "reference" }, { "group", ifo }, { "label", "Q-transform (made up)" }, { "format", "png" }, { "axis", logAxis } }));
                 m["state:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "flags" }, { "group", ifo }, { "label", "state vector" },
                     { "bits", new List<object> { new Dictionary<string, object> { { "name", "observing" }, { "good", true } }, new Dictionary<string, object> { { "name", "hardware injection" }, { "good", false } } } } }));
+                // a number over time and a spectrum: the detector's range and its noise spectrum (the mock's)
+                m["range:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "scalar" }, { "group", ifo }, { "label", "range" }, { "units", "Mpc" } }));
+                m["psd:" + ifo] = B(LiveJson.Write(new Dictionary<string, object> { { "kind", "spectrum" }, { "group", ifo }, { "label", "PSD" }, { "units", "1/Hz" },
+                    { "axis", new Dictionary<string, object> { { "label", "frequency" }, { "units", "Hz" }, { "scale", "log" }, { "from", 10.0 }, { "to", 4096.0 } } } }));
             }
             redis.HReplace("picmap:manifest", m);
         }
@@ -588,12 +635,24 @@ namespace Picmap.Live
                         active[ifo].RemoveAll(g => g.Gps + 0.5 <= t0);
                         active[ifo].AddRange(glitches);
                         Second(ifo, t0, active[ifo].FindAll(g => g.Gps - 0.5 < t0 + 1), out byte[] strain, out byte[] bands, out byte[] tile);
+                        byte[] qscan = QScan(tile);                                  // (from the three planes made)
+                        if (Planes != 3)
+                        {
+                            tile = Spread(tile, Planes);
+                            float[] fb = new float[bands.Length / 4];
+                            Buffer.BlockCopy(bands, 0, fb, 0, bands.Length);
+                            float[] wide = Spread(fb, 6, Planes);
+                            bands = new byte[wide.Length * 4];
+                            Buffer.BlockCopy(wide, 0, bands, 0, bands.Length);
+                        }
                         Publish("strain", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("dt", B(0.001)), F("n", B(1000)), F("minmax", strain) });
                         Publish("bands", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("dt", B(0.001)), F("n", B(1000)), F("minmax", bands) });
                         Publish("cwt", ifo, t0, new List<KeyValuePair<string, byte[]>> {
                             F("t0", B(t0)), F("t1", B(t0 + 1)), F("rows", B(LiveTestPictures.Rows)), F("cols", B(LiveTestPictures.Cols)), F("rgb", tile) });
-                        Publish("qscan", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("t1", B(t0 + 1)), F("png", QScan(tile)) });
+                        Publish("qscan", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("t1", B(t0 + 1)), F("png", qscan) });
                         Publish("state", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("dt", B(1.0 / 16)), F("n", B(16)), F("bits", Flags(ifo, t0)) });
+                        Publish("range", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("dt", B(1.0)), F("n", B(1)), F("values", BitConverter.GetBytes((float)RangeOf(ifo, t0))) });
+                        Publish("psd", ifo, t0, new List<KeyValuePair<string, byte[]>> { F("t0", B(t0)), F("n", B(256)), F("bytes", B(8)), F("values", SpectrumOf(ifo, t0, active[ifo])) });
                         foreach (Made m in entries) Trigger(ifo, m);
                         redis.XAdd("events", new List<KeyValuePair<string, byte[]>> {
                             F("kind", B("stats")), F("ifo", B(ifo)), F("gps", B(t0 + 1)), F("seconds", B(Round(Uniform(0.6, 0.75), 3))),
@@ -607,6 +666,99 @@ namespace Picmap.Live
                 }
             }
             catch (Exception e) { log("the producer stopped: " + e.Message); }
+        }
+
+        // -- each detector's range and noise spectrum (the mock's range_of, character_of, spectrum_of) ---------------
+
+        static readonly double[] Reaches = { 155.0, 165.0, 55.0, 10.0, 1.2, 80.0, 80.0, 80.0 };
+        readonly Dictionary<string, double> wander = new Dictionary<string, double>();
+
+        double Reach(string ifo) { int k = Array.IndexOf(ifos, ifo); return k >= 0 && k < Reaches.Length ? Reaches[k] : 80.0; }
+        bool Unlocked(string ifo, double t) { return outageFrom.TryGetValue(ifo, out double a) && t >= a && t < outageUntil[ifo]; }
+
+        // the detector's range this second (Mpc): its reach, wandering by a few percent, 0 while it is not observing
+        double RangeOf(string ifo, double t0)
+        {
+            wander.TryGetValue(ifo, out double w);
+            wander[ifo] = w = 0.97 * w + Gauss(0, 0.01);
+            return Unlocked(ifo, t0 + 0.5) ? 0.0 : Reach(ifo) * (1.0 + w);
+        }
+
+        sealed class Character
+        {
+            public double seisF, seisP, thermF, shotF, micro, scatter;
+            public bool scatterOn;
+            public readonly List<double[]> lines = new List<double[]>(), bumps = new List<double[]>();     // (where, width, height)
+            public double[] wiggle = new double[3];
+        }
+        readonly Dictionary<string, Character> character = new Dictionary<string, Character>();
+
+        // each detector's own noise, fixed for the run (from its name, the same every run): where its seismic wall
+        // stands and how steep, its thermal and shot noise, a few broad bumps, its mains (60 Hz in America and Japan,
+        // 50 Hz in Europe) and harmonics, its violin modes, its calibration lines; and its slow state
+        Character CharacterOf(string ifo)
+        {
+            if (character.TryGetValue(ifo, out Character c)) return c;
+            var r = new Random(Seed("psd:" + ifo, 0));
+            Func<double, double, double> U = (a, b) => a + (b - a) * r.NextDouble();
+            c = new Character();
+            double mains = "VG".IndexOf(ifo[0]) >= 0 ? 50.0 : 60.0;
+            double violin = ifo[0] == 'H' ? 500.0 : ifo[0] == 'L' ? 505.0 : ifo[0] == 'V' ? 450.0 : ifo[0] == 'K' ? 180.0 : ifo[0] == 'G' ? 650.0 : U(300, 700);
+            for (int k = 1; k <= 4; k++) if (r.NextDouble() < (k < 3 ? 1.0 : 0.6)) c.lines.Add(new[] { mains * k, 0.3, U(3, 40) / k });
+            for (int k = 1; k <= 3; k++)                                         // violin modes: a cluster of close lines, per harmonic
+                for (int j = r.Next(2, 5); j > 0; j--) c.lines.Add(new[] { violin * k * U(0.99, 1.01), 0.4 * k, U(5, 60) / k });
+            for (int j = r.Next(3, 7); j > 0; j--) c.lines.Add(new[] { 10 * Math.Pow(300, r.NextDouble()), 0.15, U(2, 30) });     // calibration and stray lines
+            for (int j = r.Next(2, 5); j > 0; j--) c.bumps.Add(new[] { 10 * Math.Pow(200, r.NextDouble()), U(0.08, 0.25), U(0.3, 2.5) });
+            c.seisF = U(14, 28); c.seisP = U(6, 10); c.thermF = U(35, 90); c.shotF = U(250, 700);
+            for (int k = 0; k < 3; k++) c.wiggle[k] = U(0, 6.3);
+            character[ifo] = c;
+            return c;
+        }
+
+        // the noise spectrum at t0 (the power, 1/Hz, as float64: 1e-46 is below a float32) on n points log-spaced from
+        // 10 to 4096 Hz, as estimated from a few seconds of data: its own shape; its state now - the microseism rising
+        // and falling, scattered light coming and going, the lines breathing; the glitches and waves of these seconds
+        // as excess power in their band; much higher while it is not locked; the scatter of an 8-average estimate
+        byte[] SpectrumOf(string ifo, double t0, List<LiveTestGlitch> glitches, int n = 256)
+        {
+            Character c = CharacterOf(ifo);
+            c.micro = 0.98 * c.micro + Gauss(0, 0.12);
+            if (rnd.NextDouble() < (c.scatterOn ? 0.04 : 0.02)) c.scatterOn = !c.scatterOn;
+            c.scatter += ((c.scatterOn ? 1.0 : 0.0) - c.scatter) * 0.15;
+            wander.TryGetValue(ifo, out double w0);
+            double floor = 4e-24 * 160.0 / Math.Max(1.0, Reach(ifo)) * (1.0 - w0);
+            bool unlocked = Unlocked(ifo, t0 + 0.5);
+            double seis = Math.Exp(c.micro);
+            var recent = glitches.FindAll(g => t0 - 2 <= g.Gps && g.Gps <= t0 + 1);
+            byte[] outb = new byte[n * 8];
+            for (int i = 0; i < n; i++)
+            {
+                double f = 10.0 * Math.Pow(4096.0 / 10.0, i / (double)(n - 1)), lf = Math.Log(f);
+                double v2 = Math.Pow(seis * Math.Pow(c.seisF / f, c.seisP), 2) + Math.Pow(Math.Pow(c.thermF / f, 2), 2) + 1.0 + Math.Pow(f / c.shotF, 2);
+                foreach (double[] b in c.bumps) v2 *= 1.0 + b[2] * Math.Exp(-0.5 * Math.Pow((lf - Math.Log(b[0])) / b[1], 2));
+                if (c.scatter > 0.01)
+                {
+                    // scattered light: a hump from 10 to 30-60 Hz whose reach follows the ground's motion
+                    double top = 25.0 + 20.0 * seis;
+                    v2 *= 1.0 + 40.0 * c.scatter * seis * Math.Pow(Math.Max(0.0, 1.0 - f / top), 2);
+                }
+                double v = floor * Math.Sqrt(v2);
+                for (int k = 0; k < c.lines.Count; k++)
+                {
+                    double[] l = c.lines[k];
+                    double width = Math.Max(l[1], 0.012 * l[0]);                 // at least about one bin wide
+                    double breathe = 1.0 + 0.4 * Math.Sin(t0 / (20.0 + 7 * k) + c.wiggle[k % 3]);
+                    v *= 1.0 + l[2] * breathe * Math.Exp(-0.5 * Math.Pow((f - l[0]) / width, 2));
+                }
+                foreach (LiveTestGlitch g in recent)
+                    if (g.FLo * 0.8 <= f && f <= g.FHi * 1.25)
+                        v *= 1.0 + Math.Min(30.0, 0.15 * Math.Sqrt(g.S > 0 ? g.S : 20.0)) * (g.Wave ? 0.6 : 1.0);
+                if (unlocked) v *= 30.0 * (1.0 + Math.Pow(40.0 / f, 2));
+                double est = 0;                                                  // an estimate from 8 averages: gamma(8, 1/8)
+                for (int k = 0; k < 8; k++) est -= Math.Log(1.0 - rnd.NextDouble());
+                Buffer.BlockCopy(BitConverter.GetBytes(v * v * est / 8.0), 0, outb, i * 8, 8);
+            }
+            return outb;
         }
 
         // no other detector's glitch in this second or the one before

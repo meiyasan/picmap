@@ -100,6 +100,11 @@ it finds "events".
 editor. It needs no Python and nothing installed, and gives real glitch strips when `MockData/strips_128`
 is there.
 - It comes back after a script reload if it was running.
+- **Channels:** six Q planes named as `gravityspy_mj6` names them (Q 1, Q 3.16, Q 10, Q 31.6, Q 100,
+  Q 316) by default, or the three Morse betas (3, 30, 300) - its Channels setting.
+- Like the Python mock, it sends each detector's range (`range:<IFO>`) and noise spectrum (`psd:<IFO>`,
+  for the PSD panel): its own shape, mains, violin modes and lines, the microseism and scattered light
+  coming and going, the glitches as excess power, much higher while it is not locked.
 - **Picmap > Live Test Stream** (a component) starts one in Play mode and in a build.
 - It and the Python mock both publish a manifest, a made-up Q-transform per second (`qscan:<IFO>`) and a
   state vector (`state:<IFO>`):

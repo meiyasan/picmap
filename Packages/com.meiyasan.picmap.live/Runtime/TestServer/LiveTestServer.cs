@@ -17,6 +17,8 @@ namespace Picmap.Live
         public string password = "";
         [Tooltip("Detectors, comma separated.")]
         public string ifos = "H1,L1,V1,K1,G1";
+        [Tooltip("Channels of the bands and the wavelet tiles: 6, six Q planes named as gravityspy_mj6's (Q 1 to Q 316); 3, the three Morse betas (3, 30, 300); any other count, Q planes from 1 to 316.")]
+        public int channels = 6;
         [Tooltip("Glitches a minute, per detector.")]
         public float rate = 6f;
         [Tooltip("Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector.")]

@@ -263,6 +263,7 @@ namespace Picmap.Live
             {
                 if (LiveTestServer.Current == null) { kind = MessageType.Warning; return "The test stream is stopped. Start makes up detector data in this editor; nothing has to run anywhere else."; }
                 if (!live.connect) return "The test stream runs, but is not read. Start reads it.";
+                if (!Application.isPlaying && !live.runOutsidePlay) { kind = MessageType.Warning; return "The test stream runs; this scene reads it only while playing (Run Outside Play is off): press Play."; }
                 return open ? "Made-up data from this editor: " + got : "Connecting to the test stream...";
             }
             string at = live.host + ":" + live.port;
@@ -342,7 +343,10 @@ namespace Picmap.Live
 
             EditorGUI.BeginChangeCheck();
             o.port = EditorGUILayout.IntField("Port", o.port);
-            o.ifos = EditorGUILayout.TextField(new GUIContent("Detectors", "Comma separated: H1,L1,V1,K1."), o.ifos);
+            o.ifos = EditorGUILayout.TextField(new GUIContent("Detectors", "Comma separated: H1,L1,V1,K1,G1."), o.ifos);
+            int planes = EditorGUILayout.Popup(new GUIContent("Channels", "The planes of the bands and the wavelet tiles: the six Q planes of gravityspy_mj6 (Q 1 to Q 316), or the three Morse betas (3, 30, 300)."),
+                o.channels == 3 ? 1 : 0, new[] { new GUIContent("6 Q planes (gravityspy_mj6)"), new GUIContent("3 betas (3, 30, 300)") });
+            o.channels = planes == 1 ? 3 : 6;
             o.rate = EditorGUILayout.Slider(new GUIContent("Rate", "Triggers a minute, per detector."), o.rate, 0.5f, 120f);
             o.waveEvery = EditorGUILayout.Slider(new GUIContent("Wave Every (s)", "Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector."), o.waveEvery, 0f, 600f);
             EditorGUILayout.BeginHorizontal();
