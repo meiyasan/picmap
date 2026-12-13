@@ -134,10 +134,11 @@ namespace Picmap.Live
             float lx = plot.xMax - 8f;
             for (int c = curves.Count - 1; c >= 0; c--)
             {
-                float w = d.Size(names[c], PicmapFont.Bold).x;
+                string named = live.DetectorName(names[c]);
+                float w = d.Size(named, PicmapFont.Bold).x;
                 lx -= w + 22f;
                 d.Rect(new Rect(lx, plot.y + 12f, 12f, 3f), hues[c]);
-                d.Text(new Rect(lx + 16f, plot.y + 5f, w + 4f, 16f), names[c], PicmapFont.Bold, names[c] == live.detector ? Color.white : Ink);
+                d.Text(new Rect(lx + 16f, plot.y + 5f, w + 4f, 16f), named, PicmapFont.Bold, names[c] == live.detector ? Color.white : Ink);
             }
             // under the pointer: the frequency there and each curve's value
             if (pointer.HasValue && plot.Contains(pointer.Value))
@@ -149,7 +150,7 @@ namespace Picmap.Live
                 {
                     float[] v = curves[c];
                     float x = v[Mathf.Clamp(Mathf.RoundToInt((float)u * (v.Length - 1)), 0, v.Length - 1)];
-                    text += "\n" + names[c] + "  " + (float.IsInfinity(x) || float.IsNaN(x) ? "-" : Math.Pow(10.0, x).ToString("0.00e0"));
+                    text += "\n" + live.DetectorName(names[c]) + "  " + (float.IsInfinity(x) || float.IsNaN(x) ? "-" : Math.Pow(10.0, x).ToString("0.00e0"));
                 }
                 LiveAxes.Readout(d, plot, pointer.Value, text);
             }

@@ -29,20 +29,44 @@ namespace Picmap
         readonly HashSet<string> fullAsked = new HashSet<string>();
 
         /// <summary>True when the dataset has full-resolution pictures somewhere.</summary>
-        public bool HasFullPictures { get { return ds != null && (!string.IsNullOrEmpty(ds.full_image_url) || fullPictureFetch != null); } }
+        public bool HasFullPictures { get { return ds != null && ((!string.IsNullOrEmpty(ds.full_image_url) && FullPicturesThere()) || fullPictureFetch != null); } }
+
+        // A dataset taken without its full pictures (a .picmap written without them) still names them in its own
+        // folder (full_image_url "full/{id}/{view}.png"): when that folder is not there, it has none to show.
+        bool fullThere;
+        string fullThereFor;
+        bool FullPicturesThere()
+        {
+            if (fullThereFor == ds.folder) return fullThere;
+            fullThereFor = ds.folder;
+            fullThere = true;
+            string url = ds.full_image_url, folder = src != null ? src.LocalFolder(ds.folder) : null;
+            int slash = url.IndexOf('/');
+            if (folder != null && !url.Contains("://") && slash > 0 && url.IndexOf('{') > slash)
+                fullThere = System.IO.Directory.Exists(System.IO.Path.Combine(folder, url.Substring(0, slash)));
+            return fullThere;
+        }
+
+        // The dataset names full pictures in a folder of its own that is not here, and they come from the source
+        // instead: the views are then the source's (the dataset's names, titles and colour mix are not its).
+        bool FullFromSourceInstead { get { return ds != null && fullPictureFetch != null && !string.IsNullOrEmpty(ds.full_image_url) && !FullPicturesThere(); } }
 
         /// <summary>The views of an item's full pictures (one, unnamed, when the dataset lists none).</summary>
         public string[] FullViews
         {
-            get { return ds != null && ds.full_image_views != null && ds.full_image_views.Length > 0 ? ds.full_image_views : fullViewsFromSource != null && fullViewsFromSource.Length > 0 ? fullViewsFromSource : new[] { "" }; }
+            get
+            {
+                bool own = ds != null && ds.full_image_views != null && ds.full_image_views.Length > 0 && !FullFromSourceInstead;
+                return own ? ds.full_image_views : fullViewsFromSource != null && fullViewsFromSource.Length > 0 ? fullViewsFromSource : new[] { "" };
+            }
         }
 
         /// <summary>How view k is called on screen.</summary>
         public string FullViewTitle(int k)
         {
             string[] v = FullViews;
-            if (ds.full_image_titles != null && k < ds.full_image_titles.Length && !string.IsNullOrEmpty(ds.full_image_titles[k])) return ds.full_image_titles[k];
-            return k < v.Length ? v[k] : "";
+            if (!FullFromSourceInstead && ds.full_image_titles != null && k < ds.full_image_titles.Length && !string.IsNullOrEmpty(ds.full_image_titles[k])) return ds.full_image_titles[k];
+            return k >= 0 && k < v.Length ? v[k] : "";
         }
 
         /// <summary>Item i's name (ids.json), or its number while the names are not read (or there are none).</summary>
@@ -114,7 +138,9 @@ namespace Picmap
         public string FullPictureUrl(int i, string view)
         {
             if (!HasFullPictures) return null;
-            if (string.IsNullOrEmpty(ds.full_image_url)) return "source:" + ItemId(i) + "/" + view;      // the source's, by the item's name
+            // the source's, by the item's name: when the dataset names none, or names a folder of its own that is not
+            // here (it was taken without its full pictures)
+            if (string.IsNullOrEmpty(ds.full_image_url) || FullFromSourceInstead) return "source:" + ItemId(i) + "/" + view;
             string t = ds.full_image_url;
             if (t.Contains("{id}")) t = t.Replace("{id}", Uri.EscapeDataString(ItemId(i)));
             t = t.Replace("{index}", i.ToString()).Replace("{view}", Uri.EscapeDataString(view ?? ""));
@@ -220,7 +246,7 @@ namespace Picmap
         [NonSerialized] Texture2D mixTex;
         [NonSerialized] string mixKey = "";
 
-        bool HasMix { get { return ds != null && ds.full_image_mix != null && ds.full_image_mix.Usable; } }
+        bool HasMix { get { return ds != null && ds.full_image_mix != null && ds.full_image_mix.Usable && !FullFromSourceInstead; } }
 
         void MixMask()
         {
@@ -453,6 +479,7 @@ namespace Picmap
 
         void ForgetFull()
         {
+            fullThereFor = null;
             PicmapCloud.Kill(contourTex);
             contourTex = null;
             contourKey = "";

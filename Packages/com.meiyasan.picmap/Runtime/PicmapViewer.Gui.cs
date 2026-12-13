@@ -2129,7 +2129,7 @@ namespace Picmap
             }
             if (HasMix) { MixedFull(i, big); return; }
             bool failed = false;
-            bool axes = HasFullAxes;
+            bool axes = HasFullAxes && !FullFromSourceInstead;          // (the dataset's axes are its own pictures', not the source's)
             const float Gap = 8f, Over = 14f, Foot = 14f;
             float left = axes ? 42f : 0f, under = axes ? 16f : 0f;
             int cols = Mathf.Clamp(Mathf.FloorToInt((big - left) / 150f), 1, Mathf.Max(1, views.Count));
@@ -2171,7 +2171,7 @@ namespace Picmap
 
         void FullBox(Rect r, int i, float from, float to, float fLo, float fHi)
         {
-            if (Event.current.type != EventType.Repaint || !HasFullAxes || ds.full_image_box == null || !ds.full_image_box.Usable || num == null) return;
+            if (Event.current.type != EventType.Repaint || !HasFullAxes || FullFromSourceInstead || ds.full_image_box == null || !ds.full_image_box.Usable || num == null) return;
             PicImageBox b = ds.full_image_box;
             PicAxis ax = ds.full_image_axes.x, ay = ds.full_image_axes.y;
             float[] v = new float[4];

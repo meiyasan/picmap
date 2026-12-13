@@ -125,7 +125,7 @@ namespace Picmap.Live
             }
             d.EndLines();
             for (int k = 0; k < groups.Count; k++)
-                d.Text(new Rect(area.x + 4f, track.y + k * laneH + laneH * 0.5f - 8f, Left - 10f, 16f), groups[k], PicmapFont.Small, groups[k] == live.detector ? Ink : Dim);
+                d.Text(new Rect(area.x + 4f, track.y + k * laneH + laneH * 0.5f - 8f, Left - 10f, 16f), live.DetectorName(groups[k]), PicmapFont.Small, groups[k] == live.detector ? Ink : Dim);
             // the cursor, and the ends in words
             if (!double.IsNaN(live.Cursor))
             {
@@ -153,7 +153,7 @@ namespace Picmap.Live
                 if (under != null)
                 {
                     string also = live.store.Also(under);
-                    string say = under.Label + "  ·  " + under.ifo + (also.Length > 0 ? " + " + also : "") + "  ·  " + Mathf.RoundToInt((float)under.p * 100f) + " %  ·  " + under.GravitySpyId;
+                    string say = under.Label + "  ·  " + live.DetectorNames(under.ifo) + (also.Length > 0 ? " + " + live.DetectorNames(also) : "") + "  ·  " + Mathf.RoundToInt((float)under.p * 100f) + " %  ·  " + under.GravitySpyId;
                     float sw = d.Size(say, PicmapFont.Small).x + 12f;
                     float sx = Mathf.Clamp(pointer.Value.x - sw * 0.5f, track.x, track.xMax - sw);
                     Rect tag = new Rect(sx, Mathf.Max(area.y, track.y - 1f), sw, 16f);
@@ -223,7 +223,7 @@ namespace Picmap.Live
             LiveTrigger hit = null; float best = 4f;
             foreach (LiveTrigger t in live.store.Between(from, to))
             {
-                if (hide != null && hide.Contains(t.ifo)) continue;
+                if (live.Hides(t.ifo, hide)) continue;
                 float dx = Mathf.Abs(track.x + (float)((t.gps - from) / span) * track.width - p.x);
                 if (dx <= best) { best = dx; hit = t; }
             }

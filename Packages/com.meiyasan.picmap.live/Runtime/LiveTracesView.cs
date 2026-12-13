@@ -34,13 +34,20 @@ namespace Picmap.Live
         /// with the screen's own switches); none: all shown.</summary>
         [NonSerialized] public List<int> hideChannels;
 
-        bool ChannelOn(int k) { return hideChannels == null || !hideChannels.Contains(k); }
+        [NonSerialized] PicmapLive tables;                 // the Picmap Live drawn: its Betas table says which channels there are
+
+        // a channel the Betas table shows, and one switched on besides
+        bool Offered(int k) { return tables == null || tables.ChannelShown(k); }
+        bool ChannelOn(int k) { return Offered(k) && (hideChannels == null || !hideChannels.Contains(k)); }
 
         // the planes of a detector's picture switched on, and those drawn when they are shown apart
-        // (every Q off: the series keep only the strain, but a picture with no plane would be empty - it shows them all)
+        // (every Q off: the series keep only the strain, but a picture with no plane would be empty - it shows them
+        // all, those the Betas table shows)
         bool NoneOn(int n) { for (int k = 0; k < n; k++) if (ChannelOn(k)) return false; return true; }
-        bool[] PlanesOn(int n) { bool all = NoneOn(n); var on = new bool[n]; for (int k = 0; k < n; k++) on[k] = all || ChannelOn(k); return on; }
-        List<int> PlanesApart(int n) { bool all = NoneOn(n); var ks = new List<int>(); for (int k = 0; k < n; k++) if (all || ChannelOn(k)) ks.Add(k); return ks; }
+        bool AnyOffered(int n) { for (int k = 0; k < n; k++) if (Offered(k)) return true; return false; }
+        bool PlaneOn(int k, bool all, bool any) { return all ? !any || Offered(k) : ChannelOn(k); }
+        bool[] PlanesOn(int n) { bool all = NoneOn(n), any = AnyOffered(n); var on = new bool[n]; for (int k = 0; k < n; k++) on[k] = PlaneOn(k, all, any); return on; }
+        List<int> PlanesApart(int n) { bool all = NoneOn(n), any = AnyOffered(n); var ks = new List<int>(); for (int k = 0; k < n; k++) if (PlaneOn(k, all, any)) ks.Add(k); return ks; }
 
         /// <summary>Detectors left out of the lanes (shared with the screen's own switches); none: all shown.</summary>
         [NonSerialized] public List<string> hide;
@@ -98,15 +105,13 @@ namespace Picmap.Live
 
         // A detector's series: the strain (0), then as many channels as its source sends - three, six, any number.
         // Their names are the source's own (its manifest), their colours red, green, blue for three and round the
-        // wheel for more.
+        // wheel for more; the Betas table's, where it changes them.
         static int Channels(PicmapLive live, string ifo) { return live.store.Channels(ifo); }
 
         static string Name(PicmapLive live, string ifo, int k)
         {
             if (k == 0) return "strain";
-            int n = Channels(live, ifo);
-            List<string> names = live.Manifest.Channels("bands:" + ifo, n, true);
-            return k - 1 < names.Count ? names[k - 1] : "channel " + k;
+            return live.ChannelName(k - 1, live.SourceChannelName(ifo, k - 1, true));
         }
 
         /// <summary>A preliminary detection's mark: a dashed line, 4 drawn, 4 left out.</summary>
@@ -121,6 +126,8 @@ namespace Picmap.Live
             if (n == 3) return SeriesColour[k];
             return Color.HSVToRGB((k - 1f) / n, 0.62f, 1f);
         }
+
+        static Color Colour(PicmapLive live, int k, int n) { return k == 0 ? Colour(k, n) : live.ChannelColour(k - 1, Colour(k, n)); }
 
         bool Shown(int k) { return (shown == null || k >= shown.Length || shown[k]) && (k == 0 || ChannelOn(k - 1)); }
 
@@ -138,6 +145,7 @@ namespace Picmap.Live
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
             if (cwt == null) cwt = new[] { new LiveCwtPicture(), new LiveCwtPicture(), new LiveCwtPicture() };
+            tables = live;
             if (dragFrom == 0) dragFrom = double.NaN;
             if (laid == null) laid = new List<Lane>();
             plot = PlotOf(area);
@@ -215,7 +223,7 @@ namespace Picmap.Live
                 if (!l.picture) foreach (int k in l.series)
                 {
                     live.store.Envelope(l.ifo, k, start, end, lo, hi, has);
-                    Color c = Colour(k, n);
+                    Color c = Colour(live, k, n);
                     // the strain under, light, whatever is over it (alone too); the channels over it, seen through
                     if (k == 0 && !separate) c.a = 0.45f;
                     else if (l.series.Length > 1) c.a = 0.6f;
@@ -262,7 +270,7 @@ namespace Picmap.Live
                             LiveAxes.Frequency(d, planes[k], bLo, bHi);
                             // (the detector's name is at the first plane's corner: the plane's name stands after it)
                             Rect named = k == 0 ? new Rect(planes[k].x + 34f, planes[k].y, planes[k].width - 34f, planes[k].height) : planes[k];
-                            LiveCwtPicture.PlaneName(d, named, LiveCwtPicture.PlaneNameOf(live, l.ifo, apart[k]), LiveCwtPicture.Hue(apart[k], count));
+                            LiveCwtPicture.PlaneName(d, named, LiveCwtPicture.PlaneNameOf(live, l.ifo, apart[k]), LiveCwtPicture.HueOf(live, apart[k], count));
                         }
                     }
                 }
@@ -272,8 +280,9 @@ namespace Picmap.Live
                     // the detector's name, once, at its first lane: bright for the one whose picture is shown
                     if (l.ifo != before)
                     {
-                        float w = d.Size(l.ifo, PicmapFont.Title).x;
-                        d.Text(new Rect(lx, l.rect.y + 1, w + 4, 18), l.ifo, PicmapFont.Title, l.ifo == live.detector ? Color.white : new Color(0.62f, 0.66f, 0.72f));
+                        string named = live.DetectorName(l.ifo);
+                        float w = d.Size(named, PicmapFont.Title).x;
+                        d.Text(new Rect(lx, l.rect.y + 1, w + 4, 18), named, PicmapFont.Title, l.ifo == live.detector ? Color.white : new Color(0.62f, 0.66f, 0.72f));
                         lx += w + 14;
                     }
                 }
@@ -297,7 +306,7 @@ namespace Picmap.Live
                     int k = l.series[j];
                     string name = Name(live, l.ifo, k);
                     float w = d.Size(name, PicmapFont.Small).x;
-                    d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), name, PicmapFont.Small, Colour(k, n));
+                    d.Text(new Rect(lx, l.rect.y + 2, w + 4, 16), name, PicmapFont.Small, Colour(live, k, n));
                     lx += w + 12;
                 }
                 // Each mark's name and confidence under the lane's top: at the right of its mark (at its left near
@@ -313,7 +322,7 @@ namespace Picmap.Live
                     {
                         if ((t.id == live.Selected) != (pass == 0)) continue;
                         float mx = X(t.gps);
-                        string also = live.store.Also(t);
+                        string also = live.DetectorNames(live.store.Also(t));
                         string text = t.Label + " " + Mathf.RoundToInt((float)t.p * 100f) + "%" + (also.Length > 0 ? "  also " + also : "");
                         float w = d.Size(text, PicmapFont.Small).x;
                         float tx = mx + 3 + w > plot.xMax ? mx - w - 5 : mx + 3;
@@ -345,7 +354,7 @@ namespace Picmap.Live
                     if (!l.picture)
                     {
                         int col = Mathf.Clamp((int)(mouse.x - plot.x), 0, columns - 1);
-                        if (several) text += "\n" + l.ifo;
+                        if (several) text += "\n" + live.DetectorName(l.ifo);
                         for (int j = l.series.Length - 1; j >= 0; j--)
                         {
                             int k = l.series[j];

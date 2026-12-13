@@ -78,7 +78,8 @@ namespace Picmap.Live
                 EditorGUILayout.PrefixLabel("Detector");
                 foreach (string ifo in live.Detectors)
                 {
-                    bool now = GUILayout.Toggle(live.detector == ifo, ifo, EditorStyles.miniButton, GUILayout.Width(44));
+                    string name = live.DetectorName(ifo);
+                    bool now = GUILayout.Toggle(live.detector == ifo, name, EditorStyles.miniButton, GUILayout.Width(Mathf.Max(44f, EditorStyles.miniButton.CalcSize(new GUIContent(name)).x + 8f)));
                     if (now && live.detector != ifo) { Undo.RecordObject(live, "Detector"); live.detector = ifo; }
                 }
                 EditorGUILayout.EndHorizontal();
@@ -155,35 +156,37 @@ namespace Picmap.Live
 
         // a switch per detector (the last one shown stays), then a switch per channel with a line of its colour under
         // it, shown or left out of the series and the pictures alike; the channels go to a row of their own when the
-        // window is too narrow for both
+        // window is too narrow for both. The detectors and the channels are Picmap Live's Detectors and Betas tables.
         void Switches()
         {
             hidden.RemoveAll(g => { foreach (string d in live.Detectors) if (d == g) return false; return true; });     // (another source's)
+            while (hidden.Count > 0 && hidden.Count >= live.Detectors.Count) hidden.RemoveAt(hidden.Count - 1);         // the last one shown stays, whatever the table left out
             string first = live.Detectors.Count > 0 ? live.Detectors[0] : null;
-            int planes = first != null ? live.store.Planes(first) : 0;
+            int planes = first != null ? live.ChannelCount : 0;
             hiddenChannels.RemoveAll(k => k >= planes);
-            var names = new List<string>();
-            for (int k = 0; k < planes; k++) names.Add(LiveCwtPicture.PlaneNameOf(live, first, k));
+            IReadOnlyList<LiveChannelEntry> channels = first != null ? live.ChannelEntries : new List<LiveChannelEntry>();
             GUIStyle style = EditorStyles.miniButton;
             float ifoW = 0f, chW = 0f;
-            foreach (string ifo in live.Detectors) ifoW += Mathf.Max(30f, style.CalcSize(new GUIContent(ifo)).x + 8f) + 2f;
-            foreach (string n in names) chW += Mathf.Max(30f, style.CalcSize(new GUIContent(n)).x + 8f) + 2f;
+            foreach (string ifo in live.Detectors) ifoW += Mathf.Max(30f, style.CalcSize(new GUIContent(live.DetectorName(ifo))).x + 8f) + 2f;
+            foreach (LiveChannelEntry e in channels) chW += Mathf.Max(30f, style.CalcSize(new GUIContent(e.name)).x + 8f) + 2f;
             bool oneRow = ifoW + 12f + chW < position.width - 8f;
             EditorGUILayout.BeginHorizontal();
             foreach (string ifo in live.Detectors)
             {
+                string name = live.DetectorName(ifo);
                 bool on = !hidden.Contains(ifo);
-                bool now = GUILayout.Toggle(on, ifo, style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(ifo)).x + 8f)));
+                bool now = GUILayout.Toggle(on, name, style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(name)).x + 8f)));
                 if (now != on) { if (now) hidden.Remove(ifo); else if (hidden.Count < live.Detectors.Count - 1) hidden.Add(ifo); }
             }
             if (oneRow) GUILayout.Space(12f);
             else { GUILayout.FlexibleSpace(); EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(); }
-            for (int k = 0; k < planes; k++)
+            foreach (LiveChannelEntry e in channels)
             {
+                int k = e.channel;
                 bool on = !hiddenChannels.Contains(k);
-                bool now = GUILayout.Toggle(on, names[k], style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(names[k])).x + 8f)));
+                bool now = GUILayout.Toggle(on, e.name, style, GUILayout.Width(Mathf.Max(30f, style.CalcSize(new GUIContent(e.name)).x + 8f)));
                 Rect r = GUILayoutUtility.GetLastRect();
-                Color c = LiveCwtPicture.Hue(k, planes);
+                Color c = e.colour;
                 if (!on) c.a = 0.35f;
                 EditorGUI.DrawRect(new Rect(r.x + 3f, r.yMax - 2f, r.width - 6f, 2f), c);
                 if (now != on) { if (now) hiddenChannels.Remove(k); else hiddenChannels.Add(k); }

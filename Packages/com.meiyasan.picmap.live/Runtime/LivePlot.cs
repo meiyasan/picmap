@@ -26,7 +26,15 @@ namespace Picmap.Live
             int cps = Mathf.Clamp(4096 / secs, 2, PerSecond);          // columns a second: a whole number, so seconds move whole
             int w = secs * cps, h = Rows;
             float all = Mathf.Max(0.05f, live.pictureGain);
-            string look = ifo + "/" + (on != null ? string.Join(",", on) : "") + "/" + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + all.ToString("0.00") + "/" + cps;
+            // the planes' colours: the Betas table's when it changes some (null: each plane's own, Hue)
+            Color[] hues = null;
+            if (live.ChannelColoursChanged)
+            {
+                int planes = live.store.Planes(ifo);
+                hues = new Color[planes];
+                for (int k = 0; k < planes; k++) hues[k] = HueOf(live, k, planes);
+            }
+            string look = ifo + "/" + (on != null ? string.Join(",", on) : "") + "/" + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + all.ToString("0.00") + "/" + cps + "/" + live.TablesVersion;
             bool full = tex == null || tex.width != w || look != built || drawn == null || drawn.Length != secs;
             if (!full && s0 != builtFrom)
             {
@@ -67,7 +75,7 @@ namespace Picmap.Live
                 if (ReferenceEquals(drawn[i], stamp)) continue;
                 drawn[i] = stamp;
                 any = true;
-                for (int j = 0; j < cps; j++) Column(i * cps + j, w, h, sec, s0 + i + (j + 0.5) / cps, on, gain, only, all);
+                for (int j = 0; j < cps; j++) Column(i * cps + j, w, h, sec, s0 + i + (j + 0.5) / cps, on, gain, only, all, hues);
             }
             Drawn = any ? Drawn + 1 : Drawn;
             if (any) { tex.SetPixels32(pix); tex.Apply(false); }
@@ -81,7 +89,7 @@ namespace Picmap.Live
         public int Drawn { get; private set; }
 
         // one column of the picture: the tile's column at time t, its rows to the picture's
-        void Column(int x, int w, int h, LiveSecond sec, double t, bool[] on, float[] gain, int only, float all)
+        void Column(int x, int w, int h, LiveSecond sec, double t, bool[] on, float[] gain, int only, float all, Color[] hues)
         {
             Color32 none = new Color32(18, 18, 22, 255);
             if (sec == null || sec.cwt == null) { for (int y = 0; y < h; y++) pix[y * w + x] = none; return; }
@@ -104,11 +112,11 @@ namespace Picmap.Live
                 {
                     // one plane alone: black, through its own colour, to white at the strongest
                     float v = one < n ? Mathf.Min(1f, sec.cwt[at + one] / 255f * Gain(gain, one) * all) : 0f;
-                    Color c = Hue(one, n) * Mathf.Min(1f, v * 1.4f);
+                    Color c = HueAt(hues, one, n) * Mathf.Min(1f, v * 1.4f);
                     c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
                     pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
                 }
-                else if (n == 3 && Mathf.Approximately(all, 1f))
+                else if (n == 3 && Mathf.Approximately(all, 1f) && hues == null)
                     pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
                 else
                 {
@@ -118,7 +126,7 @@ namespace Picmap.Live
                     {
                         if (!On(on, k)) continue;
                         float v = sec.cwt[at + k] / 255f * Gain(gain, k) * all;
-                        Color c = Hue(k, n);
+                        Color c = HueAt(hues, k, n);
                         r += v * c.r; g += v * c.g; b += v * c.b;
                     }
                     pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r * 255f), (byte)Mathf.Min(255f, g * 255f), (byte)Mathf.Min(255f, b * 255f), 255);
@@ -149,6 +157,7 @@ namespace Picmap.Live
         }
 
         static bool On(bool[] on, int k) { return on == null || k >= on.Length || on[k]; }
+        static Color HueAt(Color[] hues, int k, int n) { return hues != null && k < hues.Length ? hues[k] : Hue(k, n); }
         static float Gain(float[] gain, int k) { return gain == null || k >= gain.Length ? 1f : gain[k]; }
 
         /// <summary>A plane's colour among `n`: red, green, blue for three; round the wheel for more.</summary>
@@ -158,13 +167,15 @@ namespace Picmap.Live
             return Color.HSVToRGB((float)k / Mathf.Max(1, n), 0.75f, 1f);
         }
 
-        /// <summary>A detector's planes' names: the source's own (its manifest), else beta's for three, else numbered.</summary>
+        /// <summary>A detector's planes' names: the Betas table's when it changes them, else the source's own (its
+        /// manifest), else live:meta's betas, else beta's for three, else numbered.</summary>
         public static string PlaneNameOf(PicmapLive live, string ifo, int k)
         {
-            int n = live.store.Planes(ifo);
-            List<string> names = live.Manifest.Channels(live.Manifest.StreamOf("tiles", ifo), n, false);
-            return k < names.Count ? names[k] : "channel " + (k + 1);
+            return live.ChannelName(k, live.SourceChannelName(ifo, k, false));
         }
+
+        /// <summary>A plane's colour among `n`: the Betas table's when it changes it, else Hue.</summary>
+        public static Color HueOf(PicmapLive live, int k, int n) { return live.ChannelColour(k, Hue(k, n)); }
 
         static readonly string[] SwitchNames = { "superimposed", "separate" };
 

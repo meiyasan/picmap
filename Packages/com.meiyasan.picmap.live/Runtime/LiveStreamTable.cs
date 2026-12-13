@@ -49,7 +49,7 @@ namespace Picmap.Live
             y += Row;
             foreach (string ifo in live.Detectors)
             {
-                d.Text(new Rect(x, y, w * 0.09f, Row), ifo, PicmapFont.Bold, Ink);
+                d.Text(new Rect(x, y, w * 0.09f, Row), live.DetectorName(ifo), PicmapFont.Bold, Ink);
                 // the detector's state, as the producer says it (its `state` events): observing or not
                 // the state: the flags' (the state vector's) newest sample when the source sends flags, else its
                 // `state` events, else nothing said

@@ -24,6 +24,8 @@ namespace Picmap
 
         [Tooltip("Folder (or web address) holding index.json. Empty: StreamingAssets/Picmap. Without its whole path: a folder of the project, beside Assets.")]
         public string dataRoot = "";
+        [Tooltip("The open dataset's maps without its points: they stay (a live source places its detections on them), its own points are hidden. The live points already there stay too: Actions > Start from zero also takes them away. Off: the dataset's points shown again.")]
+        public bool startEmpty;
         [Tooltip("Folder name of the dataset to open (e.g. mnist). Empty: the list of datasets.")]
         [FormerlySerializedAs("openAtStart")]
         [FormerlySerializedAs("collection")]
@@ -1168,6 +1170,60 @@ namespace Picmap
         Action<Rect, float> viewRenderer;
         Action<Vector2, Vector2, Color> lineDrawer;
         string rootRead = "";
+        bool emptyShown;                 // startEmpty as the dataset's points were last hidden (or shown again) for it
+
+        /// <summary>The data folder named is not on this machine (a copy of the project without its data, whose
+        /// folders are not in the repository): the editor offers a .picmap or the project's own data.</summary>
+        public bool DataMissing { get; private set; }
+
+        /// <summary>The data folder as read, its whole path (StreamingAssets/Picmap when none is named); a web
+        /// address for one on the web.</summary>
+        public string DataFolder { get; private set; } = "";
+
+        /// <summary>Shows the datasets of `root` ("" for the project's own, StreamingAssets/Picmap), its index read
+        /// again, and opens `folder` of them ("" for their list); a start from zero ends.</summary>
+        public void UseData(string root, string folder)
+        {
+            dataRoot = root ?? "";
+            dataset = folder ?? "";
+            rootRead = null;                     // read again, even the same folder: a dataset may have come into it
+            startEmpty = false;
+            applyFields = true;
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>Starts from zero: the open dataset's maps stay - a live source places its detections on them - but
+        /// its own points are hidden and the live points taken away, so the map is made of the live detections that
+        /// come next. A dataset opened meanwhile has its points hidden too.</summary>
+        public void StartFromZero()
+        {
+            ClearLive();
+            startEmpty = true;
+            emptyShown = false;                  // the next tick hides the points (again, if started already), keeping what came meanwhile
+            applyFields = true;
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>Back to the data: a start from zero ends and the dataset's own points are shown again (the live
+        /// detections stay).</summary>
+        public void ShowData()
+        {
+            startEmpty = false;
+            applyFields = true;
+            if (Changed != null) Changed();
+        }
+
+        // startEmpty turned on or off (by StartFromZero, ShowData, UseData, the Inspector, a script or an Undo): the
+        // dataset's points hidden, or shown again. Only StartFromZero takes the live points away: the field alone,
+        // an Undo or a Redo never does (nothing would bring them back). Run with the fields, between two passes of
+        // the interface, as HideItems is.
+        void FollowStartEmpty()
+        {
+            if (startEmpty == emptyShown) return;
+            emptyShown = startEmpty;
+            itemsHidden = startEmpty;
+            dirty = true;
+        }
 
         // Two viewers in the open scenes would draw over each other: each camera sees both maps, each draws its own
         // names. One shows - the one selected last, else the first enabled - and the others stand down.
@@ -1212,6 +1268,9 @@ namespace Picmap
             if (Application.isPlaying && frameRate > 0 && Application.targetFrameRate <= 0 && QualitySettings.vSyncCount == 0)
                 Application.targetFrameRate = frameRate;
             Close();                     // a script reload hands back half of the old state: start clean
+            // the points hidden or shown again as Start Empty says (a saved scene, a script reload, an Undo or a Redo,
+            // after which Unity enables the viewer again); a hiding it did not make (a list's filter) is left as it is
+            if (startEmpty || emptyShown) { emptyShown = !startEmpty; FollowStartEmpty(); }
             if (!openViewers.Contains(this)) openViewers.Add(this);
             stoodDown = false;
             GameObject c = new GameObject("PicmapCamera");
@@ -1278,6 +1337,7 @@ namespace Picmap
         {
             index = null;
             error = "";
+            DataMissing = false;
             rootRead = dataRoot ?? "";
             string root = string.IsNullOrEmpty(dataRoot) ? Application.streamingAssetsPath + "/Picmap" : dataRoot;
             // a folder given without its whole path is the project's own (beside Assets): a scene then opens the
@@ -1285,6 +1345,10 @@ namespace Picmap
             if (!string.IsNullOrEmpty(dataRoot) && !dataRoot.Contains("://") && !System.IO.Path.IsPathRooted(dataRoot))
                 root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), dataRoot)).Replace('\\', '/');
             src = new PicmapSource(root);
+            // the folder and the index.json the source reads on this machine (a file:// address too); null on the web
+            string folder = src.LocalFolder(""), idx = src.LocalFolder("index.json");
+            if (folder != null) folder = folder.TrimEnd('/');
+            DataFolder = folder ?? root;
             if (!Application.isPlaying && !src.Local)
             {
                 error = "A web address is read in play mode only: " + root;
@@ -1292,10 +1356,28 @@ namespace Picmap
             }
             // no folder named and none in the default place: a viewer with no reference map (a live source's points
             // alone), not an error; a folder named but missing still is one
-            if (string.IsNullOrEmpty(dataRoot) && src.Local && !System.IO.File.Exists(root + "/index.json")) return;
+            if (string.IsNullOrEmpty(dataRoot) && idx != null && !System.IO.File.Exists(idx)) return;
+            // a folder named but not on this machine: said plainly, with the ways on (in the editor)
+            if (idx != null && !System.IO.Directory.Exists(folder))
+            {
+                DataMissing = true;
+                error = "The data folder \"" + dataRoot + "\" is not on this machine (" + folder + "). Data folders are not in the project's repository: open a .picmap of its maps, or use the project's own data.";
+                return;
+            }
+            // a folder that is there but is no data folder: one dataset's own folder, say, named instead of the one above it
+            if (idx != null && !System.IO.File.Exists(idx))
+            {
+                error = "There is no index.json in the data folder \"" + dataRoot + "\" (" + folder + ")" +
+                        (System.IO.File.Exists(folder + "/dataset.json")
+                            ? ": it is one dataset's own folder. Name the folder above it, " + System.IO.Path.GetDirectoryName(folder) + ", which lists its datasets."
+                            : ". A data folder lists its datasets in index.json.");
+                return;
+            }
             status = "reading " + root;
-            Run(src.Json<PicIndex>("index.json", i => { index = i; status = ""; applyFields = true; },
-                e => { error = "No data found. Put a picmap data folder in Assets/StreamingAssets/Picmap (" + e + ")"; status = ""; }));
+            // an answer for a folder no longer named (a web address still being read when another was named) is dropped
+            PicmapSource reading = src;
+            Run(src.Json<PicIndex>("index.json", i => { if (src != reading) return; index = i; status = ""; applyFields = true; },
+                e => { if (src != reading) return; error = "No data found. Put a picmap data folder in Assets/StreamingAssets/Picmap (" + e + ")"; status = ""; }));
         }
 
         /// <summary>Playing: a coroutine. In the editor: run to its end at once (local folders are read at once).</summary>
@@ -1368,6 +1450,7 @@ namespace Picmap
             if (attractMode && !attractWas) lastTouched = -1e9f;   // ... unless it is Attract Mode being ticked: it turns at once
             attractWas = attractMode;
             if ((dataRoot ?? "") != rootRead) { Close(); ReadIndex(); }
+            FollowStartEmpty();
             if (index == null || index.datasets == null) return;
             string open = ds != null ? ds.folder : "";
             if ((dataset ?? "") != open)
@@ -1530,7 +1613,7 @@ namespace Picmap
             }
             atlasTex = null;
             atlasPix = null;
-            if (d.atlases != null && d.atlases.Length > 0)
+            if (d.atlases != null && d.atlases.Length > 0 && PicturesThere(entry.folder, d))
             {
                 Texture2D[] tex = new Texture2D[d.atlases.Length];
                 for (int a = 0; a < d.atlases.Length; a++)
@@ -1566,6 +1649,7 @@ namespace Picmap
             if (first == null) { error = fail; status = ""; yield break; }
             if (opening != entry) yield break;                    // another dataset was asked for meanwhile
             ds = d;
+            if (startEmpty) itemsHidden = true;                   // started from zero: its maps, not its points
             written = w;
             featureX = null;
             label = PicmapSource.LoadLabels(ds);
@@ -2854,6 +2938,14 @@ namespace Picmap
         }
 
         [Serializable] class CachedMaps { public int n; public PicMap[] maps; }
+
+        // A dataset taken without its pictures (a .picmap of its maps and values alone): its points, coloured by
+        // its values, and nothing said to be missing. Only a folder on this machine can be looked into first.
+        bool PicturesThere(string folder, PicDataset d)
+        {
+            string local = src.LocalFolder(folder);
+            return local == null || string.IsNullOrEmpty(d.atlases[0].file) || File.Exists(Path.Combine(local, d.atlases[0].file));
+        }
 
         string CacheFolder() { return Path.Combine(Application.persistentDataPath, "picmap_maps", ds.folder); }
 
