@@ -16,7 +16,7 @@ namespace Picmap.Live
         [Tooltip("A password clients must give; empty: none.")]
         public string password = "";
         [Tooltip("Detectors, comma separated.")]
-        public string ifos = "H1,L1";
+        public string ifos = "H1,L1,V1,K1,G1";
         [Tooltip("Glitches a minute, per detector.")]
         public float rate = 6f;
         [Tooltip("Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector.")]

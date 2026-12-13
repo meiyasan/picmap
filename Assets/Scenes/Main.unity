@@ -333,7 +333,7 @@ MonoBehaviour:
   archiveCollection: glitches_ssl
   archiveMap: umap3
   host: 127.0.0.1
-  port: 6391
+  port: 6380
   passwordFile: ~/.config/picmap/redis.pass
   tunnelTo: 
   tunnelRemotePort: 6391

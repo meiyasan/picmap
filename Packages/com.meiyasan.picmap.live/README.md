@@ -38,6 +38,11 @@ Its bar, switches and handles are the plugin's own HUD kit, in `Runtime/Hud`.
 scene's Picmap Viewer. It reads the producer's Redis at **host** and **port** (`localhost:6380`:
 the mock, or weber through the tunnel below).
 
+**A fake stream at once:** `Assets/Scenes/Main.unity` reads the built-in test stream (port 6380), and Play
+starts it when it is stopped: H1, L1, V1, K1 and G1 by default. On a copy without the data folder, open
+`share/gravityspy.picmap` first (the viewer's Inspector has a button for it): the detections are placed on
+its maps. For weber's producer, choose Source Redis and the tunnel below.
+
 **The Picmap toolbar** in the Scene view (Overlays > Picmap) holds, left to right:
 - **map:** the Picmap window, its Viewer tab (every setting);
 - **the dataset ▾:** the datasets of the data folder (its `index.json`); **Data folder…** points the viewer

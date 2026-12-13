@@ -520,6 +520,12 @@ namespace Picmap
             EditorGUILayout.LabelField(shared.Length > 0
                 ? "The project shares " + string.Join(", ", shared) + " in its " + PicmapPack.SharedFolder + "/ folder: drop it here or on the Map window, or open it."
                 : "A .picmap of the maps and values alone, without the pictures, is a few MB and is enough.", EditorStyles.wordWrappedMiniLabel);
+            foreach (string one in shared)
+            {
+                string name = one;
+                if (GUILayout.Button(new GUIContent("Open " + PicmapPack.SharedFolder + "/" + name, "The maps and values the project shares, unpacked into " + PicmapPack.OpenedFolder + "/ and shown.")))
+                    EditorApplication.delayCall += () => PicmapPack.Open(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), PicmapPack.SharedFolder, name), v);
+            }
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button(new GUIContent("Open a .picmap...", "Datasets whose maps are made, in one file, written on the machine that has them (Picmap > Export Dataset as .picmap...). Also dropped here."))) OpenPack(v);
             if (GUILayout.Button(new GUIContent("Use the project's data", "The datasets in Assets/StreamingAssets/Picmap, which are in the repository.")))

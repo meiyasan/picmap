@@ -1361,7 +1361,7 @@ namespace Picmap
             if (idx != null && !System.IO.Directory.Exists(folder))
             {
                 DataMissing = true;
-                error = "The data folder \"" + dataRoot + "\" is not on this machine (" + folder + "). Data folders are not in the project's repository: open a .picmap of its maps, or use the project's own data.";
+                error = "The data folder \"" + dataRoot + "\" is not on this machine (" + folder + "). Data folders are not in the project's repository: open a .picmap of its maps (the project shares one in share/: drop it here, or Picmap > Open .picmap...), or use the project's own data.";
                 return;
             }
             // a folder that is there but is no data folder: one dataset's own folder, say, named instead of the one above it

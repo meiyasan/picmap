@@ -32,6 +32,19 @@ namespace Picmap.Live
             PicmapLive.Changed += Repaint;
             EditorApplication.update += () => { if (LiveTestServer.Current != null) Repaint(); };   // the server's counts move on their own
             if (EditorPrefs.GetBool(RunKey, false)) EditorApplication.delayCall += StartServer;
+            EditorApplication.playModeStateChanged += StartForPlay;
+        }
+
+        // Play pressed with Picmap Live reading the test stream's port on this machine, the stream stopped: started,
+        // so that a copy of the project shows detections from Play on, with nothing to set (kept across the reload
+        // into Play by RunKey)
+        static void StartForPlay(PlayModeStateChange change)
+        {
+            if (change != PlayModeStateChange.ExitingEditMode || LiveTestServer.Current != null) return;
+            PicmapLive live = PicmapLive.Current;
+            if (live == null || live.source != PicmapLive.Source.Producer || !live.connect || live.port != Options.port || !Local(live.host)) return;
+            if (EditorPrefs.GetInt(SourceKey, 0) == 1) return;         // a Redis of this machine chosen on purpose
+            StartServer();
         }
 
         // the tab shown again at most four times a second for the live data
