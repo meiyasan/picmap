@@ -485,7 +485,8 @@ a `.picmap` in `share/` holds the dataset named: it is unpacked into `PicmapOpen
 and the viewer shows the same dataset from there, with nothing to do (the Console says so).
 Otherwise it is said so in the Inspector and on the Picmap window's map, with two ways on: open a `.picmap` (one of the maps and values alone, without
 the pictures, is a few MB and is enough: the project shares the Gravity Spy one,
-`share/gravityspy.picmap`, to drop on the Picmap window or the Inspector), or use the
+`share/gravityspy.picmap` - the glitches through the MJ6K encoder, `gravityspy_mj6k`, which
+`Assets/Scenes/Main.unity` shows - to drop on the Picmap window or the Inspector), or use the
 project's own data (`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
 so too (one dataset's own folder: name the folder above it).
 

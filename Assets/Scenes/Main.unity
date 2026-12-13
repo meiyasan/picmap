@@ -170,7 +170,7 @@ MonoBehaviour:
   liveArrival: 1.6
   showReference: 1
   dataRoot: PicmapData_v3
-  dataset: gravityspy_mj6
+  dataset: gravityspy_mj6k
   map: umap3_supervised
   colourBy: 
   filters: []
