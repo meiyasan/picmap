@@ -146,6 +146,16 @@ namespace Picmap.Live
             GUILayout.FlexibleSpace();
             bool only = GUILayout.Toggle(live.mapTracesOnly, new GUIContent("Map: these only", "The map shows the glitches of these traces only - the detections within the span shown, moving with the cursor - and not the dataset's own points; it keeps its fit (frame and zoom). What is clicked here is then always on the map."), EditorStyles.toolbarButton, GUILayout.Width(110f));
             if (only != live.mapTracesOnly) { Undo.RecordObject(live, "Map: traces only"); live.mapTracesOnly = only; EditorUtility.SetDirty(live); }
+            PicmapViewer v = live.Viewer;
+            using (new EditorGUI.DisabledScope(v == null))
+            {
+                bool shown = v != null && !v.itemsHidden;
+                bool show = GUILayout.Toggle(shown, new GUIContent("Reference", "The reference glitches: the dataset's own points, shown or hidden. The live detections stay on the map either way, and the map keeps its fit."), EditorStyles.toolbarButton, GUILayout.Width(74f));
+                if (v != null && show != shown) v.HideItems(!show);
+            }
+            if (GUILayout.Button(new GUIContent("Delete...", "Delete the live detections and their traces (asked first): the map keeps its reference glitches, and what comes next is shown as it comes."), EditorStyles.toolbarButton, GUILayout.Width(62f))
+                && EditorUtility.DisplayDialog("Delete the live detections and their traces?", "The map keeps its reference glitches; what comes next is shown as it comes.", "Delete", "Keep"))
+                live.ClearData();
             EditorGUILayout.EndHorizontal();
             Switches();
             EditorGUILayout.BeginHorizontal();

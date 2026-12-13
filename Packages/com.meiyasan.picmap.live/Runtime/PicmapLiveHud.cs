@@ -322,12 +322,29 @@ namespace Picmap.Live
             Glyph(mapTools.Add("Tags", () => mapPart != null && mapPart.names,
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "Names: the groups' names on the map, shown or not", null, 10f), HudGlyphs.Tag);
             Glyph(mapTools.Add("Reset", () => false, ResetMap, "Reset the view: the map's turn, place and zoom as they first were"), HudGlyphs.Home);
-            Glyph(mapTools.Add("Clear", () => PicmapViewer.Showing != null && PicmapViewer.Showing.itemsHidden, ClearMap, "Clear the map: every point taken off it, the reference glitches too (the map stays as fitted: new detections are placed on it as they come). Pressed again: the reference glitches shown again"), HudGlyphs.Bin);
+            Glyph(mapTools.Add("Reference", ReferenceShown, ToggleReference, "The reference glitches: the dataset's own points, shown or hidden. The live detections stay on the map either way, and the map keeps its fit, frame and zoom"), HudGlyphs.Cloud);
+            deleteButton = mapTools.Add("Delete", () => asking, AskDelete, "Delete the live detections and their traces (asked first): the map keeps its reference glitches, and what comes next is shown as it comes");
+            Glyph(deleteButton, HudGlyphs.Bin);
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
             Glyph(mapTools.Add("Move", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 0, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 0; MapChanged(); }, "Move: a drag turns the map (Option: slides it); Shift + drag selects a rectangle", null, 10f), HudGlyphs.Move);
             Glyph(mapTools.Add("Lasso", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 1, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 1; MapChanged(); }, "Lasso: a drag draws round the points to select"), HudGlyphs.Lasso);
             Glyph(mapTools.Add("Box", () => PicmapViewer.Showing != null && PicmapViewer.Showing.MapTool == 2, () => { var v = PicmapViewer.Showing; if (v != null) v.MapTool = 2; MapChanged(); }, "Box: a drag draws a rectangle round the points to select"), HudGlyphs.Box);
             screen.Add(mapTools);
+            // the bin's question: the detections and their traces deleted only once it is answered
+            question = new UIE.VisualElement();
+            question.AddToClassList("card");
+            question.AddToClassList("question");
+            var asked = new UIE.Label("Delete the live detections and their traces?");
+            asked.AddToClassList("card-class");
+            var what = new UIE.Label("The map keeps its reference glitches; what comes next is shown as it comes.");
+            what.AddToClassList("card-value");
+            var answers = new HudSwitches();
+            answers.style.marginTop = 10;
+            answers.Add("Delete", null, () => { asking = false; DeleteLive(); }, "Delete them now", new Color(1f, 0.45f, 0.35f));
+            answers.Add("Keep", null, () => { asking = false; MapChanged(); }, "Keep everything");
+            question.Add(asked); question.Add(what); question.Add(answers);
+            question.style.display = UIE.DisplayStyle.None;
+            screen.Add(question);
             // the handles in the gaps between the blocks: dragged, one block gets more room and the other less
             handleUpright = new HudHandle(true, at =>
             {
@@ -498,23 +515,39 @@ namespace Picmap.Live
             MapChanged();
         }
 
-        /// <summary>How many times the map was cleared of its detections (for tests).</summary>
-        public int MapClears { get; private set; }
+        /// <summary>How many times the live detections and their traces were deleted (for tests).</summary>
+        public int Deletes { get; private set; }
 
-        // The map emptied: the detections taken off it and the reference glitches no longer drawn. The map stays as
-        // fitted, so what comes next is placed on it as before. Pressed again (the switch is lit while the
-        // reference is not drawn): the reference glitches are drawn again, the detections come since kept.
-        public void ClearMap()
+        UIE.Button deleteButton;
+        UIE.VisualElement question;
+        bool asking;                         // the bin's question shown
+        const float QuestionH = 118f;
+
+        static bool ReferenceShown() { return PicmapViewer.Showing != null && !PicmapViewer.Showing.itemsHidden; }
+
+        /// <summary>The reference glitches (the dataset's own points) hidden, or shown again. The live detections
+        /// stay on the map either way, and the map keeps its fit, so what comes next is placed on it as before.</summary>
+        public void ToggleReference()
         {
             PicmapViewer v = PicmapViewer.Showing;
-            if (v != null)
-            {
-                if (v.itemsHidden) v.HideItems(false);
-                else { v.ClearLive(); v.HideItems(true); }
-                hiddenByFilter = false;          // (Clear decides now)
-            }
-            MapClears++;
+            if (v != null) v.HideItems(!v.itemsHidden);
+            hiddenByFilter = false;              // (the switch decides now)
             MapChanged();
+        }
+
+        // the bin: its question shown (pressed again, taken away)
+        void AskDelete() { asking = !asking; MapChanged(); }
+
+        /// <summary>The live detections and their traces deleted (PicmapLive.ClearData): the map keeps its
+        /// reference glitches, and what comes next is shown as it comes.</summary>
+        public void DeleteLive()
+        {
+            asking = false;
+            PicmapLive l = PicmapLive.Current;
+            if (l != null) l.ClearData();
+            Deletes++;
+            MapChanged();
+            Redrawn();
         }
 
         void MapChanged() { if (mapPart != null) mapPart.Redraw(); lastAgain = 0; Again(); }
@@ -694,6 +727,10 @@ namespace Picmap.Live
             // (under the map, along its foot: its switches at the left, the player at the right, the clock between)
             Rect toolsRect = new Rect(mapRect.x + 8f, mapRect.yMax - 8f - 34f, 520f, 34f);
             Put(mapTools, toolsRect, true);
+            bool deletable = PicmapLive.Current != null;
+            if (!deletable) asking = false;
+            deleteButton.style.display = deletable ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            Put(question, new Rect(toolsRect.x, toolsRect.y - 8f - QuestionH, 440f, QuestionH), asking);
             paneTabs.Refresh(); mapTools.Refresh();
             // (the time panes left out: the handle stays at the page's left edge, to bring them back)
             handleUpright.Place(mainIn ? new Rect(mainRect.xMax, mainRect.y, Gap, mainRect.height) : new Rect(Mathf.Max(0f, Margin - Gap), mainRect.y, Gap, mainRect.height), !mapOnly);

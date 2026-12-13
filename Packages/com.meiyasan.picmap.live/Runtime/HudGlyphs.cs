@@ -3,8 +3,9 @@ using UnityEngine.UIElements;
 
 namespace Picmap.Live
 {
-    /// <summary>Small drawings for a HUD's switches, each in a square of about 20: a tag, a home view, a bin, a
-    /// move cross, a lasso, a selection box. Drawn with the painter's own stroke and fill colours.</summary>
+    /// <summary>Small drawings for a HUD's switches, each in a square of about 20: a tag, a home view, a cloud of
+    /// points, a bin, a move cross, a lasso, a selection box. Drawn with the painter's own stroke and fill
+    /// colours.</summary>
     public static class HudGlyphs
     {
         static Vector2 At(Rect r, float x, float y) { return new Vector2(r.x + r.width * x, r.y + r.height * y); }
@@ -33,6 +34,14 @@ namespace Picmap.Live
             Lines(p, r, false, 0.92f, 0.66f, 0.92f, 0.92f, 0.66f, 0.92f);
             Lines(p, r, false, 0.34f, 0.92f, 0.08f, 0.92f, 0.08f, 0.66f);
             p.BeginPath(); p.Arc(At(r, 0.5f, 0.5f), r.width * 0.11f, 0f, 360f); p.Fill();
+        }
+
+        /// <summary>A cloud of points: the reference glitches, shown or not.</summary>
+        public static void Cloud(Painter2D p, Rect r)
+        {
+            float[] xy = { 0.16f, 0.6f, 0.3f, 0.32f, 0.36f, 0.78f, 0.5f, 0.52f, 0.62f, 0.2f, 0.68f, 0.76f, 0.84f, 0.44f };
+            float[] size = { 0.07f, 0.08f, 0.06f, 0.1f, 0.07f, 0.08f, 0.07f };
+            for (int i = 0; i < size.Length; i++) { p.BeginPath(); p.Arc(At(r, xy[2 * i], xy[2 * i + 1]), r.width * size[i], 0f, 360f); p.Fill(); }
         }
 
         /// <summary>A bin: taken away.</summary>

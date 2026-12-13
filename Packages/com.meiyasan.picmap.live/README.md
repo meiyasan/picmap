@@ -23,6 +23,10 @@ editor without Play as in Play and in a build. Nothing of it is saved with the s
   back to the newest data.
 - **Map:** the viewer's own mouse (drag turns, Option or another button slides, the wheel zooms, a click holds
   a point, Shift + drag selects a rectangle), with Move / Lasso / Box, 2D / 3D, Tags and Fit on its corner.
+  **Reference** (the cloud of points) shows or hides the reference glitches, the dataset's own points: the
+  live detections stay, and the map keeps its fit. **The bin** deletes the live detections and their traces
+  once its question is answered (Delete / Keep): the map keeps its reference glitches, the stream goes on,
+  and nothing from before the deletion comes back (a range asked again, a reconnection's catch-up).
 - **The cursor is "now":** a detection the stream brings ahead of the cursor is put on the map when the cursor
   reaches it, with a ring where it lands.
 
@@ -143,9 +147,10 @@ is there.
   - **Map: these only** (in the Traces tab's bar; **Map: Traces Only** in the settings): the map shows the
     glitches of the traces alone - the detections within the span they show, moving with the cursor - and
     not the dataset's own points, which are neither drawn, named nor picked. The map keeps its fit (its
-    frame and zoom are the whole dataset's), so the detections stand where they always do, and whatever
-    is clicked in the traces is on the map. Checked with the test stream: the map held exactly the
-    detections of the 8 s shown (1 to 7 at a time), its zoom unchanged.
+    frame and zoom are the whole dataset's), so the detections stand where they always do, and whatever is
+    clicked in the traces is on the map. Checked with the test stream: the map held exactly the detections
+    of the 8 s shown (1 to 7 at a time), its zoom unchanged. Beside it, **Reference** and **Delete...** do
+    what the HUD's cloud and bin do (Delete asks first).
 - **Triggers on the map**: each trigger is added to the viewer's reference map
   (**Show the reference map** in the Inspector) at the place the server gives.
   - Its class goes in **Class Goes In** (`catalogue`) and its confidence in

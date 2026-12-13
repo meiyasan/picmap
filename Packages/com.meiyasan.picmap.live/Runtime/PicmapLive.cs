@@ -849,6 +849,7 @@ namespace Picmap.Live
         {
             link.Stop();
             forgotten++;
+            clearedTo = double.NegativeInfinity;
             while (readBack.TryDequeue(out _)) { }      // what the last source still answered: not this one's
             while (onMain.TryDequeue(out _)) { }
             hostUsed = null;
@@ -882,6 +883,31 @@ namespace Picmap.Live
             if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
             if (Changed != null) Changed();
         }
+
+        /// <summary>The detections and the data kept so far deleted - the traces and their pictures, the detections and
+        /// their points on the map - the source still followed: what comes next is shown as it comes, and nothing
+        /// from before comes back (a range asked again, a new connection's catch-up). The map keeps its reference
+        /// glitches.</summary>
+        public void ClearData()
+        {
+            if (!double.IsNaN(store.Newest)) clearedTo = Math.Max(clearedTo, store.Newest);
+            while (readBack.TryDequeue(out _)) { }
+            if (Viewer != null) Viewer.ClearLive();
+            store.Clear();
+            asked.Clear();
+            waiting.Clear();
+            pictures.Clear();
+            Selected = null;
+            Retracted = 0;
+            Follow();
+            if (Changed != null) Changed();
+        }
+
+        // the time before which the data were deleted (ClearData): what comes of them again is left out
+        [NonSerialized] double clearedTo = double.NegativeInfinity;
+
+        // an entry's time: a detection's, a second's start (NaN: one without, an event)
+        static double TimeOf(LiveEntry e) { return e.stream == "triggers" ? e.Num("gps", e.Num("t0", double.NaN)) : e.Num("t0", double.NaN); }
 
         /// <summary>The archive read again (its folder may have new triggers).</summary>
         public void ReloadArchive() { archiveRead = null; }
@@ -1155,6 +1181,17 @@ namespace Picmap.Live
         {
             string s = e.stream;
             if (!e.history) seen[s] = Time.realtimeSinceStartup;
+            // what came before the data were deleted (ClearData): left out - a range asked back, a new connection's
+            // catch-up - unless the live stream itself began again well before (a time deleted then comes again)
+            if (clearedTo > double.NegativeInfinity && s != "events")
+            {
+                double at = TimeOf(e);
+                if (!double.IsNaN(at) && at < clearedTo)
+                {
+                    if (e.history || e.catchUp || !s.StartsWith("strain:") || at >= clearedTo - RestartGap) return;
+                    clearedTo = double.NegativeInfinity;
+                }
+            }
             // The source began again at an earlier time (a replay started over, a test server restarted): what was
             // kept is from a time it will not reach for long, so it is let go and the new data followed.
             // (judged stream by stream: on connecting, each stream's last minutes come in turn, oldest first)
@@ -1966,6 +2003,8 @@ namespace Picmap.Live
         void AskIfMissing(string ifo, double a, double b)
         {
             if (string.IsNullOrEmpty(ifo)) return;
+            if (a < clearedTo) a = clearedTo;                       // (what was deleted is not asked for again)
+            if (b <= a) return;
             // there when both ends have their second and its picture
             LiveSecond first = store.At(ifo, a), last = store.At(ifo, b - 0.5);
             bool pictured = Manifest.StreamOf("reference", ifo) == null || (first != null && last != null && first.reference != null && last.reference != null);
