@@ -806,7 +806,7 @@ namespace Picmap
                 for (int i = 0; i < cur.Length; i++)
                 {
                     if (shown != null && i < shown.Length && shown[i] <= 0f) continue;
-                    Vector3 p = r * cur[i] + turnShift;
+                    Vector3 p = Seen(r * cur[i] + turnShift);
                     if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
                     if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
                 }
@@ -2984,10 +2984,10 @@ namespace Picmap
                 Vector2 at = e.mousePosition;
                 Later(() =>
                 {
-                    Vector2 before = ToMap(at);
+                    Vector2 before = ToSeen(at);
                     StopGlides();
                     zoom = Mathf.Clamp(zoom * f, 0.02f, 8f);
-                    pan += before - ToMap(at);
+                    pan += before - ToSeen(at);
                     dirty = true;
                 });
                 e.Use();
@@ -3051,14 +3051,14 @@ namespace Picmap
                         if (hit < 0)
                         {
                             // a double click on nothing centres the view there; a click lets go of the item held
-                            if (centreOnClick && twice) { panGoal = ToMap(at) + (Vector2)turnShift; panGliding = true; }
+                            if (centreOnClick && twice) { panGoal = ToSeen(at); panGliding = true; }
                             else if (focus >= 0 && !AppJustFocused) { focus = -1; Recolor(); }
                             return;
                         }
                         focus = hit;
                         LiveHeld = null;                 // one thing held on the map at a time
                         tab = 1;
-                        if (centreOnClick && twice) { Vector3 q = Rot() * cur[hit] + turnShift; panGoal = new Vector2(q.x, q.y); panGliding = true; }
+                        if (centreOnClick && twice) { Vector3 q = Seen(Rot() * cur[hit] + turnShift); panGoal = new Vector2(q.x, q.y); panGliding = true; }
                         if (mode != 0 && !viewOnly) Select(new List<int> { hit }, mode);
                         else Recolor();
                     });

@@ -3066,7 +3066,7 @@ namespace Picmap
             {
                 // looked at from the open side of the corner; the view is centred on the middle of the box
                 zoom = 2.5f; yaw = -32f; pitch = 22f;
-                Vector3 mid = Rot() * new Vector3(0f, 0f, -Wall);
+                Vector3 mid = Seen(Rot() * new Vector3(0f, 0f, -Wall));
                 pan = new Vector2(mid.x, mid.y);
             }
             else { zoom = 3.3f; pan = Vector2.zero; turnShift = Vector3.zero; pivotKept = false; anchorKey = 0; yaw = 0f; pitch = 0f; }
@@ -3823,18 +3823,62 @@ namespace Picmap
         Quaternion pivotRot = Quaternion.identity;
         int pivotItem = -1;
 
+        // The viewer's camera looks along the scene's axes, not the viewer's own: the viewer turned in the scene (its
+        // Transform) is seen turned in its window and the Game view, as a turn of the map there is seen in the scene;
+        // moved in the scene, it moves in the view (the camera keeps its place). The view's slide (pan) is in the
+        // camera's axes, in the viewer's units.
+        Quaternion seenTurn = Quaternion.identity;
+        [NonSerialized] Vector3 seenPlace;
+        [NonSerialized] bool placeSeen;
+
+        /// <summary>A point of the viewer's own space (a turned map's, with its shift), in the camera's axes.</summary>
+        Vector3 Seen(Vector3 local) { return seenTurn * local; }
+
+        // the camera's right and up, in the viewer's own space (what the squares face for it)
+        Vector3 CamRight { get { return Quaternion.Inverse(seenTurn) * Vector3.right; } }
+        Vector3 CamUp { get { return Quaternion.Inverse(seenTurn) * Vector3.up; } }
+
+        // the viewer moved in the scene (by hand, an Undo): the view slides the other way, so its camera stays where
+        // it was and the map is seen moved (a reset view comes back onto it)
+        void FollowPlace()
+        {
+            Vector3 now = transform.position;
+            if (placeSeen && now != seenPlace)
+            {
+                Vector3 by = now - seenPlace;
+                Vector2 slide = new Vector2(by.x, by.y) / Mathf.Max(transform.lossyScale.y, 1e-6f);
+                pan -= slide;
+                panGoal -= slide;
+                dirty = true;
+            }
+            seenPlace = now;
+            placeSeen = true;
+        }
+
         Vector2 ToGui(Vector3 rotated)
         {
             float w = zoom * view.width / Mathf.Max(view.height, 1f);
-            return new Vector2(view.x + ((rotated.x + turnShift.x - pan.x) / w * 0.5f + 0.5f) * view.width,
-                               view.y + (0.5f - (rotated.y + turnShift.y - pan.y) / zoom * 0.5f) * view.height);
+            Vector3 c = Seen(rotated + turnShift);
+            return new Vector2(view.x + ((c.x - pan.x) / w * 0.5f + 0.5f) * view.width,
+                               view.y + (0.5f - (c.y - pan.y) / zoom * 0.5f) * view.height);
         }
 
-        Vector2 ToMap(Vector2 gui)
+        /// <summary>A point of the view, in the camera's axes (as the view's slide is).</summary>
+        Vector2 ToSeen(Vector2 gui)
         {
             float w = zoom * view.width / Mathf.Max(view.height, 1f);
-            return new Vector2(((gui.x - view.x) / view.width - 0.5f) * 2f * w + pan.x - turnShift.x,
-                               (0.5f - (gui.y - view.y) / view.height) * 2f * zoom + pan.y - turnShift.y);
+            return new Vector2(((gui.x - view.x) / view.width - 0.5f) * 2f * w + pan.x,
+                               (0.5f - (gui.y - view.y) / view.height) * 2f * zoom + pan.y);
+        }
+
+        /// <summary>A point of the view, on the map's own plane (a flat map's, unturned).</summary>
+        Vector2 ToMap(Vector2 gui)
+        {
+            Vector2 c = ToSeen(gui);
+            Quaternion back = Quaternion.Inverse(seenTurn);
+            Vector3 o = back * new Vector3(c.x, c.y, 0f) - turnShift, d = back * Vector3.forward;
+            Vector3 p = o + d * (Mathf.Abs(d.z) > 1e-4f ? -o.z / d.z : 0f);
+            return new Vector2(p.x, p.y);
         }
 
         int Pick(Vector2 gui, float within)
@@ -4730,6 +4774,7 @@ namespace Picmap
 
         void FollowViewer()
         {
+            seenTurn = transform.rotation;
             if (drawRoot == null) return;
             Transform d = drawRoot.transform;
             Vector3 at = transform.TransformPoint(turnShift);
@@ -4749,7 +4794,10 @@ namespace Picmap
         int Tick()
         {
             tickCount++;
+            Quaternion turnWas = seenTurn;
             FollowViewer();
+            if (seenTurn != turnWas) dirty = true;           // turned in the scene: the view sees it turned
+            FollowPlace();
             if (StandDown()) return 0;
             FollowFull();
             FollowReferenceMap();
@@ -4774,7 +4822,7 @@ namespace Picmap
             bool turning = Attracting;
             Vector3 pv;
             int pk;
-            if (turning && !turningWas && PivotNow(out pv, out pk)) { Vector3 q = Rot() * pv + turnShift; panGoal = new Vector2(q.x, q.y); panGliding = true; }
+            if (turning && !turningWas && PivotNow(out pv, out pk)) { Vector3 q = Seen(Rot() * pv + turnShift); panGoal = new Vector2(q.x, q.y); panGliding = true; }
             turningWas = turning;
             if (focus != lastPicked) { lastPicked = focus; onItemPicked.Invoke(focus); }
             Remember();
@@ -4858,8 +4906,11 @@ namespace Picmap
                 if ((pan - panGoal).sqrMagnitude < 1e-8f) { pan = panGoal; panGliding = false; }
                 dirty = true;
             }
-            var camAt = new Vector3(pan.x, pan.y, -50f);
+            // the camera along the scene's axes, wherever the viewer is turned: the view slides in them
+            Quaternion back = Quaternion.Inverse(seenTurn);
+            var camAt = back * new Vector3(pan.x, pan.y, -50f);
             if (cam.transform.localPosition != camAt) cam.transform.localPosition = camAt;
+            if (cam.transform.localRotation != back) cam.transform.localRotation = back;
             float viewH;
             if (window != null)
             {
@@ -4900,8 +4951,8 @@ namespace Picmap
                     dotHalf = 0.5f * px * 2f * 1.45f / Mathf.Max(viewH, 1f);
                     drawnHalf = Mathf.Max(dotHalf, 0.5f * 1.5f * 2f * zoom / Mathf.Max(viewH, 1f));
                 }
-                drawnRight = Vector3.right;
-                drawnUp = Vector3.up;
+                drawnRight = CamRight;
+                drawnUp = CamUp;
                 facing = cam;
                 facingHalf = drawnHalf;
                 cloud.Draw(cur, Rot(), drawnRight, drawnUp, drawnHalf, MainColours(), MainScale());
@@ -4937,7 +4988,7 @@ namespace Picmap
             }
             if (!drawn || stoodDown || ds == null || cur == null || cam == null || c == null) return;
             if (c != cam && c.cameraType != CameraType.SceneView) return;
-            Vector3 right = Vector3.right, up = Vector3.up, eye = Vector3.zero;
+            Vector3 right = CamRight, up = CamUp, eye = Vector3.zero;
             float half = drawnHalf, perUnit = 0f;
             if (c != cam)
             {
