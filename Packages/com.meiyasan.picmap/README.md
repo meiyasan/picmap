@@ -22,7 +22,7 @@ of the data (the digit 3, the glitch class Whistle) or a selection you named.
    the map on one side, always shown, and one zone of tabs on the other (beside the map when the window is
    wide, under it when it is tall; drag the line between them). The tabs come in groups: **Map** (Item,
    Legend, Selection, Strip), what other packages add (Picmap Live: Player, Traces, Wavelet...) and
-   **Settings** (Display, Viewer, Writer, Picmap Live's Live). The Inspector shows each Picmap component as one
+   **Settings** (Display, Viewer, Writer, Picmap Live's Stream). The Inspector shows each Picmap component as one
    line of what it holds and **Open in the Picmap window**, so no setting is in two places.
 
 Unity 2022.3 or later (the editor's overlays). Works with the built-in and the
@@ -82,7 +82,7 @@ the viewer's public calls and events and leave `PicmapViewer.Gui.cs` out.
   mappings is the Writer's, not the viewer's.
 - **Legend**: what colours the items (one line; pressed, it lists the choices), and the
   classes with their counts. The items with no value come first ("no value (grey on the
-  map)"); as an overlay, a long list scrolls by itself.
+  map)").
 - **Selection and collections**: tools, the collections, labels, thumbnails.
 - **Item**: the item under the mouse, large and as its own pixels (a tile is small: the
   panel says how many pixels it has and how much it is enlarged; "its own pixels" off
@@ -90,7 +90,7 @@ the viewer's public calls and events and leave `PicmapViewer.Gui.cs` out.
   three things laid over one another (`channels` in `dataset.json` names them), its
   values, its true neighbours; a
   click holds it, "release" lets it follow the mouse again. While the Item tab
-  or overlay is shown the map draws no card over itself (and **Card Over The
+  is shown the map draws no card over itself (and **Card Over The
   Map** on the component switches the card off for good).
 - **Strip**: the selection in a row, ordered by one of its numbers (time, for a
   chain of events), each with its value and the step from the one before.
@@ -99,10 +99,10 @@ Picmap window on its tab. A .picmap dropped anywhere on the window is opened.
 
 The window talks to the viewer only. With several viewers in a scene it shows the selected one.
 
-The item is also an **overlay** of the Scene view: a panel
-of the view itself, shown, hidden, collapsed, moved and docked like Unity's own
-(the overlay menu: the key ` or the view's "..." menu). *Picmap Item* is shown
-to start with.
+The Scene view has one Picmap overlay, the **Picmap toolbar** (the dataset, the mapping,
+2-D / 3-D, and the icons opening the Picmap window on a tab); with no viewer in the scene it is
+the map's icon alone. The item, the legend and the Live player are tabs of the window, not
+overlays.
 
 In a **Scene view** a click anywhere on the map - an item, the ground between
 the items, the frame, its texts - selects the viewer's object, as for any object
@@ -111,7 +111,7 @@ comes from the menu or the Inspector. A click outside the map lets go of it.
 From then on the view **orbits**, as a 3-D event display does: **a drag
 turns it about the map, Option (Alt) + drag moves it** - the reverse of the
 Scene view's own habit, which comes back as soon as something else is selected.
-The Item overlay follows the mouse over the items, **a click holds the item**
+The Item tab follows the mouse over the items, **a click holds the item**
 until another click or "release". **Shift + drag draws a rectangle** (even before
 the object is selected) and makes it the selection - or adds to it, or removes from
 it, as the Selection panel's mode says; Ctrl / Cmd removes. The Inspector then
@@ -473,8 +473,10 @@ files: its maps in `maps/`, the feature spaces it keeps in `features/`, and its 
 `mappings.json`.
 
 A data folder named in the viewer (its Data Root) but not on this machine - a copy of
-the project without its data, which is not in the repository - is said so in the
-Inspector, with two ways on: open a `.picmap` (one of the maps and values alone, without
+the project without its data, which is not in the repository - is replaced by itself when
+a `.picmap` in `share/` holds the dataset named: it is unpacked into `PicmapOpened/` (once)
+and the viewer shows the same dataset from there, with nothing to do (the Console says so).
+Otherwise it is said so in the Inspector and on the Picmap window's map, with two ways on: open a `.picmap` (one of the maps and values alone, without
 the pictures, is a few MB and is enough: the project shares the Gravity Spy one,
 `share/gravityspy.picmap`, to drop on the Picmap window or the Inspector), or use the
 project's own data (`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
@@ -494,7 +496,7 @@ the full pictures, can be added.
 
 **Picmap > Open .picmap...** (it starts in the project's `share/` folder, where the
 `.picmap` files it shares are kept in the repository), a `.picmap` dropped on the viewer's
-Inspector or the Picmap window (from the Finder or the Explorer), or one double-clicked in the
+Inspector, the Picmap window or the Game view (from the Finder or the Explorer), or one double-clicked in the
 Project window, unpacks it into `PicmapOpened/`
 beside Assets (kept out of the repository; its `index.json` lists every dataset opened
 so) and shows it. Nothing already opened is touched until the whole file has been read:

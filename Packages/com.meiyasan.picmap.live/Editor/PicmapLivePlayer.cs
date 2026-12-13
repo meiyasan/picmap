@@ -1,6 +1,5 @@
 using System;
 using UnityEditor;
-using UnityEditor.Overlays;
 using UnityEngine;
 
 namespace Picmap.Live
@@ -40,44 +39,5 @@ namespace Picmap.Live
 
         /// <summary>Where the cursor is, in a few words.</summary>
         public static string State(PicmapLive live) { return LivePlayerView.StateText(live); }
-    }
-
-    /// <summary>The player as an overlay of the Scene view (a "gizmo" panel, dark like the map): the same player as
-    /// a Canvas's Player panel (LivePlayerView) - the buttons, the speed, the detector, the time kept as a track,
-    /// where the cursor is - in the view being worked in.</summary>
-    [Overlay(typeof(SceneView), "picmap-live-player", "Picmap Live", defaultDisplay = true)]
-    public class PicmapLivePlayerOverlay : IMGUIOverlay
-    {
-        readonly LivePlayerView view = new LivePlayerView();
-        readonly PicmapDraw draw = new PicmapDraw();
-        double lastRepaint;
-
-        public override void OnCreated()
-        {
-            // an icon in the view's overlay bar, not the name's initials
-            collapsedIcon = PicmapIcons.Live;
-            PicmapLive.Changed += Repaint;
-        }
-        public override void OnWillBeDestroyed() { PicmapLive.Changed -= Repaint; }
-
-        // live, Changed comes every frame: the Scene view is drawn again at most ten times a second for it
-        void Repaint()
-        {
-            if (!displayed || containerWindow == null) return;
-            double now = EditorApplication.timeSinceStartup;
-            if (now - lastRepaint < 0.1) return;
-            lastRepaint = now;
-            containerWindow.Repaint();
-        }
-
-        public override void OnGUI()
-        {
-            PicmapLive live = PicmapLive.Current;
-            if (live == null) { GUILayout.Label("No Picmap Live in the open scene.", EditorStyles.miniLabel); return; }
-            float w = Mathf.Max(330f, 8f + 3 * 26f + 6f + 84f + 6f + 36f * live.Detectors.Count + 8f);
-            Rect r = GUILayoutUtility.GetRect(w, w, 64f, 64f);
-            if (Event.current.type == EventType.MouseMove && containerWindow != null) containerWindow.Repaint();
-            LiveDrawGui.Show(view, live, draw, r, containerWindow);
-        }
     }
 }

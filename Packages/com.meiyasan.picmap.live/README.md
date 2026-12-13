@@ -54,7 +54,7 @@ its maps. For weber's producer, choose Source Redis and the tunnel below.
 - **mast:** the built-in test stream, lit while it runs (a click starts or stops it).
 
 A choice there is the viewer's own setting: undone with Undo, saved with the scene. The map, pen and wave
-icons open the **Picmap window** on that tab (also Window > Picmap). Its Live tab has
+icons open the **Picmap window** on that tab (also Window > Picmap). Its **Settings > Stream** tab has
 these sections:
 - **Source:** the built-in test stream, a Redis (host, port, password file), or an archive.
 - **Built-in Test Stream:** start / stop, its options and its log.
@@ -114,15 +114,12 @@ is there.
 
 - **Picmap > Live > Player**: the connection in one line, the **Detector** shown (one
   at a time), the player's buttons and the time kept as a slider.
-  - The buttons, the same in the Player, Traces, Timeline and Wavelet toolbars and in the
-    **Picmap Live** overlay of the Scene view: **|◀** the previous trigger, **▶ / ❚❚** play and
+  - The buttons, the same in the Player, Traces, Timeline and Wavelet tabs: **|◀** the previous trigger, **▶ / ❚❚** play and
     pause, **▶|** the next trigger, **live** back to the newest data, and the speed.
   - Keys, in any Live tab: **Space** pauses (the cursor stays where it is) and runs again: live
     when the cursor is at the newest data, otherwise playing on from it at the speed chosen;
     **←** and **→** go to the previous or next trigger of the detector and select it.
   - Dragging the slider browses; **live** follows the newest data again.
-  - The Scene view overlay (**Overlays > Picmap Live**) says where the cursor is, switches
-    the detector and holds the same buttons and slider, beside the map.
 - **Picmap > Live > Traces**: the screen's left block in a window, with the editor's own controls: tabs for
   **Time series**, **CWT** and **Q-transform**; a switch per detector (every detector in lanes; one stays); a
   switch per channel, a line of its colour under it; the player. The views are the screen's own
@@ -216,7 +213,7 @@ it is) and holds:
 - the viewer on the `glitches_ssl` map, with Picmap Live;
 - the Canvas in columns (below), its words set in the scene ("Glitches found");
 - the built-in test stream (`PicmapLiveTestStream`), started in Play mode and in a build. In edit mode,
-  start it from the Live tab.
+  start it from the Settings > Stream tab.
 
 Its Live points at 127.0.0.1:6380; point it at a real stream instead, and the panels follow.
 
@@ -235,10 +232,10 @@ way, so it looks and behaves the same everywhere. The recommended set-up:
 
 - **The map's scene holds the map only**: the viewer and Picmap Live, no Canvas.
 - **For working on it** (edit mode), **Picmap > Live > Workspace**:
-  - the Picmap window on its Live tab, and the Live windows docked together: Traces, Wavelet,
-    Summary, Trigger, Clusters, Timeline, Player;
-  - in the Scene view, the player (**Picmap Live**) and the legend as overlays: overlays hold settings
-    and controls only, the plots are in windows.
+  - the Picmap window on its Live group's Traces tab (the others beside it: Wavelet, Summary, Trigger,
+    Clusters, Timeline, Player);
+  - in the Scene view, the Picmap toolbar only: the player, the legend and the plots are in the Picmap
+    window.
   - A refit is also one of the editor's background tasks (the progress bar at its bottom right), as
     other editor tools show theirs.
 - **For outreach and a build**, **Picmap > Live > Outreach Scene**: a scene of its own, saved beside

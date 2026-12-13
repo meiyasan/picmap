@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -25,12 +28,16 @@ namespace Picmap
         [MenuItem("Picmap/Map", false, 20)]
         public static void Open() { PicmapMainWindow.Open(null); }
 
-        /// <summary>The viewer the window shows: the one showing its map (the selected one, else the first open).</summary>
+        /// <summary>The viewer the window shows: the scene's - the one showing its map (the selected one, else the
+        /// first open) -, else the Picmap window's own (PicmapOwnViewer) once the window has made it; null when there
+        /// is neither.</summary>
         public static PicmapViewer Current(PicmapViewer was)
         {
             PicmapViewer shown = PicmapViewer.Showing;
             if (shown != null) return shown;
-            return was != null ? was : FindFirstObjectByType<PicmapViewer>();
+            if (was != null && !was.Offstage) return was;
+            PicmapViewer inScene = PicmapOwnViewer.InScenes();
+            return inScene != null ? inScene : PicmapOwnViewer.Get(false);
         }
 
         /// <summary>Shows the Picmap window without taking the keyboard from the view being worked in.</summary>
@@ -76,5 +83,113 @@ namespace Picmap
         protected override string Tab { get { return "Strip"; } }
         [MenuItem("Picmap/Strip (Selection in a Row)", false, 44)]
         public static void Open() { PicmapMainWindow.Open("Strip"); }
+    }
+
+    /// <summary>
+    /// The Picmap window's own viewer: Picmap with no viewer in the scene. While the open scenes have none, the
+    /// window shows a viewer of its own, on a hidden object that is in no scene (never saved with one, kept when
+    /// another is opened) and drawn only in the window (PicmapViewer.Offstage). What it is set to - the dataset, the
+    /// mapping, the display, and the components added on it (Picmap Live) - is kept in the project's Library
+    /// (PicmapWindowViewer.json), so it comes back the next time. The first time it shows the first dataset the
+    /// project shares in share/. A scene with a viewer of its own puts it to rest: the window shows the scene's.
+    /// </summary>
+    [InitializeOnLoad]
+    public static class PicmapOwnViewer
+    {
+        const string Name = "Picmap (the Picmap window's own viewer)";
+        static PicmapViewer own;
+
+        static string StateFile { get { return Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "PicmapWindowViewer.json"); } }
+
+        [Serializable] class Saved { public List<Part> parts = new List<Part>(); }
+        [Serializable] class Part { public string type; public string json; }
+
+        static PicmapOwnViewer()
+        {
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            AssemblyReloadEvents.beforeAssemblyReload += Save;
+            EditorApplication.quitting += Save;
+        }
+
+        /// <summary>A viewer of the open scenes (enabled or not), else null.</summary>
+        public static PicmapViewer InScenes()
+        {
+            foreach (PicmapViewer v in UnityEngine.Object.FindObjectsByType<PicmapViewer>(FindObjectsSortMode.None))
+                if (v != null && !v.Offstage && v.gameObject.scene.IsValid()) return v;
+            return null;
+        }
+
+        /// <summary>The window's own viewer, woken if it rested; made (`make`) when there is none yet.</summary>
+        public static PicmapViewer Get(bool make)
+        {
+            if (own == null) own = Find();
+            if (own == null && make) own = Make();
+            if (own != null && !own.gameObject.activeSelf) own.gameObject.SetActive(true);
+            return own;
+        }
+
+        /// <summary>Whether `v` is the window's own viewer.</summary>
+        public static bool Is(PicmapViewer v) { return v != null && v.Offstage; }
+
+        /// <summary>The window's own viewer put to rest (kept, not drawn): the scene has a viewer.</summary>
+        public static void Rest()
+        {
+            if (own == null) own = Find();
+            if (own == null || !own.gameObject.activeSelf) return;
+            Save();
+            own.gameObject.SetActive(false);
+        }
+
+        // one left from before a script reload (the object outlives it; this class's reference does not)
+        static PicmapViewer Find()
+        {
+            foreach (PicmapViewer v in Resources.FindObjectsOfTypeAll<PicmapViewer>())
+                if (v != null && v.Offstage && !EditorUtility.IsPersistent(v)) return v;
+            return null;
+        }
+
+        static PicmapViewer Make()
+        {
+            var go = new GameObject(Name) { hideFlags = HideFlags.HideAndDontSave };
+            go.SetActive(false);                                 // set up before it wakes: never drawn in a view
+            go.transform.position = new Vector3(0f, -100000f, 0f);   // far from anything a Scene view looks at
+            PicmapViewer v = go.AddComponent<PicmapViewer>();
+            bool restored = false;
+            try
+            {
+                if (File.Exists(StateFile))
+                {
+                    Saved saved = JsonUtility.FromJson<Saved>(File.ReadAllText(StateFile));
+                    foreach (Part part in saved != null ? saved.parts : new List<Part>())
+                    {
+                        Type t = Type.GetType(part.type);
+                        if (t == null || !typeof(MonoBehaviour).IsAssignableFrom(t)) continue;      // a package taken out since
+                        Component c = t == typeof(PicmapViewer) ? v : go.GetComponent(t) ?? go.AddComponent(t);
+                        EditorJsonUtility.FromJsonOverwrite(part.json, c);
+                        restored |= c == v;
+                    }
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("Picmap: the Picmap window's viewer could not be set as it was: " + e.Message); }
+            if (!restored && PicmapPack.SharedDataset(out string folder)) { v.dataRoot = PicmapPack.OpenedFolder; v.dataset = folder; }
+            v.Offstage = true;
+            go.SetActive(true);
+            return v;
+        }
+
+        /// <summary>What the window's own viewer is set to, kept in the Library for the next time.</summary>
+        public static void Save()
+        {
+            if (own == null) own = Find();
+            if (own == null) return;
+            try
+            {
+                var saved = new Saved();
+                foreach (MonoBehaviour c in own.GetComponents<MonoBehaviour>())
+                    if (c != null) saved.parts.Add(new Part { type = c.GetType().AssemblyQualifiedName, json = EditorJsonUtility.ToJson(c) });
+                File.WriteAllText(StateFile, JsonUtility.ToJson(saved));
+            }
+            catch (Exception e) { Debug.LogWarning("Picmap: the Picmap window's viewer could not be kept: " + e.Message); }
+        }
     }
 }

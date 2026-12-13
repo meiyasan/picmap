@@ -848,7 +848,7 @@ namespace Picmap
         void OnGUI()
         {
             editorUI = false;
-            if (cam == null || stoodDown || !InGameView) return;
+            if (cam == null || stoodDown || offstage || !InGameView) return;
             if (window != null && !Application.isPlaying)
             {
                 GUI.Label(new Rect(10f, 10f, 600f, 20f), "Picmap is shown in the Picmap window (Window > Picmap).");
@@ -962,7 +962,15 @@ namespace Picmap
             if (viewRenderer != null && Event.current.type == EventType.Repaint) viewRenderer(view, s);
 
             if (outreach) Outreach(W, H);
-            else if (bare) { if (ds == null) GUI.Label(new Rect(20f, 20f, W - 40f, 40f), error.Length > 0 ? error : "No dataset is open: choose one in Picmap Settings.", small); }
+            else if (bare)
+            {
+                // no dataset: why, once, whole (as high as its lines need)
+                if (ds == null)
+                {
+                    GUIContent say = new GUIContent(error.Length > 0 ? error : "No dataset is open: choose one in the Picmap window's Display tab.");
+                    GUI.Label(new Rect(20f, 20f, W - 40f, small.CalcHeight(say, W - 40f)), say, small);
+                }
+            }
             else if (home) Home(W, H);
             else if (side) ExplorerSide(H);
             else { Left(H); Right(W, H); }
@@ -990,10 +998,12 @@ namespace Picmap
                 }
             }
             if (status.Length > 0) GUI.Label(new Rect(view.x + 10f, H - 24f, view.width - 20f, 20f), status, small);
-            if (error.Length > 0)
+            if (error.Length > 0 && !(bare && ds == null))             // (with no dataset it is said above, once)
             {
+                GUIContent say = new GUIContent(error);
+                float high = small.CalcHeight(say, view.width - 20f);
                 GUI.color = new Color(1f, 0.6f, 0.5f);
-                GUI.Label(new Rect(view.x + 10f, H - 64f, view.width - 20f, 40f), error, small);
+                GUI.Label(new Rect(view.x + 10f, H - 24f - high, view.width - 20f, high), say, small);
                 GUI.color = Color.white;
             }
             GUI.matrix = matrixWas;

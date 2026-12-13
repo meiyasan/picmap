@@ -11,7 +11,7 @@ namespace Picmap
     /// the other, beside the map when the window is wide, under it when it is tall, the line between them dragged
     /// at will. The tabs come in groups: Map (the item held, the legend, the selection, the strip), what other
     /// packages add (Picmap Live: its player, traces, wavelet...), and Settings (the display, the viewer, the writer,
-    /// and theirs). A .picmap dropped anywhere on it is opened.
+    /// and theirs: Picmap Live's Stream). A .picmap dropped anywhere on it is opened.
     /// </summary>
     public class PicmapMainWindow : EditorWindow
     {
@@ -80,6 +80,7 @@ namespace Picmap
 
         void OnDisable()
         {
+            PicmapOwnViewer.Save();
             PicmapViewer.Changed -= Repaint;
             CountItem(false);
             if (viewer != null) viewer.SetWindow(null);
@@ -121,7 +122,10 @@ namespace Picmap
 
         void OnGUI()
         {
+            // the scene's viewer, else the window's own (Picmap needs nothing in the scene)
             PicmapViewer v = PicmapWindow.Current(viewer);
+            if (v == null) v = PicmapOwnViewer.Get(true);
+            else if (!v.Offstage) PicmapOwnViewer.Rest();
             if (PicmapPack.HandleDrop(new Rect(), v)) return;          // a .picmap dropped anywhere on the window is opened
             // the map always at the top left (the viewer draws from there); the tabs beside it, or under it
             bool wide = position.width >= position.height * 1.15f;
@@ -130,12 +134,9 @@ namespace Picmap
             Rect map = wide ? new Rect(0f, 0f, mapSize, position.height) : new Rect(0f, 0f, position.width, mapSize);
             Rect line = wide ? new Rect(mapSize, 0f, Line, position.height) : new Rect(0f, mapSize, position.width, Line);
             Rect tabs = wide ? new Rect(mapSize + Line, 0f, position.width - mapSize - Line, position.height) : new Rect(0f, mapSize + Line, position.width, position.height - mapSize - Line);
-            Area = new Rect(0f, 0f, tabs.width, tabs.height);
 
             // the tabs first: their clicks are theirs; the map then sees only what fell on it
-            GUILayout.BeginArea(tabs);
-            TabsZone();
-            GUILayout.EndArea();
+            TabsZone(tabs);
             Divider(line, wide, along);
             DrawMap(map, v);
         }
@@ -177,7 +178,7 @@ namespace Picmap
             try
             {
                 Rect all = new Rect(0f, 0f, r.width, r.height);
-                if (viewer == null || Application.isPlaying || viewer.ViewCamera == null)
+                if (viewer == null || (Application.isPlaying && !viewer.Offstage) || viewer.ViewCamera == null)
                 {
                     if (viewer != null) viewer.SetWindow(null);
                     EditorGUI.DrawRect(all, new Color(0.13f, 0.13f, 0.13f));
@@ -191,6 +192,7 @@ namespace Picmap
                 viewer.SetWindow(this);
                 if (was == EventType.MouseMove && forMap) Repaint();
                 viewer.DrawWindow(r.width, r.height, RenderView, DrawLine);
+                if (viewer.Dataset == null && viewer.DataMissing) WaysOn(r);
                 if (forMap && (was == EventType.MouseDrag || was == EventType.MouseUp || was == EventType.MouseDown || was == EventType.ScrollWheel)) Repaint();
             }
             finally
@@ -198,6 +200,28 @@ namespace Picmap
                 GUI.EndGroup();
                 if (e.type == EventType.Ignore) e.type = was;
             }
+        }
+
+        // the data folder is not on this machine: the ways on, at the foot of the map (its message is above)
+        void WaysOn(Rect r)
+        {
+            string[] shared = PicmapPack.Shared();
+            float h = 24f * (shared.Length + 1) + 8f;
+            GUILayout.BeginArea(new Rect(16f, Mathf.Max(60f, r.height - h - 12f), Mathf.Max(120f, r.width - 32f), h));
+            PicmapViewer v = viewer;
+            foreach (string one in shared)
+            {
+                string name = one;
+                if (GUILayout.Button(new GUIContent("Open " + PicmapPack.SharedFolder + "/" + name, "The maps and values the project shares, unpacked into " + PicmapPack.OpenedFolder + "/ and shown."), GUILayout.Width(260f)))
+                    EditorApplication.delayCall += () => PicmapPack.Open(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), PicmapPack.SharedFolder, name), v);
+            }
+            if (GUILayout.Button(new GUIContent("Open a .picmap...", "Datasets whose maps are made, in one file (also dropped here)."), GUILayout.Width(260f)))
+                EditorApplication.delayCall += () =>
+                {
+                    string path = EditorUtility.OpenFilePanel("Open a .picmap", PicmapPack.StartFolder, "picmap");
+                    if (!string.IsNullOrEmpty(path)) PicmapPack.Open(path, v);
+                };
+            GUILayout.EndArea();
         }
 
         /// <summary>The map's area, in interface units at scale `s`: the viewer's camera rendered into a texture of its size in pixels.</summary>
@@ -245,7 +269,13 @@ namespace Picmap
             PicmapViewer.ItemViews = Mathf.Max(0, PicmapViewer.ItemViews + (shown ? 1 : -1));
         }
 
-        void TabsZone()
+        // The tabs: the groups as the editor's own docked tabs, then the group's pages as a toolbar of tabs (in as
+        // many rows as the zone's width needs), then the page. Every rectangle is worked out here, the same in every
+        // pass of the GUI, so that a page laid out in one pass is drawn where it was laid out.
+        const float GroupH = 22f, PageH = 21f;
+        static GUIStyle groupTab;
+
+        void TabsZone(Rect zone)
         {
             List<Tab> tabs = Tabs();
             int at = Mathf.Max(0, tabs.FindIndex(t => t.name == chosen));
@@ -253,38 +283,84 @@ namespace Picmap
             foreach (Tab t in tabs) if (!groups.Contains(t.group)) groups.Add(t.group);
             string group = tabs[at].group;
             chosen = tabs[at].name;
+            Event e = Event.current;
+            bool pro = EditorGUIUtility.isProSkin;
 
-            GUILayout.Space(4f);
-            // the groups, then the group's tabs (in as many rows as the zone's width needs)
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.Space(6f);
-            int g = GUILayout.Toolbar(groups.IndexOf(group), groups.ToArray(), GUILayout.Height(22f), GUILayout.Width(Mathf.Min(Area.width - 12f, 100f * groups.Count)));
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            if (groups[g] != group)
+            // the groups: tabs like the dock's own
+            if (groupTab == null)
             {
-                group = groups[g];
-                string last = EditorPrefs.GetString("Picmap.Window.Tab." + group, "");
-                int keep = tabs.FindIndex(t => t.group == group && t.name == last);
-                chosen = keep >= 0 ? last : tabs.Find(t => t.group == group).name;
-                scroll = Vector2.zero; GUI.FocusControl(null);
+                GUIStyle dock = GUI.skin.FindStyle("dragtab") ?? EditorStyles.toolbarButton;
+                groupTab = new GUIStyle(dock) { alignment = TextAnchor.MiddleCenter, fixedHeight = 0f, stretchWidth = false };
             }
+            Rect band = new Rect(zone.x, zone.y, zone.width, GroupH);
+            EditorGUI.DrawRect(band, pro ? new Color(0.137f, 0.137f, 0.137f) : new Color(0.65f, 0.65f, 0.65f));
+            float x = zone.x;
+            foreach (string g in groups)
+            {
+                GUIContent label = new GUIContent(g);
+                float w = Mathf.Max(70f, groupTab.CalcSize(label).x + 20f);
+                Rect r = new Rect(x, zone.y, w, GroupH);
+                bool on = g == group;
+                if (e.type == EventType.Repaint)
+                {
+                    if (on) EditorGUI.DrawRect(r, pro ? new Color(0.22f, 0.22f, 0.22f) : new Color(0.78f, 0.78f, 0.78f));
+                    groupTab.Draw(r, label, r.Contains(e.mousePosition), false, on, false);
+                    if (on) EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, 2f), new Color(0.23f, 0.47f, 0.85f));   // the tab shown, marked
+                }
+                else if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
+                {
+                    if (!on)
+                    {
+                        string last = EditorPrefs.GetString("Picmap.Window.Tab." + g, "");
+                        chosen = tabs.FindIndex(t => t.group == g && t.name == last) >= 0 ? last : tabs.Find(t => t.group == g).name;
+                        group = g;
+                        scroll = Vector2.zero; GUI.FocusControl(null);
+                    }
+                    e.Use();
+                }
+                x += w;
+            }
+            EditorGUIUtility.AddCursorRect(band, MouseCursor.Arrow);
+
+            // the group's pages: a toolbar of tabs, in as few rows as the widest page's name allows, the rows balanced
+            // and each filling the zone's width (nothing cut at the right, no empty piece of toolbar at a row's end)
             List<Tab> inGroup = tabs.FindAll(t => t.group == group);
-            string[] names = inGroup.ConvertAll(t => t.name).ToArray();
-            int here = Mathf.Max(0, inGroup.FindIndex(t => t.name == chosen));
-            GUILayout.Space(3f);
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.Space(6f);
-            int perRow = Mathf.Clamp(Mathf.FloorToInt((Area.width - 12f) / 84f), 1, names.Length);
-            int rows = (names.Length + perRow - 1) / perRow;
-            int now = GUILayout.SelectionGrid(here, names, perRow, EditorStyles.miniButton, GUILayout.Width(Mathf.Min(Area.width - 12f, 84f * perRow)), GUILayout.Height(18f * rows));
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            GUILayout.Space(4f);
-            if (names[now] != chosen) { chosen = names[now]; scroll = Vector2.zero; GUI.FocusControl(null); }
-            if (Event.current.type == EventType.Repaint) EditorPrefs.SetString("Picmap.Window.Tab." + group, chosen);
+            GUIStyle pageTab = EditorStyles.toolbarButton;
+            float widest = 56f;
+            foreach (Tab t in inGroup) widest = Mathf.Max(widest, pageTab.CalcSize(new GUIContent(t.name)).x + 12f);
+            int fit = Mathf.Clamp(Mathf.FloorToInt(zone.width / widest), 1, Mathf.Max(1, inGroup.Count));
+            int rows = Mathf.Max(1, (inGroup.Count + fit - 1) / fit);
+            int perRow = Mathf.Max(1, (inGroup.Count + rows - 1) / rows);
+            var places = new List<Rect>();
+            for (int i = 0; i < inGroup.Count; i++)
+            {
+                int row = i / perRow, first = row * perRow, inRow = Mathf.Min(perRow, inGroup.Count - first);
+                float w = zone.width / inRow;
+                places.Add(new Rect(zone.x + Mathf.Round((i - first) * w), zone.y + GroupH + row * PageH, Mathf.Round((i - first + 1) * w) - Mathf.Round((i - first) * w), PageH));
+            }
+            if (e.type == EventType.Repaint)
+                for (int row = 0; row < rows; row++)
+                    EditorStyles.toolbar.Draw(new Rect(zone.x, zone.y + GroupH + row * PageH, zone.width, PageH), false, false, false, false);
+            for (int i = 0; i < inGroup.Count; i++)
+            {
+                bool on = inGroup[i].name == chosen;
+                if (GUI.Toggle(places[i], on, inGroup[i].name, pageTab) && !on)
+                {
+                    chosen = inGroup[i].name;
+                    scroll = Vector2.zero; GUI.FocusControl(null);
+                }
+            }
+
+            // the page
+            float top = zone.y + GroupH + rows * PageH;
+            Rect page = new Rect(zone.x, top, zone.width, Mathf.Max(0f, zone.yMax - top));
+            Area = new Rect(0f, 0f, page.width, page.height);
+            if (e.type == EventType.Repaint) EditorPrefs.SetString("Picmap.Window.Tab." + group, chosen);
+            Tab shown = inGroup.Find(t => t.name == chosen);
             CountItem(chosen == "Item");
-            inGroup[now].draw(this);
+            GUILayout.BeginArea(page);
+            try { shown.draw(this); }
+            finally { GUILayout.EndArea(); }
         }
 
         static PicmapViewer Viewer() { return PicmapWindow.Current(null); }
@@ -327,16 +403,14 @@ namespace Picmap
             EditorGUILayout.EndHorizontal();
         }
 
-        // one of the viewer's own panels (legend, selection, strip, display settings), in the editor's colours
+        // one of the viewer's own panels (legend, selection, strip, display settings), in the editor's colours, the
+        // whole page
         void PanelTab(string panel)
         {
             PicmapViewer v = Viewer();
             if (v == null || v.ViewCamera == null) { GUILayout.Label(v == null ? "The open scene has no Picmap Viewer." : "The viewer is not active.", EditorStyles.boldLabel); return; }
-            Rect r = GUILayoutUtility.GetRect(100f, 100f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             GUI.color = Color.white; GUI.backgroundColor = Color.white; GUI.contentColor = Color.white;
-            GUILayout.BeginArea(r);
-            v.DrawPanel(panel, r.width, r.height);
-            GUILayout.EndArea();
+            v.DrawPanel(panel, Area.width, Area.height);
             if (Event.current.type == EventType.MouseUp || Event.current.type == EventType.MouseDrag) Repaint();
         }
 

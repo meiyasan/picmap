@@ -712,7 +712,7 @@ namespace Picmap
         {
             if (window == w) return;
             window = w;
-            if (cam != null) cam.enabled = window == null && !stoodDown && InGameView;
+            if (cam != null) cam.enabled = !offstage && window == null && !stoodDown && InGameView;
             dirty = true;
         }
 
@@ -1106,7 +1106,7 @@ namespace Picmap
         public static void GiveGameView(object by) { if (gameViewTakers.Remove(by)) GameViewChanged(); }
         public static bool GameViewTaken { get { return gameViewTakers.Count > 0; } }
         static readonly HashSet<object> gameViewTakers = new HashSet<object>();
-        static void GameViewChanged() { foreach (PicmapViewer v in openViewers) if (v != null && v.cam != null) v.cam.enabled = v.window == null && !v.stoodDown && v.InGameView; }
+        static void GameViewChanged() { foreach (PicmapViewer v in openViewers) if (v != null && v.cam != null) v.cam.enabled = !v.offstage && v.window == null && !v.stoodDown && v.InGameView; }
         bool InGameView { get { return gameView && gameViewTakers.Count == 0; } }
 
         [Tooltip("The map turns slowly on its own. Any use of the map (the mouse over it, a click, the wheel, a key) pauses it; it turns again after Pause Time.")]
@@ -1231,6 +1231,18 @@ namespace Picmap
         static PicmapViewer showing;
         bool stoodDown;
 
+        [SerializeField, HideInInspector] bool offstage;
+
+        /// <summary>A viewer of no scene: an editor window's own (the Picmap window, when the open scene has none),
+        /// on a hidden object far from everything. It is drawn only where it is asked to be (DrawWindow, DrawPanel):
+        /// not in the Game view, not in a Scene view (no backdrop, no grid hidden, no mouse taken), and no viewer of
+        /// a scene stands down for it. Set before it is enabled.</summary>
+        public bool Offstage
+        {
+            get { return offstage; }
+            set { offstage = value; if (cam != null) cam.enabled = !offstage && window == null && !stoodDown && InGameView; }
+        }
+
         /// <summary>The viewer that shows its map when several are open; null when none is.</summary>
         public static PicmapViewer Showing
         {
@@ -1251,11 +1263,11 @@ namespace Picmap
         // standing down hides the whole drawing and the camera; coming back draws again
         bool StandDown()
         {
-            bool down = Showing != this;
+            bool down = !offstage && Showing != this;
             if (drawRoot != null && drawRoot.activeSelf == down) drawRoot.SetActive(!down);
             if (down == stoodDown) return down;
             stoodDown = down;
-            if (cam != null) cam.enabled = window == null && !down && InGameView;
+            if (cam != null) cam.enabled = !offstage && window == null && !down && InGameView;
             dirty = true;
             return down;
         }
@@ -1271,7 +1283,7 @@ namespace Picmap
             // the points hidden or shown again as Start Empty says (a saved scene, a script reload, an Undo or a Redo,
             // after which Unity enables the viewer again); a hiding it did not make (a list's filter) is left as it is
             if (startEmpty || emptyShown) { emptyShown = !startEmpty; FollowStartEmpty(); }
-            if (!openViewers.Contains(this)) openViewers.Add(this);
+            if (!offstage && !openViewers.Contains(this)) openViewers.Add(this);       // (one offstage is no scene's: no other stands down for it)
             stoodDown = false;
             GameObject c = new GameObject("PicmapCamera");
             c.hideFlags = HideFlags.HideAndDontSave;
@@ -1283,7 +1295,7 @@ namespace Picmap
             cam.nearClipPlane = 0.01f;
             cam.farClipPlane = 200f;
             cam.depth = 100;
-            cam.enabled = window == null && InGameView;
+            cam.enabled = !offstage && window == null && InGameView;
             cam.transform.localPosition = new Vector3(0f, 0f, -50f);
             lastTick = Time.realtimeSinceStartup;
             busy = 0;
@@ -1330,7 +1342,7 @@ namespace Picmap
         void OnValidate()
         {
             applyFields = true;
-            if (cam != null) cam.enabled = window == null && !stoodDown && InGameView;
+            if (cam != null) cam.enabled = !offstage && window == null && !stoodDown && InGameView;
         }
 
         void ReadIndex()
@@ -4342,7 +4354,7 @@ namespace Picmap
         /// drag moves it - the reverse of the Scene view's habit - Shift + drag selects, a click picks.</summary>
         void SceneInput(UnityEditor.SceneView sv)
         {
-            if (this == null || stoodDown || ds == null || cur == null || !drawn || sv == null || sv.camera == null) return;
+            if (this == null || offstage || stoodDown || ds == null || cur == null || !drawn || sv == null || sv.camera == null) return;
             Event e = Event.current;
             sv.wantsMouseMove = true;
             // using the map pauses Attract Mode: the mouse moving over it (so that what it aims at holds still), a
@@ -4587,7 +4599,7 @@ namespace Picmap
 
         void OnScene(UnityEditor.SceneView sv)
         {
-            if (this == null || sv == null || stoodDown) return;
+            if (this == null || offstage || sv == null || stoodDown) return;
             SceneGrid(sv);
             if (ds == null || cur == null || !drawn || sv.camera == null) return;
             Event e = Event.current;
@@ -4917,6 +4929,7 @@ namespace Picmap
         void Face(Camera c)
         {
             // a Scene view: its background (sky, or the editor's grey) replaced by the viewer's own, before it is drawn
+            if (offstage && c != cam) return;                   // (offstage: its own camera only, never a Scene view's)
             if (backdrop && ds != null && c != null && c.cameraType == CameraType.SceneView)
             {
                 c.clearFlags = CameraClearFlags.SolidColor;

@@ -78,6 +78,47 @@ namespace Picmap
             return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.picmap").Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray() : new string[0];
         }
 
+        /// <summary>The dataset folders a .picmap holds, as its index names them, its own first (none when it cannot
+        /// be read).</summary>
+        public static List<string> Folders(string path)
+        {
+            var folders = new List<string>();
+            try
+            {
+                using (var stream = File.OpenRead(path))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
+                {
+                    ZipArchiveEntry entry = zip.GetEntry("index.json");
+                    if (entry == null) return folders;
+                    PicIndex index;
+                    using (var r = new StreamReader(entry.Open())) index = JsonUtility.FromJson<PicIndex>(r.ReadToEnd());
+                    if (index != null && index.datasets != null)
+                        foreach (PicIndexEntry d in index.datasets) if (d != null && !string.IsNullOrEmpty(d.folder) && !folders.Contains(d.folder)) folders.Add(d.folder);
+                }
+            }
+            catch (Exception) { }                        // not a pack that can be read
+            return folders;
+        }
+
+        /// <summary>The first dataset of the first .picmap the project shares, unpacked into PicmapOpened/ if it is
+        /// not there yet: what a viewer with nothing chosen shows. False when the project shares none.</summary>
+        public static bool SharedDataset(out string folder)
+        {
+            folder = "";
+            foreach (string name in Shared())
+            {
+                string path = Path.Combine(ProjectRoot, SharedFolder, name);
+                List<string> folders = Folders(path);
+                if (folders.Count == 0) continue;
+                string into = Path.Combine(ProjectRoot, OpenedFolder);
+                try { if (!File.Exists(Path.Combine(into, folders[0], "dataset.json"))) Unpack(path, into); }
+                catch (Exception e) { Debug.LogWarning("Picmap: " + name + " could not be opened: " + e.Message); continue; }
+                folder = folders[0];
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>Where a file panel for a .picmap starts: the project's share/ folder when it has some.</summary>
         public static string StartFolder { get { return Shared().Length > 0 ? Path.Combine(ProjectRoot, SharedFolder) : ""; } }
 
@@ -462,6 +503,61 @@ namespace Picmap
             string full = Path.GetFullPath(pack);
             EditorApplication.delayCall += () => Open(full, v);          // not inside the GUI event: it shows progress
             return true;
+        }
+    }
+
+    /// <summary>
+    /// A viewer whose data folder is not on this machine (a copy of the project: data folders are not in the
+    /// repository) shows the same dataset from the .picmap the project shares in share/, with nothing to do: the pack
+    /// is unpacked into PicmapOpened/ once (later, the folder is used as it is) and the viewer reads it from there.
+    /// Each viewer is tried once per dataset and folder; the Inspector still offers the other ways on.
+    /// </summary>
+    [InitializeOnLoad]
+    static class PicmapSharedFallback
+    {
+        static readonly HashSet<string> tried = new HashSet<string>();
+        static double next;
+
+        static PicmapSharedFallback()
+        {
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            EditorApplication.update += Look;
+        }
+
+        static void Look()
+        {
+            if (EditorApplication.timeSinceStartup < next) return;
+            next = EditorApplication.timeSinceStartup + 1.0;
+            foreach (PicmapViewer v in UnityEngine.Object.FindObjectsByType<PicmapViewer>(FindObjectsSortMode.None))
+            {
+                if (v == null || !v.DataMissing || string.IsNullOrEmpty(v.dataset) || v.dataRoot == PicmapPack.OpenedFolder) continue;
+                if (!tried.Add(v.GetInstanceID() + "|" + v.dataRoot + "|" + v.dataset)) continue;
+                string pack = Holding(v.dataset);
+                if (pack == null) continue;
+                string root = Path.GetDirectoryName(Application.dataPath), into = Path.Combine(root, PicmapPack.OpenedFolder);
+                try
+                {
+                    if (!File.Exists(Path.Combine(into, v.dataset, "dataset.json"))) PicmapPack.Unpack(pack, into);
+                }
+                catch (Exception e) { Debug.LogWarning("Picmap: " + Path.GetFileName(pack) + " could not be opened: " + e.Message); continue; }
+                Debug.Log("Picmap: the data folder \"" + v.dataRoot + "\" is not on this machine; " + v.name + " shows " + v.dataset + " from " +
+                          PicmapPack.SharedFolder + "/" + Path.GetFileName(pack) + ", which the project shares (unpacked into " + PicmapPack.OpenedFolder + "/).");
+                if (!Application.isPlaying) Undo.RecordObject(v, "Picmap shared data");
+                v.UseData(PicmapPack.OpenedFolder, v.dataset);
+                if (!Application.isPlaying) EditorUtility.SetDirty(v);
+            }
+        }
+
+        // the shared .picmap that holds `dataset` (its index names it), else null
+        static string Holding(string dataset)
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), PicmapPack.SharedFolder);
+            foreach (string name in PicmapPack.Shared())
+            {
+                string path = Path.Combine(folder, name);
+                if (PicmapPack.Folders(path).Contains(dataset)) return path;
+            }
+            return null;
         }
     }
 }

@@ -33,8 +33,8 @@ namespace Picmap.Live
             if (live == null)
             {
                 GUILayout.Space(10);
-                GUILayout.Label("No Picmap Live in the open scene.", EditorStyles.boldLabel);
-                if (GUILayout.Button("Add it to the Picmap Viewer", GUILayout.Width(200))) PicmapLiveMenu.Add();
+                GUILayout.Label("No Picmap Live on the viewer shown.", EditorStyles.boldLabel);
+                if (GUILayout.Button(new GUIContent("Add Picmap Live", "The live detections on the map: Picmap Live added to the viewer the Picmap window shows (the scene's, else the window's own)."), GUILayout.Width(200))) PicmapLiveMenu.Add();
                 return;
             }
             if (live.Proprietary) Banner();
@@ -119,7 +119,7 @@ namespace Picmap.Live
     /// Time series, CWT and Q-transform; a switch per detector; a switch per channel, a line of its colour under it;
     /// the player. Under them the views the screen draws: the time series (LiveTracesView), the same lanes as wavelet
     /// pictures, or the Q-transform at the cursor (LiveReferenceView), every detector in lanes. Its settings are in the
-    /// Picmap window's Live tab.</summary>
+    /// Picmap window's Stream tab.</summary>
     public class LiveTracesTab : PicmapLivePanel
     {
         static readonly string[] Panes = { "Time series", "CWT", "Q-transform" };
@@ -254,11 +254,14 @@ namespace Picmap.Live
         [MenuItem("Picmap/Live/Add to the Viewer", false, 79)]
         public static void Add()
         {
-            PicmapViewer v = UnityEngine.Object.FindFirstObjectByType<PicmapViewer>();
-            if (v == null) { PicmapMenu.Create(); v = UnityEngine.Object.FindFirstObjectByType<PicmapViewer>(); }
+            // the viewer shown - the scene's, else the Picmap window's own -, else one made in the scene
+            PicmapViewer v = PicmapWindow.Current(null);
+            if (v == null) { PicmapMenu.Create(); v = PicmapWindow.Current(null); }
+            if (v == null) return;
             PicmapLive l = v.GetComponent<PicmapLive>();
             if (l == null) l = Undo.AddComponent<PicmapLive>(v.gameObject);
-            Selection.activeGameObject = v.gameObject;
+            if (v.Offstage) { PicmapOwnViewer.Save(); PicmapMainWindow.RepaintAll(); }
+            else Selection.activeGameObject = v.gameObject;
         }
     }
 }

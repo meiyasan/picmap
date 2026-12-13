@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Picmap.Live
 {
     /// <summary>
-    /// The Picmap window's Live tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
+    /// The Picmap window's Settings > Stream tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
     /// stream, a Redis (a producer, DevShare's forward, any Redis), an archive - its state, each stream's last
     /// arrival, the map and its refit. The time series and the player are the Live group's tabs (Picmap > Live > Traces). The built-in test stream is
     /// started and stopped here, and comes back after a script reload when it was running.
@@ -26,7 +26,7 @@ namespace Picmap.Live
         static PicmapLiveStreams()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;             // an import worker runs start-up code too
-            PicmapMainWindow.AddTab("Live", 20, Tab);
+            PicmapMainWindow.AddTab("Stream", 20, Tab);
             AssemblyReloadEvents.beforeAssemblyReload += LiveTestServer.StopCurrent;   // its port free again for after the reload
             EditorApplication.quitting += LiveTestServer.StopCurrent;
             PicmapLive.Changed += Repaint;
@@ -50,14 +50,14 @@ namespace Picmap.Live
         // the tab shown again at most four times a second for the live data
         static void Repaint()
         {
-            if (shown == null || shown.Chosen != "Live") return;
+            if (shown == null || shown.Chosen != "Stream") return;
             double now = EditorApplication.timeSinceStartup;
             if (now - lastRepaint < 0.25) return;
             lastRepaint = now;
             shown.Repaint();
         }
 
-        public static void Open() { PicmapMainWindow.Open("Live"); }
+        public static void Open() { PicmapMainWindow.Open("Stream"); }
 
         /// <summary>The built-in test stream's settings, kept on this machine.</summary>
         public static LiveTestOptions Options
@@ -147,8 +147,8 @@ namespace Picmap.Live
             PicmapLive live = PicmapLive.Current;
             if (live == null)
             {
-                GUILayout.Label("No Picmap Live in the open scene.", EditorStyles.boldLabel);
-                if (GUILayout.Button("Add it to the Picmap Viewer", GUILayout.Width(200f))) PicmapLiveMenu.Add();
+                GUILayout.Label("No Picmap Live on the viewer shown.", EditorStyles.boldLabel);
+                if (GUILayout.Button(new GUIContent("Add Picmap Live", "The live detections on the map: Picmap Live added to the viewer the Picmap window shows (the scene's, else the window's own)."), GUILayout.Width(200f))) PicmapLiveMenu.Add();
                 return;
             }
             // the settings only: the time series and the player are Picmap > Live > Traces (the Player section's Traces)
@@ -467,7 +467,7 @@ namespace Picmap.Live
     using UnityEditor.Toolbars;
     using UnityEngine.UIElements;
 
-    /// <summary>The Picmap toolbar's Live button: the Picmap window on its Live tab.</summary>
+    /// <summary>The Picmap toolbar's Live button: the Picmap window on its Stream tab.</summary>
     [EditorToolbarElement(Id, typeof(SceneView))]
     class PicmapStreamsButton : EditorToolbarButton
     {
@@ -475,6 +475,7 @@ namespace Picmap.Live
 
         public PicmapStreamsButton()
         {
+            PicmapToolbar.ShownWithViewer(this);
             icon = PicmapIcons.Get("streams", px =>
             {
                 float y0 = 16f;
@@ -487,7 +488,7 @@ namespace Picmap.Live
                 }
             });
             tooltip = "Picmap Live: where the data come from, each stream's state, the map, and its settings";
-            clicked += () => PicmapMainWindow.Open("Live");
+            clicked += () => PicmapMainWindow.Open("Stream");
         }
     }
 
@@ -499,6 +500,7 @@ namespace Picmap.Live
 
         public PicmapTestStreamToggle()
         {
+            PicmapToolbar.ShownWithViewer(this);
             icon = PicmapIcons.Get("teststream", px =>
             {
                 // a mast sending: a dot on a pole, two arcs on each side

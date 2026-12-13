@@ -25,6 +25,19 @@ namespace Picmap
             collapsedIcon = PicmapIcons.Map;
         }
 
+        /// <summary>A button of the toolbar shown only while the open scene has a Picmap Viewer: without one, the
+        /// toolbar is the map's icon alone (it opens the Picmap window, which offers to add one).</summary>
+        public static void ShownWithViewer(VisualElement e)
+        {
+            Action follow = () =>
+            {
+                DisplayStyle want = PicmapWindow.Current(null) != null ? DisplayStyle.Flex : DisplayStyle.None;
+                if (e.style.display != want) e.style.display = want;
+            };
+            e.schedule.Execute(follow).Every(500);
+            follow();
+        }
+
         static string[] Ids()
         {
             var ids = new List<string>();
@@ -44,7 +57,7 @@ namespace Picmap
         public PicmapViewerButton()
         {
             icon = PicmapIcons.Map;
-            tooltip = "Picmap: the Picmap window (its Viewer tab: every setting)";
+            tooltip = "Picmap: the Picmap window - the map and its tabs (with no Picmap Viewer in the scene, it offers to add one)";
             clicked += () => PicmapMainWindow.Open("Viewer");
         }
     }
@@ -56,6 +69,7 @@ namespace Picmap
 
         public PicmapWriterButton()
         {
+            PicmapToolbar.ShownWithViewer(this);
             icon = PicmapIcons.Writer;
             tooltip = "Picmap: the writer - the dataset's mappings (UMAP, t-SNE) and its groups' names";
             clicked += () => PicmapMainWindow.Open("Writer");
@@ -71,6 +85,7 @@ namespace Picmap
 
         public PicmapDatasetDropdown()
         {
+            PicmapToolbar.ShownWithViewer(this);
             tooltip = "Picmap: the dataset shown, and the folder the datasets are read from";
             clicked += Menu;
             schedule.Execute(Refresh).Every(500);
@@ -140,6 +155,7 @@ namespace Picmap
 
         public PicmapMappingDropdown()
         {
+            PicmapToolbar.ShownWithViewer(this);
             tooltip = "Picmap: the mapping shown";
             clicked += Menu;
             schedule.Execute(Refresh).Every(500);
@@ -183,6 +199,7 @@ namespace Picmap
 
         public PicmapDimsToggle()
         {
+            PicmapToolbar.ShownWithViewer(this);
             text = "3-D";
             tooltip = "Picmap: the mapping in 3-D (off: 2-D)";
             this.RegisterValueChangedCallback(e =>
