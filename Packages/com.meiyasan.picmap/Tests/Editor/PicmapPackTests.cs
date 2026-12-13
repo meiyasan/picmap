@@ -42,11 +42,12 @@ namespace Picmap.Tests
             return root;
         }
 
+        // its entries but its note
         static List<string> Names(string pack)
         {
             using (var s = File.OpenRead(pack))
             using (var z = new ZipArchive(s, ZipArchiveMode.Read))
-                return z.Entries.Select(e => e.FullName).OrderBy(n => n).ToList();
+                return z.Entries.Select(e => e.FullName).Where(n => n != PicmapPackNote.Entry).OrderBy(n => n).ToList();
         }
 
         // every folder ("name/") and file under `folder`, by its path in it, with the file's bytes
@@ -573,6 +574,136 @@ namespace Picmap.Tests
             PicmapPack.Write(root, c, pack, false);
             Assert.IsFalse(Names(pack).Any(n => n.StartsWith("one/")));
             CollectionAssert.AreEqual(new[] { "two" }, JsonUtility.FromJson<PicIndex>(EntryText(pack, "index.json")).datasets.Select(d => d.folder).ToArray());
+        }
+
+        [Test]
+        public void APackNotesWhatItLeftOut()
+        {
+            string root = FullDataFolder("data", "glitches");
+            File.WriteAllText(Path.Combine(root, "glitches", "dataset.json"), File.ReadAllText(Path.Combine(root, "glitches", "dataset.json")).Replace("\"n\": 3,", "\"n\": 3,\n \"reference\": \"catalogue\","));
+            FullDataset(root, "catalogue");
+            string pack = Path.Combine(dir, "some.picmap");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "glitches", "catalogue" });
+            c.Dataset("catalogue").on = false;
+            Part(c.Dataset("glitches"), PicmapPackPart.Kind.Map, "umap2").on = false;
+            int files = PicmapPack.Write(root, c, pack, false);
+            Assert.AreEqual(Names(pack).Count + 1, files, "its note is one of its files");
+            PicmapPackNote note = PicmapPackChoice.ReadNote(pack);
+            Assert.IsNotNull(note);
+            Assert.AreEqual("", note.source, "a data folder outside the project is not named");
+            var left = note.left_out.Select(l => l.folder + " " + l.kind + " " + l.key).ToList();
+            CollectionAssert.AreEquivalent(new[] { "glitches Map umap2", "glitches FullPictures full", "catalogue Dataset " }, left);
+            // opened, the note is not taken out
+            string into = Path.Combine(dir, "opened");
+            CollectionAssert.AreEqual(new[] { "glitches" }, PicmapPack.Unpack(pack, into, false));
+            Assert.IsFalse(File.Exists(Path.Combine(into, PicmapPackNote.Entry)));
+            Assert.IsFalse(File.Exists(Path.Combine(into, "glitches", PicmapPackNote.Entry)));
+        }
+
+        [Test]
+        public void WrittenAgainItTakesWhatIsNewAndLeavesOutWhatItLeftOut()
+        {
+            string root = FullDataFolder("data", "glitches");
+            string d = Path.Combine(root, "glitches");
+            string pack = Path.Combine(dir, "glitches.picmap");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "glitches" });
+            PicmapPackDataset g = c.Dataset("glitches");
+            Part(g, PicmapPackPart.Kind.Map, "umap2").on = false;
+            Part(g, PicmapPackPart.Kind.Value, "label").on = false;
+            Part(g, PicmapPackPart.Kind.Other, "notes.txt").on = false;
+            PicmapPack.Write(root, c, pack, false);
+            Assert.IsFalse(PicmapSharedPacks.Prepare(pack, new[] { root }, false).Changes, "the same data: the same pack");
+
+            // since: a new map, a value changed, a new file
+            File.WriteAllText(Path.Combine(d, "dataset.json"), File.ReadAllText(Path.Combine(d, "dataset.json")).Replace("{\"name\": \"umap3\"", "{\"name\": \"umap4\", \"dims\": 3, \"file\": \"maps/umap4.bytes\"}, {\"name\": \"umap3\""));
+            File.WriteAllBytes(Path.Combine(d, "maps", "umap4.bytes"), new byte[] { 4, 4, 4, 4 });
+            File.WriteAllBytes(Path.Combine(d, "fields", "snr.bytes"), new byte[] { 9, 9 });
+            File.WriteAllText(Path.Combine(d, "more.txt"), "more");
+            byte[] before = File.ReadAllBytes(pack);
+            PicmapSharedPacks.Update u = PicmapSharedPacks.Prepare(pack, new[] { Path.Combine(dir, "nowhere"), root }, false);
+            Assert.IsNull(u.problem);
+            Assert.AreEqual(Path.GetFullPath(root), Path.GetFullPath(u.root), "the data folder that holds it");
+            CollectionAssert.AreEquivalent(new[] { "glitches/maps/umap4.bytes", "glitches/more.txt" }, u.added);
+            CollectionAssert.AreEquivalent(new[] { "glitches/dataset.json", "glitches/fields/snr.bytes" }, u.changed);
+            CollectionAssert.IsEmpty(u.removed);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(pack), "nothing in place before it is asked");
+            PicmapSharedPacks.Apply(u);
+            Assert.IsNull(u.written);
+            List<string> names = Names(pack);
+            CollectionAssert.Contains(names, "glitches/maps/umap4.bytes");
+            CollectionAssert.Contains(names, "glitches/atlas_0.png", "the thumbnails it held");
+            foreach (string gone in new[] { "glitches/maps/umap2.bytes", "glitches/fields/label.bytes", "glitches/notes.txt", "glitches/full/item1/Q1.png" })
+                CollectionAssert.DoesNotContain(names, gone, "left out again");
+            PicDataset h = JsonUtility.FromJson<PicDataset>(EntryText(pack, "glitches/dataset.json"));
+            CollectionAssert.AreEqual(new[] { "umap4", "umap3", "mine" }, h.maps.Select(m => m.name).ToArray().Concat(JsonUtility.FromJson<PicMappings>(EntryText(pack, "glitches/mappings.json")).maps.Select(m => m.name)).ToArray());
+            Assert.IsFalse(PicmapSharedPacks.Prepare(pack, new[] { root }, false).Changes, "up to date");
+        }
+
+        [Test]
+        public void APackWithNoNoteIsWrittenAgainWithWhatItHeld()
+        {
+            string root = FullDataFolder("data", "glitches");
+            string pack = Path.Combine(dir, "old.picmap");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "glitches" });
+            Part(c.Dataset("glitches"), PicmapPackPart.Kind.Components).on = false;
+            Part(c.Dataset("glitches"), PicmapPackPart.Kind.Thumbnails).on = false;
+            PicmapPack.Write(root, c, pack, false);
+            using (var z = new ZipArchive(new FileStream(pack, FileMode.Open), ZipArchiveMode.Update)) z.GetEntry(PicmapPackNote.Entry).Delete();
+            Assert.IsNull(PicmapPackChoice.ReadNote(pack), "as packs were written before notes");
+            PicmapPackChoice again = PicmapPackChoice.Again(pack, root);
+            PicmapPackDataset g = again.Dataset("glitches");
+            Assert.IsFalse(Part(g, PicmapPackPart.Kind.Components).on, "components it did not hold");
+            Assert.IsFalse(Part(g, PicmapPackPart.Kind.Thumbnails).on, "pictures it did not hold");
+            Assert.IsFalse(Part(g, PicmapPackPart.Kind.FullPictures).on);
+            Assert.IsTrue(Part(g, PicmapPackPart.Kind.Neighbours).on, "neighbours it held");
+            Assert.IsTrue(g.Of(PicmapPackPart.Kind.Map).All(p => p.on) && g.Of(PicmapPackPart.Kind.Value).All(p => p.on), "every map and value");
+            PicmapSharedPacks.Update u = PicmapSharedPacks.Prepare(pack, new[] { root }, false);
+            CollectionAssert.AreEqual(new[] { PicmapPackNote.Entry }, u.added, "only its note is new");
+            CollectionAssert.IsEmpty(u.changed);
+            PicmapSharedPacks.Forget(u);
+        }
+
+        [Test]
+        public void WrittenAgainItBringsTheOneItIsPlacedOnUnlessLeftOut()
+        {
+            string root = DataFolder("data", ("detections", "catalogue"), ("catalogue", null), ("other", null));
+            string with = Path.Combine(dir, "with.picmap"), without = Path.Combine(dir, "without.picmap"), later = Path.Combine(dir, "later.picmap");
+            PicmapPack.Write(root, PicmapPack.Folders(root, "detections"), with, PicmapPack.Pictures.None, false);
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "detections", "catalogue" });
+            c.Dataset("catalogue").on = false;
+            PicmapPack.Write(root, c, without, false);
+            CollectionAssert.AreEqual(new[] { "detections", "catalogue" }, PicmapPackChoice.Again(with, root).datasets.Select(d => d.folder).ToArray());
+            CollectionAssert.AreEqual(new[] { "detections" }, PicmapPackChoice.Again(without, root).datasets.Select(d => d.folder).ToArray(), "left out, it stays out");
+            // a dataset placed on another since: that one brought along
+            PicmapPack.Write(root, new[] { "other" }, later, PicmapPack.Pictures.None, false);
+            File.WriteAllText(Path.Combine(root, "other", "dataset.json"), "{\"format\":1,\"folder\":\"other\",\"n\":3,\"reference\":\"catalogue\"}");
+            CollectionAssert.AreEqual(new[] { "other", "catalogue" }, PicmapPackChoice.Again(later, root).datasets.Select(d => d.folder).ToArray());
+            PicmapSharedPacks.Update u = PicmapSharedPacks.Prepare(later, new[] { root }, false);
+            CollectionAssert.Contains(u.added, "catalogue/dataset.json");
+            CollectionAssert.DoesNotContain(u.added, "catalogue/atlas_0.png", "without pictures it did not hold");
+            PicmapSharedPacks.Forget(u);
+        }
+
+        [Test]
+        public void ASharedPackIsWrittenAgainFromItsOwnDataNotFromWhereItIsOpened()
+        {
+            string project = Path.Combine(dir, "project");
+            foreach (string f in new[] { PicmapPack.OpenedFolder, "dataA", "dataB", "notData" }) Directory.CreateDirectory(Path.Combine(project, f));
+            foreach (string f in new[] { PicmapPack.OpenedFolder, "dataA", "dataB" }) File.WriteAllText(Path.Combine(project, f, "index.json"), "{\"datasets\":[]}");
+            List<string> sources = PicmapSharedPacks.Sources(project, new PicmapPackNote { source = "dataB" });
+            Assert.AreEqual(Path.GetFullPath(Path.Combine(project, "dataB")), sources[0], "the one its note names first");
+            CollectionAssert.Contains(sources, Path.GetFullPath(Path.Combine(project, "dataA")));
+            CollectionAssert.DoesNotContain(sources, Path.GetFullPath(Path.Combine(project, PicmapPack.OpenedFolder)), "never where packs are opened");
+            CollectionAssert.DoesNotContain(sources, Path.GetFullPath(Path.Combine(project, "notData")), "a folder with no index");
+            // none of them holds it: said, nothing written (the project's own StreamingAssets/Picmap, last of them, may)
+            string root = FullDataFolder("data", "glitches");
+            string pack = Path.Combine(dir, "glitches.picmap");
+            PicmapPack.Write(root, new[] { "glitches" }, pack, PicmapPack.Pictures.None, false);
+            PicmapSharedPacks.Update u = PicmapSharedPacks.Prepare(pack, sources.Where(f => f.StartsWith(Path.GetFullPath(project))).ToList(), false);
+            Assert.IsNotNull(u.problem);
+            StringAssert.Contains("glitches", u.problem);
+            Assert.IsNull(u.written);
+            Assert.IsFalse(u.Changes);
         }
 
         [Test]

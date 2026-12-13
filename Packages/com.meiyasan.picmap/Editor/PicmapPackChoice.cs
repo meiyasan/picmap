@@ -107,6 +107,22 @@ namespace Picmap
         }
     }
 
+    /// <summary>What a .picmap was written from and what of it was left out (its picmap-pack.json, beside its index):
+    /// how it is written again from the same data as they are then (PicmapSharedPacks).</summary>
+    [Serializable]
+    public class PicmapPackNote
+    {
+        public const string Entry = "picmap-pack.json";
+        /// <summary>The data folder it was written from, by its path in the project ("" when it is not in it).</summary>
+        public string source = "";
+        public PicmapPackLeftOut[] left_out = new PicmapPackLeftOut[0];
+    }
+
+    /// <summary>A part of a dataset a .picmap left out (`kind` a PicmapPackPart.Kind), or a dataset it is placed on
+    /// that it left out (`kind` "Dataset").</summary>
+    [Serializable]
+    public class PicmapPackLeftOut { public string folder = "", kind = "", key = ""; }
+
     /// <summary>
     /// What a .picmap is to hold (written from a data folder) or what is to be taken out of one (opened): its
     /// datasets and each one's parts, every one of which can be left out but a dataset's items. Looked at once,
@@ -117,6 +133,84 @@ namespace Picmap
         public readonly List<PicmapPackDataset> datasets = new List<PicmapPackDataset>();
 
         public PicmapPackDataset Dataset(string folder) { return datasets.FirstOrDefault(d => d.folder == folder); }
+
+        public const string DatasetKind = "Dataset";
+
+        /// <summary>The note of the .picmap it writes from the data folder `root`: that folder by its path in the
+        /// project `projectRoot` ("" outside it), and what it leaves out - the parts not taken of the datasets taken,
+        /// the datasets they are placed on that are not taken.</summary>
+        public PicmapPackNote Note(string root, string projectRoot)
+        {
+            var left = new List<PicmapPackLeftOut>();
+            foreach (PicmapPackDataset d in datasets.Where(x => x.on))
+            {
+                foreach (PicmapPackPart p in d.parts)
+                    if (!p.Taken) left.Add(new PicmapPackLeftOut { folder = d.folder, kind = p.kind.ToString(), key = p.key ?? "" });
+                PicmapPackDataset r = string.IsNullOrEmpty(d.reference) ? null : Dataset(d.reference);
+                if (r != null && !r.on && !left.Any(l => l.folder == r.folder && l.kind == DatasetKind))
+                    left.Add(new PicmapPackLeftOut { folder = r.folder, kind = DatasetKind });
+            }
+            return new PicmapPackNote { source = Inside(root, projectRoot), left_out = left.ToArray() };
+        }
+
+        // the folder `folder` by its path in `projectRoot`; "" when it is not in it
+        static string Inside(string folder, string projectRoot)
+        {
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(projectRoot)) return "";
+            string f = Path.GetFullPath(folder).TrimEnd('/', '\\'), p = Path.GetFullPath(projectRoot).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
+            return f.StartsWith(p, StringComparison.Ordinal) ? f.Substring(p.Length).Replace('\\', '/') : "";
+        }
+
+        /// <summary>The note of the .picmap `path`; null when it has none (written before notes) or cannot be read.</summary>
+        public static PicmapPackNote ReadNote(string path)
+        {
+            try
+            {
+                using (var stream = File.OpenRead(path))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
+                {
+                    string json = Entry(zip, PicmapPackNote.Entry);
+                    PicmapPackNote note = json != null ? JsonUtility.FromJson<PicmapPackNote>(json) : null;
+                    if (note != null && note.left_out == null) note.left_out = new PicmapPackLeftOut[0];
+                    return note;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>The .picmap `path` as it is to be written again from the data folder `root`, as the data are now:
+        /// its datasets, with the ones they are placed on now unless it left them out, each part taken but those its
+        /// note says it left out (a map, a value, a feature space... added since is taken). Pictures are taken only
+        /// when it holds them: thumbnails or full pictures made since are not added. A pack with no note (written
+        /// before notes, every part but the pictures) leaves out the components and neighbours it does not hold.</summary>
+        public static PicmapPackChoice Again(string path, string root)
+        {
+            PicmapPackNote note = ReadNote(path);
+            PicmapPackChoice held = FromPack(path);
+            var left = new HashSet<string>(note != null ? note.left_out.Where(l => l != null).Select(l => l.folder + "\n" + l.kind + "\n" + (l.key ?? "")) : Enumerable.Empty<string>());
+            var folders = new List<string>();
+            foreach (PicmapPackDataset d in held.datasets)
+            {
+                if (!folders.Contains(d.folder)) folders.Add(d.folder);
+                foreach (string f in PicmapPack.Folders(root, d.folder).Skip(1))
+                    if (!folders.Contains(f) && !left.Contains(f + "\n" + DatasetKind + "\n")) folders.Add(f);
+            }
+            PicmapPackChoice c = FromFolder(root, folders);
+            foreach (PicmapPackDataset d in c.datasets)
+            {
+                PicmapPackDataset was = held.Dataset(d.folder);
+                foreach (PicmapPackPart p in d.parts)
+                {
+                    bool picture = p.kind == PicmapPackPart.Kind.Thumbnails || p.kind == PicmapPackPart.Kind.FullPictures;
+                    bool heldKind = was != null && was.parts.Any(x => x.kind == p.kind && !x.Missing);
+                    if (picture) p.on = heldKind;
+                    else if (note != null) p.on = !left.Contains(d.folder + "\n" + p.kind + "\n" + (p.key ?? ""));
+                    else if (p.kind == PicmapPackPart.Kind.Components || p.kind == PicmapPackPart.Kind.Neighbours) p.on = was == null || heldKind;
+                    else p.on = true;
+                }
+            }
+            return c;
+        }
 
         /// <summary>What goes in, in bytes.</summary>
         public long Bytes { get { return datasets.Sum(d => d.Bytes); } }

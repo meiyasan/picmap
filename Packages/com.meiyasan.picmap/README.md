@@ -511,6 +511,17 @@ their values, with the live detections placed on them; its buttons take the usua
 once - **Maps and values** (nothing else), **No pictures**, **With thumbnails**,
 **Everything** - and it says when a dataset keeps no map, or is placed on one left out.
 
+Each `.picmap` keeps a note beside its index (`picmap-pack.json`, never opened as data):
+the data folder it was written from, by its path in the project, and what it left out.
+**Picmap > Update Shared Packs...** writes each `.picmap` of `share/` again from that data
+folder (else the one a viewer shows, a folder beside Assets with an `index.json`, or
+`StreamingAssets/Picmap`; never `PicmapOpened/`, where the packs themselves are opened), as
+the data are now: what it left out is left out again, a map, a value or a feature space
+made since is taken, the dataset it is placed on is brought along, and pictures go in only
+if it held them. It says, pack by pack, what would be added, changed or taken away, or that
+it is up to date, and puts them in place only once asked; a pack whose data are not on this
+machine is said so and left as it is.
+
 **Picmap > Open .picmap...** (it starts in the project's `share/` folder, where the
 `.picmap` files it shares are kept in the repository), a `.picmap` dropped on the viewer's
 Inspector, the Picmap window or the Game view (from the Finder or the Explorer), or one double-clicked in the

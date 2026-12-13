@@ -183,7 +183,8 @@ namespace Picmap
 
         /// <summary>Writes into the .picmap `path` the datasets of the data folder `root` that `choice` takes, each
         /// with the parts it takes (its dataset.json without the maps, values and feature spaces left out; never a
-        /// system file nor a copy kept before an edit); returns how many files it holds. It is written beside it
+        /// system file nor a copy kept before an edit), with its note (picmap-pack.json: the data folder it is written
+        /// from and what it leaves out, for it to be written again); returns how many files it holds. It is written beside it
         /// first (`path`.part) and takes the place of a file already there only once whole: when the progress bar is
         /// cancelled (OperationCanceledException) or the writing fails, that one is left as it was.</summary>
         public static int Write(string root, PicmapPackChoice choice, string path, bool progress = true)
@@ -218,6 +219,9 @@ namespace Picmap
                 {
                     using (var w = new StreamWriter(zip.CreateEntry("index.json", System.IO.Compression.CompressionLevel.Optimal).Open()))
                         w.Write(JsonUtility.ToJson(new PicIndex { datasets = entries.ToArray() }, true));
+                    // where it was written from and what it left out: how it is written again (Update Shared Packs)
+                    using (var w = new StreamWriter(zip.CreateEntry(PicmapPackNote.Entry, System.IO.Compression.CompressionLevel.Optimal).Open()))
+                        w.Write(JsonUtility.ToJson(choice.Note(root, ProjectRoot), true));
                     for (int i = 0; i < files.Count; i++)
                     {
                         if (progress && EditorUtility.DisplayCancelableProgressBar("Export as .picmap", files[i].name, (float)i / files.Count))
@@ -245,7 +249,7 @@ namespace Picmap
                 throw;
             }
             finally { if (progress) EditorUtility.ClearProgressBar(); }
-            return files.Count + 1;
+            return files.Count + 2;
         }
 
         static PicIndex ReadIndex(string path)
