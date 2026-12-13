@@ -3825,33 +3825,56 @@ namespace Picmap
 
         // The viewer's camera looks along the scene's axes, not the viewer's own: the viewer turned in the scene (its
         // Transform) is seen turned in its window and the Game view, as a turn of the map there is seen in the scene;
-        // moved in the scene, it moves in the view (the camera keeps its place). The view's slide (pan) is in the
-        // camera's axes, in the viewer's units.
+        // moved or scaled in the scene, it is seen moved or larger (the camera keeps its place and its size in the
+        // scene). The view's slide (pan) and zoom are in the camera's axes, in the viewer's units (its scale, Y):
+        // the camera is `unit` times further, its picture `unit` times taller.
         Quaternion seenTurn = Quaternion.identity;
-        [NonSerialized] Vector3 seenPlace;
+        Matrix4x4 seenTo = Matrix4x4.identity, seenFrom = Matrix4x4.identity;      // the viewer's space to the scene's, and back
+        float seenUnit = 1f;
+        [NonSerialized] Vector3 seenPlace, seenScale;
+        [NonSerialized] Quaternion seenAt;
         [NonSerialized] bool placeSeen;
 
         /// <summary>A point of the viewer's own space (a turned map's, with its shift), in the camera's axes.</summary>
-        Vector3 Seen(Vector3 local) { return seenTurn * local; }
+        Vector3 Seen(Vector3 local) { return seenTo.MultiplyVector(local) / seenUnit; }
+
+        /// <summary>A point in the camera's axes, in the viewer's own space.</summary>
+        Vector3 FromSeen(Vector3 seen) { return seenFrom.MultiplyVector(seen * seenUnit); }
 
         // the camera's right and up, in the viewer's own space (what the squares face for it)
-        Vector3 CamRight { get { return Quaternion.Inverse(seenTurn) * Vector3.right; } }
-        Vector3 CamUp { get { return Quaternion.Inverse(seenTurn) * Vector3.up; } }
+        Vector3 CamRight { get { return FromSeen(Vector3.right); } }
+        Vector3 CamUp { get { return FromSeen(Vector3.up); } }
 
-        // the viewer moved in the scene (by hand, an Undo): the view slides the other way, so its camera stays where
-        // it was and the map is seen moved (a reset view comes back onto it)
+        // the viewer moved, scaled or turned in the scene (by hand, an Undo): the camera keeps its place and size in
+        // the scene, the view sliding and zooming the other way, so the map is seen moved, larger or smaller, turned
+        // (a reset view comes back onto it, framed)
         void FollowPlace()
         {
-            Vector3 now = transform.position;
-            if (placeSeen && now != seenPlace)
+            Vector3 now = transform.position, size = transform.lossyScale;
+            Quaternion turn = transform.rotation;
+            if (placeSeen)
             {
-                Vector3 by = now - seenPlace;
-                Vector2 slide = new Vector2(by.x, by.y) / Mathf.Max(transform.lossyScale.y, 1e-6f);
-                pan -= slide;
-                panGoal -= slide;
-                dirty = true;
+                float unit = Mathf.Max(Mathf.Abs(size.y), 1e-6f);
+                if (size != seenScale)
+                {
+                    float by = Mathf.Max(Mathf.Abs(seenScale.y), 1e-6f) / unit;
+                    zoom *= by; zoomGoal *= by;
+                    pan *= by; panGoal *= by;
+                    dirty = true;
+                }
+                if (now != seenPlace)
+                {
+                    Vector3 by = now - seenPlace;
+                    Vector2 slide = new Vector2(by.x, by.y) / unit;
+                    pan -= slide;
+                    panGoal -= slide;
+                    dirty = true;
+                }
+                if (turn != seenAt) dirty = true;
             }
             seenPlace = now;
+            seenScale = size;
+            seenAt = turn;
             placeSeen = true;
         }
 
@@ -3875,8 +3898,7 @@ namespace Picmap
         Vector2 ToMap(Vector2 gui)
         {
             Vector2 c = ToSeen(gui);
-            Quaternion back = Quaternion.Inverse(seenTurn);
-            Vector3 o = back * new Vector3(c.x, c.y, 0f) - turnShift, d = back * Vector3.forward;
+            Vector3 o = FromSeen(new Vector3(c.x, c.y, 0f)) - turnShift, d = FromSeen(Vector3.forward);
             Vector3 p = o + d * (Mathf.Abs(d.z) > 1e-4f ? -o.z / d.z : 0f);
             return new Vector2(p.x, p.y);
         }
@@ -4775,6 +4797,9 @@ namespace Picmap
         void FollowViewer()
         {
             seenTurn = transform.rotation;
+            seenTo = transform.localToWorldMatrix;
+            seenFrom = transform.worldToLocalMatrix;
+            seenUnit = Mathf.Max(Mathf.Abs(transform.lossyScale.y), 1e-6f);
             if (drawRoot == null) return;
             Transform d = drawRoot.transform;
             Vector3 at = transform.TransformPoint(turnShift);
@@ -4794,9 +4819,7 @@ namespace Picmap
         int Tick()
         {
             tickCount++;
-            Quaternion turnWas = seenTurn;
             FollowViewer();
-            if (seenTurn != turnWas) dirty = true;           // turned in the scene: the view sees it turned
             FollowPlace();
             if (StandDown()) return 0;
             FollowFull();
@@ -4899,7 +4922,9 @@ namespace Picmap
                 if (Mathf.Abs(Mathf.DeltaAngle(yaw, yawGoal)) < 0.05f && Mathf.Abs(pitch - pitchGoal) < 0.05f) { yaw = yawGoal; pitch = pitchGoal; turnGliding = false; }
                 dirty = true;
             }
-            if (cam.orthographicSize != zoom) cam.orthographicSize = zoom;
+            float camSize = zoom * seenUnit;                 // (the viewer scaled in the scene: as many times taller)
+            if (cam.orthographicSize != camSize) cam.orthographicSize = camSize;
+            if (cam.farClipPlane != 200f * seenUnit) { cam.farClipPlane = 200f * seenUnit; cam.nearClipPlane = 0.01f * seenUnit; }
             if (panGliding)
             {
                 pan = Vector2.Lerp(pan, panGoal, 1f - Mathf.Exp(-dt * 9f));
@@ -4908,7 +4933,7 @@ namespace Picmap
             }
             // the camera along the scene's axes, wherever the viewer is turned: the view slides in them
             Quaternion back = Quaternion.Inverse(seenTurn);
-            var camAt = back * new Vector3(pan.x, pan.y, -50f);
+            Vector3 camAt = FromSeen(new Vector3(pan.x, pan.y, -50f));
             if (cam.transform.localPosition != camAt) cam.transform.localPosition = camAt;
             if (cam.transform.localRotation != back) cam.transform.localRotation = back;
             float viewH;

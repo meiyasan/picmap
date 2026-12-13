@@ -108,8 +108,8 @@ overlays.
 The map turned in the Picmap window (or the Game view) is turned in the scene, and the
 other way round: the viewer's camera looks along the scene's axes, so **the viewer's object
 turned in the scene (its Transform, with the Rotate tool) is seen turned in the window and
-the Game view**, and moved in the scene it is seen moved (the view keeps its place; the
-reset button, or F, comes back onto it).
+the Game view**; moved or scaled in the scene, it is seen moved, larger or smaller (the view
+keeps its place and its size; the reset button, or F, comes back onto it, framed).
 
 In a **Scene view** a click anywhere on the map - an item, the ground between
 the items, the frame, its texts - selects the viewer's object, as for any object
