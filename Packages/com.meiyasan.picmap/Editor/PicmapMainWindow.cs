@@ -125,7 +125,7 @@ namespace Picmap
             // the scene's viewer, else the window's own (Picmap needs nothing in the scene)
             PicmapViewer v = PicmapWindow.Current(viewer);
             if (v == null) v = PicmapOwnViewer.Get(true);
-            else if (!v.Offstage) PicmapOwnViewer.Rest();
+            else if (!v.Offstage) { PicmapOwnViewer.Rest(); PicmapOwnViewer.SawScene(v); }
             if (PicmapPack.HandleDrop(new Rect(), v)) return;          // a .picmap dropped anywhere on the window is opened
             // the map always at the top left (the viewer draws from there); the tabs beside it, or under it
             bool wide = position.width >= position.height * 1.15f;
@@ -161,6 +161,7 @@ namespace Picmap
 
         PicmapViewer viewer;
         RenderTexture rt;
+        static GUIContent homeIcon;
         bool mapHeld;                        // a press began on the map: its drag and release are the map's
 
         void DrawMap(Rect r, PicmapViewer now)
@@ -191,7 +192,17 @@ namespace Picmap
                 EditorGUI.DrawRect(all, Color.black);
                 viewer.SetWindow(this);
                 if (was == EventType.MouseMove && forMap) Repaint();
+                // the view as it first is: its button (top right), or F over the map; taken before the map sees the click
+                Rect home = new Rect(r.width - 30f, 6f, 24f, 20f);
+                if (e.type == EventType.MouseDown && e.button == 0 && home.Contains(e.mousePosition)) { viewer.HomeView(); e.Use(); Repaint(); }
+                else if (e.type == EventType.KeyDown && e.keyCode == KeyCode.F && all.Contains(e.mousePosition) && !EditorGUIUtility.editingTextField) { viewer.HomeView(); e.Use(); Repaint(); }
                 viewer.DrawWindow(r.width, r.height, RenderView, DrawLine);
+                if (e.type == EventType.Repaint && viewer.Dataset != null)
+                {
+                    if (homeIcon == null) homeIcon = new GUIContent(EditorGUIUtility.IconContent("Refresh").image, "The view as it first is: the map facing you, its first turn, no slide, its whole frame in sight (F over the map)");
+                    EditorStyles.miniButton.Draw(home, homeIcon, home.Contains(e.mousePosition), false, false, false);
+                }
+                GUI.Label(home, new GUIContent("", homeIcon != null ? homeIcon.tooltip : ""));
                 if (viewer.Dataset == null && viewer.DataMissing) WaysOn(r);
                 if (forMap && (was == EventType.MouseDrag || was == EventType.MouseUp || was == EventType.MouseDown || was == EventType.ScrollWheel)) Repaint();
             }

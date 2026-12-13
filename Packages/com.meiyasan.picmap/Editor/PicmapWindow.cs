@@ -90,8 +90,9 @@ namespace Picmap
     /// window shows a viewer of its own, on a hidden object that is in no scene (never saved with one, kept when
     /// another is opened) and drawn only in the window (PicmapViewer.Offstage). What it is set to - the dataset, the
     /// mapping, the display, and the components added on it (Picmap Live) - is kept in the project's Library
-    /// (PicmapWindowViewer.json), so it comes back the next time. The first time it shows the first dataset the
-    /// project shares in share/. A scene with a viewer of its own puts it to rest: the window shows the scene's.
+    /// (PicmapWindowViewer.json), so it comes back the next time. Waking after the window showed a scene's viewer, it
+    /// takes what that one was set to; the very first time, with none, it shows the first dataset the project shares
+    /// in share/. A scene with a viewer of its own puts it to rest: the window shows the scene's.
     /// </summary>
     [InitializeOnLoad]
     public static class PicmapOwnViewer
@@ -100,6 +101,42 @@ namespace Picmap
         static PicmapViewer own;
 
         static string StateFile { get { return Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "PicmapWindowViewer.json"); } }
+
+        // The last scene viewer the window showed, as it was set (its dataset, mapping, display): the window's own
+        // viewer takes it when it next wakes, so that leaving a scene for one with no viewer goes on showing the same
+        // map (Main's supervised UMAP, say), not the dataset's first one. Kept in the Library till it is taken.
+        static string SceneFile { get { return Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "PicmapWindowViewer.scene.json"); } }
+        static string sceneJson;
+        static double nextSaw;
+
+        /// <summary>The window shows the scene's viewer `v`: what it is set to is noted (twice a second at most) for
+        /// the window's own viewer, which takes it when it next wakes.</summary>
+        public static void SawScene(PicmapViewer v)
+        {
+            if (v == null || v.Offstage || EditorApplication.timeSinceStartup < nextSaw) return;
+            nextSaw = EditorApplication.timeSinceStartup + 0.5;
+            string json = EditorJsonUtility.ToJson(v);
+            if (json == sceneJson) return;
+            sceneJson = json;
+            try { File.WriteAllText(SceneFile, json); } catch (Exception) { }
+        }
+
+        // the scene viewer's settings, when there are some not yet taken, onto `v` (not enabled at that moment)
+        static bool TakeScene(PicmapViewer v)
+        {
+            string json = sceneJson;
+            try { if (json == null && File.Exists(SceneFile)) json = File.ReadAllText(SceneFile); } catch (Exception) { }
+            if (string.IsNullOrEmpty(json)) return false;
+            try { EditorJsonUtility.FromJsonOverwrite(json, v); }
+            catch (Exception e) { Debug.LogWarning("Picmap: the scene viewer's settings could not be taken: " + e.Message); return false; }
+            finally
+            {
+                sceneJson = null;
+                try { File.Delete(SceneFile); } catch (Exception) { }
+            }
+            v.Offstage = true;
+            return true;
+        }
 
         [Serializable] class Saved { public List<Part> parts = new List<Part>(); }
         [Serializable] class Part { public string type; public string json; }
@@ -124,7 +161,11 @@ namespace Picmap
         {
             if (own == null) own = Find();
             if (own == null && make) own = Make();
-            if (own != null && !own.gameObject.activeSelf) own.gameObject.SetActive(true);
+            if (own != null && !own.gameObject.activeSelf)
+            {
+                TakeScene(own);                                  // asleep: it wakes showing what the scene showed
+                own.gameObject.SetActive(true);
+            }
             return own;
         }
 
@@ -171,6 +212,7 @@ namespace Picmap
                 }
             }
             catch (Exception e) { Debug.LogWarning("Picmap: the Picmap window's viewer could not be set as it was: " + e.Message); }
+            restored |= TakeScene(v);
             if (!restored && PicmapPack.SharedDataset(out string folder)) { v.dataRoot = PicmapPack.OpenedFolder; v.dataset = folder; }
             v.Offstage = true;
             go.SetActive(true);
