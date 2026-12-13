@@ -1287,7 +1287,6 @@ namespace Picmap
             stoodDown = false;
             GameObject c = new GameObject("PicmapCamera");
             c.hideFlags = HideFlags.HideAndDontSave;
-            c.transform.SetParent(transform, false);
             cam = c.AddComponent<Camera>();
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -1296,7 +1295,7 @@ namespace Picmap
             cam.farClipPlane = 200f;
             cam.depth = 100;
             cam.enabled = !offstage && window == null && InGameView;
-            cam.transform.localPosition = new Vector3(0f, 0f, -50f);
+            cam.transform.position = transform.position + new Vector3(0f, 0f, -50f);
             lastTick = Time.realtimeSinceStartup;
             busy = 0;
             RenderPipelineManager.beginCameraRendering += FaceSrp;
@@ -1330,7 +1329,9 @@ namespace Picmap
             index = null;
             if (cam != null) PicmapCloud.Kill(cam.gameObject);
             if (drawRoot != null) PicmapCloud.Kill(drawRoot);
+            if (drawFrame != null) PicmapCloud.Kill(drawFrame);
             drawRoot = null;
+            drawFrame = null;
             cam = null;
             PicmapCloud.Kill(white); PicmapCloud.Kill(dark); PicmapCloud.Kill(lineMat);
             PicmapCloud.Kill(flatUp); PicmapCloud.Kill(flatOver); PicmapCloud.Kill(flatDown); PicmapCloud.Kill(flatField); PicmapCloud.Kill(ownSkin);
@@ -3066,7 +3067,7 @@ namespace Picmap
             {
                 // looked at from the open side of the corner; the view is centred on the middle of the box
                 zoom = 2.5f; yaw = -32f; pitch = 22f;
-                Vector3 mid = Seen(Rot() * new Vector3(0f, 0f, -Wall));
+                Vector3 mid = Rot() * new Vector3(0f, 0f, -Wall);
                 pan = new Vector2(mid.x, mid.y);
             }
             else { zoom = 3.3f; pan = Vector2.zero; turnShift = Vector3.zero; pivotKept = false; anchorKey = 0; yaw = 0f; pitch = 0f; }
@@ -3790,8 +3791,8 @@ namespace Picmap
             // vertical, then tilts about the screen's horizontal, so a drag up or down always tilts it toward the eye
             Quaternion r = OrbitView.ModelRotation(-yaw, -pitch);
             // The map turns about the item held (else the middle of the items selected): when one is chosen, the
-            // place it is drawn at is kept (anchor), and the turned map is always placed so that it is drawn there -
-            // in the scene and in every view, whatever their cameras do. Once let go, the map turns on about where it
+            // place it is drawn at is kept (anchor), and the turned map is always placed so that it is drawn there in
+            // the view (the scene shows the map unturned: see Place). Once let go, the map turns on about where it
             // was, until the view is reset. Worked out whole each time, nothing summed: it cannot drift.
             Vector3 p;
             int key;
@@ -3808,6 +3809,7 @@ namespace Picmap
                 if (shift != turnShift) { turnShift = shift; FollowViewer(); }
             }
             anchorRot = r;
+            lastTurn = r;
             return r;
         }
         bool pivotKept;
@@ -3819,88 +3821,23 @@ namespace Picmap
         Vector3 turnShift;
 
         /// <summary>A point of the turned map (rot * position), in the scene.</summary>
-        Vector3 MapToWorld(Vector3 turned) { return transform.TransformPoint(turned + turnShift); }
+        Vector3 MapToWorld(Vector3 turned) { return transform.TransformPoint(Quaternion.Inverse(lastTurn) * turned); }
+        Quaternion lastTurn = Quaternion.identity;          // the turn Rot last gave (what `turned` points were turned by)
         Quaternion pivotRot = Quaternion.identity;
         int pivotItem = -1;
-
-        // The viewer's camera looks along the scene's axes, not the viewer's own: the viewer turned in the scene (its
-        // Transform) is seen turned in its window and the Game view, as a turn of the map there is seen in the scene;
-        // moved or scaled in the scene, it is seen moved or larger (the camera keeps its place and its size in the
-        // scene). The view's slide (pan) and zoom are in the camera's axes, in the viewer's units (its scale, Y):
-        // the camera is `unit` times further, its picture `unit` times taller.
-        Quaternion seenTurn = Quaternion.identity;
-        Matrix4x4 seenTo = Matrix4x4.identity, seenFrom = Matrix4x4.identity;      // the viewer's space to the scene's, and back
-        float seenUnit = 1f;
-        [NonSerialized] Vector3 seenPlace, seenScale;
-        [NonSerialized] Quaternion seenAt;
-        [NonSerialized] bool placeSeen;
-
-        /// <summary>A point of the viewer's own space (a turned map's, with its shift), in the camera's axes.</summary>
-        Vector3 Seen(Vector3 local) { return seenTo.MultiplyVector(local) / seenUnit; }
-
-        /// <summary>A point in the camera's axes, in the viewer's own space.</summary>
-        Vector3 FromSeen(Vector3 seen) { return seenFrom.MultiplyVector(seen * seenUnit); }
-
-        // the camera's right and up, in the viewer's own space (what the squares face for it)
-        Vector3 CamRight { get { return FromSeen(Vector3.right); } }
-        Vector3 CamUp { get { return FromSeen(Vector3.up); } }
-
-        // the viewer moved, scaled or turned in the scene (by hand, an Undo): the camera keeps its place and size in
-        // the scene, the view sliding and zooming the other way, so the map is seen moved, larger or smaller, turned
-        // (a reset view comes back onto it, framed)
-        void FollowPlace()
-        {
-            Vector3 now = transform.position, size = transform.lossyScale;
-            Quaternion turn = transform.rotation;
-            if (placeSeen)
-            {
-                float unit = Mathf.Max(Mathf.Abs(size.y), 1e-6f);
-                if (size != seenScale)
-                {
-                    float by = Mathf.Max(Mathf.Abs(seenScale.y), 1e-6f) / unit;
-                    zoom *= by; zoomGoal *= by;
-                    pan *= by; panGoal *= by;
-                    dirty = true;
-                }
-                if (now != seenPlace)
-                {
-                    Vector3 by = now - seenPlace;
-                    Vector2 slide = new Vector2(by.x, by.y) / unit;
-                    pan -= slide;
-                    panGoal -= slide;
-                    dirty = true;
-                }
-                if (turn != seenAt) dirty = true;
-            }
-            seenPlace = now;
-            seenScale = size;
-            seenAt = turn;
-            placeSeen = true;
-        }
 
         Vector2 ToGui(Vector3 rotated)
         {
             float w = zoom * view.width / Mathf.Max(view.height, 1f);
-            Vector3 c = Seen(rotated + turnShift);
-            return new Vector2(view.x + ((c.x - pan.x) / w * 0.5f + 0.5f) * view.width,
-                               view.y + (0.5f - (c.y - pan.y) / zoom * 0.5f) * view.height);
+            return new Vector2(view.x + ((rotated.x + turnShift.x - pan.x) / w * 0.5f + 0.5f) * view.width,
+                               view.y + (0.5f - (rotated.y + turnShift.y - pan.y) / zoom * 0.5f) * view.height);
         }
 
-        /// <summary>A point of the view, in the camera's axes (as the view's slide is).</summary>
-        Vector2 ToSeen(Vector2 gui)
-        {
-            float w = zoom * view.width / Mathf.Max(view.height, 1f);
-            return new Vector2(((gui.x - view.x) / view.width - 0.5f) * 2f * w + pan.x,
-                               (0.5f - (gui.y - view.y) / view.height) * 2f * zoom + pan.y);
-        }
-
-        /// <summary>A point of the view, on the map's own plane (a flat map's, unturned).</summary>
         Vector2 ToMap(Vector2 gui)
         {
-            Vector2 c = ToSeen(gui);
-            Vector3 o = FromSeen(new Vector3(c.x, c.y, 0f)) - turnShift, d = FromSeen(Vector3.forward);
-            Vector3 p = o + d * (Mathf.Abs(d.z) > 1e-4f ? -o.z / d.z : 0f);
-            return new Vector2(p.x, p.y);
+            float w = zoom * view.width / Mathf.Max(view.height, 1f);
+            return new Vector2(((gui.x - view.x) / view.width - 0.5f) * 2f * w + pan.x - turnShift.x,
+                               (0.5f - (gui.y - view.y) / view.height) * 2f * zoom + pan.y - turnShift.y);
         }
 
         int Pick(Vector2 gui, float within)
@@ -4550,7 +4487,7 @@ namespace Picmap
                     Rect box = Rect.MinMaxRect(Mathf.Min(sceneFrom.x, sceneTo.x), Mathf.Min(sceneFrom.y, sceneTo.y),
                                                Mathf.Max(sceneFrom.x, sceneTo.x), Mathf.Max(sceneFrom.y, sceneTo.y));
                     List<int> items = new List<int>();
-                    Matrix4x4 m = transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(rot);
+                    Matrix4x4 m = transform.localToWorldMatrix;
                     for (int i = 0; i < cur.Length; i++)
                     {
                         if (scale[i] <= 0f) continue;
@@ -4565,7 +4502,7 @@ namespace Picmap
                     // the items whose place on the screen falls inside the lasso
                     List<Vector2> loop = new List<Vector2>(sceneLasso);
                     List<int> items = new List<int>();
-                    Matrix4x4 m = transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(rot);
+                    Matrix4x4 m = transform.localToWorldMatrix;
                     for (int i = 0; i < cur.Length; i++)
                     {
                         if (scale[i] <= 0f) continue;
@@ -4592,7 +4529,7 @@ namespace Picmap
                     if (hit < 0)
                     {
                         Ray refRay = UnityEditor.HandleUtility.GUIPointToWorldRay(e.mousePosition);
-                        int refHit = PickReference(refRay, transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(rot), out float refOff, out Vector3 refAt);
+                        int refHit = PickReference(refRay, transform.localToWorldMatrix, out float refOff, out Vector3 refAt);
                         float refReach = refHit >= 0 ? UnityEditor.HandleUtility.GetHandleSize(refAt) * 0.17f : 0f;
                         if (refHit >= 0 && refOff <= refReach * refReach)
                         {
@@ -4742,7 +4679,7 @@ namespace Picmap
         int PickScene(Vector2 mouse)
         {
             Ray ray = UnityEditor.HandleUtility.GUIPointToWorldRay(mouse);
-            Matrix4x4 m = transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(Rot());
+            Matrix4x4 m = transform.localToWorldMatrix;
             int best = -1;
             float bestD = float.MaxValue;
             Vector3 bestW = Vector3.zero;
@@ -4786,28 +4723,56 @@ namespace Picmap
             {
                 if (drawRoot == null)
                 {
+                    if (drawFrame == null)
+                    {
+                        drawFrame = new GameObject("Picmap drawing frame");
+                        drawFrame.hideFlags = HideFlags.HideAndDontSave;
+                    }
                     drawRoot = new GameObject("Picmap drawing");
                     drawRoot.hideFlags = HideFlags.HideAndDontSave;
+                    drawRoot.transform.SetParent(drawFrame.transform, false);
                     FollowViewer();
                 }
                 return drawRoot.transform;
             }
         }
 
+        // The map is drawn once, turned as the view turns it (builtTurn), and shown two ways. The viewer's own camera
+        // (the Picmap window, the Game view, a Map panel) sees it turned and shifted as the view says, over the
+        // viewer's place, along the scene's axes and at its own size: the viewer's turn and scale in the scene change
+        // nothing there. Every other camera (a Scene view) sees it as the viewer's object places it - its place, turn
+        // and scale - and unturned by the view: turning the map in the window turns nothing in the scene. Before each
+        // camera draws, the drawing is put where that camera is to see it (Face); in between it is where the scene
+        // has it. (The frame holds the viewer's scale, the drawing under it the view's turn undone, so that a scale
+        // that is not the same along each axis is kept as the object has it.)
+        GameObject drawFrame;
+        Quaternion builtTurn = Quaternion.identity;
+
         void FollowViewer()
         {
-            seenTurn = transform.rotation;
-            seenTo = transform.localToWorldMatrix;
-            seenFrom = transform.worldToLocalMatrix;
-            seenUnit = Mathf.Max(Mathf.Abs(transform.lossyScale.y), 1e-6f);
             if (drawRoot == null) return;
-            Transform d = drawRoot.transform;
-            Vector3 at = transform.TransformPoint(turnShift);
-            if (d.position != at) d.position = at;
-            if (d.rotation != transform.rotation) d.rotation = transform.rotation;
-            if (d.localScale != transform.lossyScale) d.localScale = transform.lossyScale;
+            Place(false);
             if (drawRoot.layer != gameObject.layer) drawRoot.layer = gameObject.layer;
+            if (drawFrame.layer != gameObject.layer) drawFrame.layer = gameObject.layer;
         }
+
+        // the drawing where the viewer's own camera (own) or any other is to see it
+        void Place(bool own)
+        {
+            if (drawRoot == null || drawFrame == null) return;
+            Transform f = drawFrame.transform, d = drawRoot.transform;
+            Vector3 at = transform.position;
+            Quaternion turn = own ? Quaternion.identity : transform.rotation, undo = own ? Quaternion.identity : Quaternion.Inverse(builtTurn);
+            Vector3 size = own ? Vector3.one : transform.lossyScale, shift = own ? turnShift : Vector3.zero;
+            if (f.position != at) f.position = at;
+            if (f.rotation != turn) f.rotation = turn;
+            if (f.localScale != size) f.localScale = size;
+            if (d.localPosition != shift) d.localPosition = shift;
+            if (d.localRotation != undo) d.localRotation = undo;
+        }
+
+        /// <summary>A point of the turned map (rot * position) where the viewer's own camera sees it.</summary>
+        Vector3 ViewToWorld(Vector3 turned) { return transform.position + turned + turnShift; }
 
         // The turning's time not yet stepped, and how often it is stepped in the editor (see Tick).
         float turnHeld;
@@ -4820,7 +4785,6 @@ namespace Picmap
         {
             tickCount++;
             FollowViewer();
-            FollowPlace();
             if (StandDown()) return 0;
             FollowFull();
             FollowReferenceMap();
@@ -4845,7 +4809,7 @@ namespace Picmap
             bool turning = Attracting;
             Vector3 pv;
             int pk;
-            if (turning && !turningWas && PivotNow(out pv, out pk)) { Vector3 q = Seen(Rot() * pv + turnShift); panGoal = new Vector2(q.x, q.y); panGliding = true; }
+            if (turning && !turningWas && PivotNow(out pv, out pk)) { Vector3 q = Rot() * pv + turnShift; panGoal = new Vector2(q.x, q.y); panGliding = true; }
             turningWas = turning;
             if (focus != lastPicked) { lastPicked = focus; onItemPicked.Invoke(focus); }
             Remember();
@@ -4922,20 +4886,18 @@ namespace Picmap
                 if (Mathf.Abs(Mathf.DeltaAngle(yaw, yawGoal)) < 0.05f && Mathf.Abs(pitch - pitchGoal) < 0.05f) { yaw = yawGoal; pitch = pitchGoal; turnGliding = false; }
                 dirty = true;
             }
-            float camSize = zoom * seenUnit;                 // (the viewer scaled in the scene: as many times taller)
-            if (cam.orthographicSize != camSize) cam.orthographicSize = camSize;
-            if (cam.farClipPlane != 200f * seenUnit) { cam.farClipPlane = 200f * seenUnit; cam.nearClipPlane = 0.01f * seenUnit; }
+            if (cam.orthographicSize != zoom) cam.orthographicSize = zoom;
             if (panGliding)
             {
                 pan = Vector2.Lerp(pan, panGoal, 1f - Mathf.Exp(-dt * 9f));
                 if ((pan - panGoal).sqrMagnitude < 1e-8f) { pan = panGoal; panGliding = false; }
                 dirty = true;
             }
-            // the camera along the scene's axes, wherever the viewer is turned: the view slides in them
-            Quaternion back = Quaternion.Inverse(seenTurn);
-            Vector3 camAt = FromSeen(new Vector3(pan.x, pan.y, -50f));
-            if (cam.transform.localPosition != camAt) cam.transform.localPosition = camAt;
-            if (cam.transform.localRotation != back) cam.transform.localRotation = back;
+            // the view's own camera, along the scene's axes over the viewer's place: neither the viewer's turn nor its
+            // scale in the scene changes what the view shows (see Place)
+            Vector3 camAt = transform.position + new Vector3(pan.x, pan.y, -50f);
+            if (cam.transform.position != camAt) cam.transform.position = camAt;
+            if (cam.transform.rotation != Quaternion.identity) cam.transform.rotation = Quaternion.identity;
             float viewH;
             if (window != null)
             {
@@ -4976,18 +4938,20 @@ namespace Picmap
                     dotHalf = 0.5f * px * 2f * 1.45f / Mathf.Max(viewH, 1f);
                     drawnHalf = Mathf.Max(dotHalf, 0.5f * 1.5f * 2f * zoom / Mathf.Max(viewH, 1f));
                 }
-                drawnRight = CamRight;
-                drawnUp = CamUp;
+                drawnRight = Vector3.right;
+                drawnUp = Vector3.up;
                 facing = cam;
                 facingHalf = drawnHalf;
-                cloud.Draw(cur, Rot(), drawnRight, drawnUp, drawnHalf, MainColours(), MainScale());
-                DrawSides(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
-                DrawReference(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
-                DrawLive(Rot(), drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
+                builtTurn = Rot();
+                cloud.Draw(cur, builtTurn, drawnRight, drawnUp, drawnHalf, MainColours(), MainScale());
+                DrawSides(builtTurn, drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
+                DrawReference(builtTurn, drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
+                DrawLive(builtTurn, drawnRight, drawnUp, drawnHalf, Vector3.zero, 0f);
                 axes.Shown = showAxes && (!outreach || focus >= 0) && !(PlanesLinked && !PlanesSuperimposed);
-                axes.Draw(Rot());
+                axes.Draw(builtTurn);
                 spinAxis.Shown = spin;
-                if (spin) spinAxis.Spin(Rot() * (pivotKept ? pivotKeptAt : Vector3.zero), 1.25f, new Color32(205, 214, 228, 210));
+                if (spin) spinAxis.Spin(builtTurn * (pivotKept ? pivotKeptAt : Vector3.zero), 1.25f, new Color32(205, 214, 228, 210));
+                Place(false);
                 dirty = false;
                 drawn = true;
                 hoverStale = true;
@@ -5011,14 +4975,17 @@ namespace Picmap
                 c.clearFlags = CameraClearFlags.SolidColor;
                 c.backgroundColor = background;
             }
-            if (!drawn || stoodDown || ds == null || cur == null || cam == null || c == null) return;
+            if (c == null) return;
+            Place(c == cam);                                    // the drawing where this camera is to see it
+            if (!drawn || stoodDown || ds == null || cur == null || cam == null) return;
             if (c != cam && c.cameraType != CameraType.SceneView) return;
-            Vector3 right = CamRight, up = CamUp, eye = Vector3.zero;
+            Vector3 right = Vector3.right, up = Vector3.up, eye = Vector3.zero;
             float half = drawnHalf, perUnit = 0f;
             if (c != cam)
             {
-                right = transform.InverseTransformDirection(c.transform.right);
-                up = transform.InverseTransformDirection(c.transform.up);
+                // (in the drawing's own space: the viewer's, turned as the drawing was built)
+                right = builtTurn * transform.InverseTransformDirection(c.transform.right);
+                up = builtTurn * transform.InverseTransformDirection(c.transform.up);
                 // as many pixels across as in the viewer's own view, however close this camera is
                 float unit = Mathf.Max(transform.lossyScale.y, 1e-6f);
                 if (pictures) half = 0.5f * pictureSize;         // on the map: this camera sees them larger as it comes nearer
@@ -5026,7 +4993,7 @@ namespace Picmap
                 else if (c.orthographic) half = 0.5f * drawnPx * 2f * c.orthographicSize / Mathf.Max(1, c.pixelHeight) / unit;
                 else
                 {
-                    eye = transform.InverseTransformPoint(c.transform.position) - turnShift;
+                    eye = builtTurn * transform.InverseTransformPoint(c.transform.position);
                     perUnit = 0.5f * drawnPx * 2f * Mathf.Tan(0.5f * c.fieldOfView * Mathf.Deg2Rad) / Mathf.Max(1, c.pixelHeight);
                     half = perUnit * Vector3.Distance(c.transform.position, transform.position) / unit;
                 }
@@ -5039,10 +5006,10 @@ namespace Picmap
             facingEye = eye;
             drawnRight = right;
             drawnUp = up;
-            cloud.Draw(cur, Rot(), right, up, half, MainColours(), MainScale(), eye, perUnit);      // as the viewer's own view: hidden inside, no plane on...
-            DrawSides(Rot(), right, up, half, eye, perUnit);
-            if (refCloud.Root != null) DrawReference(Rot(), right, up, half, eye, perUnit);
-            if (liveCloud.Root != null && liveItems.Count <= liveBuilt) DrawLive(Rot(), right, up, half, eye, perUnit);     // built by the tick, not while a camera draws
+            cloud.Draw(cur, builtTurn, right, up, half, MainColours(), MainScale(), eye, perUnit);      // as the viewer's own view: hidden inside, no plane on...
+            DrawSides(builtTurn, right, up, half, eye, perUnit);
+            if (refCloud.Root != null) DrawReference(builtTurn, right, up, half, eye, perUnit);
+            if (liveCloud.Root != null && liveItems.Count <= liveBuilt) DrawLive(builtTurn, right, up, half, eye, perUnit);     // built by the tick, not while a camera draws
         }
 
         float Scale()

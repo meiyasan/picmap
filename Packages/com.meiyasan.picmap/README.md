@@ -105,11 +105,11 @@ The Scene view has one Picmap overlay, the **Picmap toolbar** (the dataset, the 
 the map's icon alone. The item, the legend and the Live player are tabs of the window, not
 overlays.
 
-The map turned in the Picmap window (or the Game view) is turned in the scene, and the
-other way round: the viewer's camera looks along the scene's axes, so **the viewer's object
-turned in the scene (its Transform, with the Rotate tool) is seen turned in the window and
-the Game view**; moved or scaled in the scene, it is seen moved, larger or smaller (the view
-keeps its place and its size; the reset button, or F, comes back onto it, framed).
+**The Picmap window and the scene are two separate views of the map.** Turning, zooming and
+sliding the map in the Picmap window (or the Game view, or a Map panel) moves only that
+view: the map in the Scene view stays as the viewer's object places it. The other way round,
+the viewer's object turned, moved or scaled in the scene (its Transform) is seen so in the
+Scene view only: the window keeps its view.
 
 In a **Scene view** a click anywhere on the map - an item, the ground between
 the items, the frame, its texts - selects the viewer's object, as for any object
@@ -381,7 +381,7 @@ replacing them.
 | | |
 |---|---|
 | Drag | turn: the camera orbits the map, flat or 3-D (a flat map tilts like a sheet; "fit" faces it again) |
-| Drag, with an item held (or items selected) | the map turns about that item (or the middle of the selection): it stays where it is in the scene and on the screen (Attract Mode does not turn the map while an item is held; with items selected it first brings their middle to the middle of the view); let go, the map keeps turning about that place until "fit" |
+| Drag, with an item held (or items selected) | the map turns about that item (or the middle of the selection): it stays where it is on the screen (Attract Mode does not turn the map while an item is held; with items selected it first brings their middle to the middle of the view); let go, the map keeps turning about that place until "fit" |
 | Option (Alt) + drag, right-drag | move |
 | Wheel | zoom, about the mouse (in a Scene view too, once the map is selected: about the item under the mouse) |
 | Mouse over an item | the pointing hand: a click acts on it (in the editor's views; over the map itself while the viewer is not selected yet) |

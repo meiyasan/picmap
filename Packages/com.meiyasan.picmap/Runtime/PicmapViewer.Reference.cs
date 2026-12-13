@@ -287,7 +287,7 @@ namespace Picmap
             cam.rect = new Rect(0f, 0f, 1f, 1f);
             cam.targetTexture = null;
             cam.aspect = width / height;
-            Matrix4x4 m = transform.localToWorldMatrix * Matrix4x4.Translate(turnShift) * Matrix4x4.Rotate(Rot());
+            Matrix4x4 m = Matrix4x4.Translate(transform.position + turnShift) * Matrix4x4.Rotate(Rot());      // as the viewer's camera sees the map
             Vector2 press = new Vector2(at.x * width, at.y * height);
             const float Within = 12f;
             int best = -1, bestRef = -1;
