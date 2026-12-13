@@ -45,6 +45,7 @@ namespace Picmap.Live
             }
             string look = ifo + "/" + (on != null ? string.Join(",", on) : "") + "/" + (gain != null ? string.Join(",", gain) : "") + "/" + only + "/" + all.ToString("0.00") + "/" + cps + "/" + live.TablesVersion;
             bool full = tex == null || tex.width != w || look != built || drawn == null || drawn.Length != secs;
+            bool moved = false;
             if (!full && s0 != builtFrom)
             {
                 // the span moved: its columns moved along, the seconds that came in left to draw
@@ -61,6 +62,7 @@ namespace Picmap.Live
                     }
                     var was = (object[])drawn.Clone();
                     for (int i = 0; i < secs; i++) { int k = i + shift; drawn[i] = k >= 0 && k < secs ? was[k] : Unset; }
+                    moved = true;
                 }
             }
             if (full)
@@ -90,7 +92,9 @@ namespace Picmap.Live
                 for (int j = 0; j < cps; j++) Column(i * cps + j, w, h, sec, s0 + i + (j + 0.5) / cps, on, gain, only, all, hues);
             }
             Drawn = any ? Drawn + 1 : Drawn;
-            if (any) { tex.SetPixels32(pix); tex.Apply(false); }
+            // sent to the texture when a second was drawn, and when the columns moved along even with none to draw
+            // (a zoom in that moves the span back: kept in the picture, they were shown where they were before)
+            if (any || moved) { tex.SetPixels32(pix); tex.Apply(false); }
             return tex;
         }
 

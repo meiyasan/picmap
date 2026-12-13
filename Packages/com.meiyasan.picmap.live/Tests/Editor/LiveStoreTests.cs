@@ -19,6 +19,41 @@ namespace Picmap.Live.Tests
         }
 
         [Test]
+        public void AWaveletPictureFollowsAZoomIn()
+        {
+            // a zoom in about a time moves the span's end back a second at times, with no second to draw: the
+            // columns moved along in the picture must reach the texture too (they did not, and the pictures were
+            // shown a second off, then not at all, until a zoom out drew a second again)
+            var go = new GameObject("live");
+            try
+            {
+                var live = go.AddComponent<PicmapLive>();
+                for (int s = 0; s < 20; s++)
+                {
+                    byte[] tile = new byte[8 * 4 * 3];
+                    for (int k = 0; k < tile.Length; k++) tile[k] = (byte)(10 + 12 * s);          // each second its own brightness
+                    live.store.Take(Message("cwt", 100 + s, tile, rows: 8, cols: 4));
+                }
+                var kept = new LiveCwtPicture();
+                double about = 113.3, w = 14;
+                for (int f = 0; f < 30; f++, w *= 0.9)
+                {
+                    double a = about - 0.7 * w, b = a + w;
+                    Texture2D p = kept.Build(live, "H1", a, b, null, null, out Rect uv);
+                    var fresh = new LiveCwtPicture();
+                    Texture2D q = fresh.Build(live, "H1", a, b, null, null, out Rect uv2);
+                    Assert.That(uv, Is.EqualTo(uv2));
+                    Color32[] pp = p.GetPixels32(), qq = q.GetPixels32();
+                    int x0 = Mathf.CeilToInt(uv.x * p.width), x1 = Mathf.FloorToInt((uv.x + uv.width) * p.width);
+                    for (int x = x0; x < x1; x++) Assert.That(pp[x].r, Is.EqualTo(qq[x].r), "frame " + f + ", column " + x);
+                    fresh.Dispose();
+                }
+                kept.Dispose();
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
         public void TilesHoldAsManyPlanesAsTheirPayload()
         {
             var store = new LiveStore();
