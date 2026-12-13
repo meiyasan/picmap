@@ -8,7 +8,7 @@ namespace Picmap.Live
     /// <summary>
     /// The Picmap window's Live tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
     /// stream, a Redis (a producer, DevShare's forward, any Redis), an archive - its state, each stream's last
-    /// arrival, the map and its refit. The time series and the player are a window of their own (Picmap > Live > Traces). The built-in test stream is
+    /// arrival, the map and its refit. The time series and the player are the Live group's tabs (Picmap > Live > Traces). The built-in test stream is
     /// started and stopped here, and comes back after a script reload when it was running.
     /// </summary>
     [InitializeOnLoad]
@@ -30,7 +30,7 @@ namespace Picmap.Live
             AssemblyReloadEvents.beforeAssemblyReload += LiveTestServer.StopCurrent;   // its port free again for after the reload
             EditorApplication.quitting += LiveTestServer.StopCurrent;
             PicmapLive.Changed += Repaint;
-            EditorApplication.update += () => { if (LiveTestServer.Current != null) Repaint(); };   // the server's counts move on their own
+            EditorApplication.update += () => { if (LiveTestServer.Current != null) { Repaint(); FollowShown(); } };   // the server's counts move on their own
             if (EditorPrefs.GetBool(RunKey, false)) EditorApplication.delayCall += StartServer;
             EditorApplication.playModeStateChanged += StartForPlay;
         }
@@ -79,11 +79,54 @@ namespace Picmap.Live
         /// <summary>Why the built-in test stream did not start, when it did not; empty otherwise.</summary>
         public static string Problem { get { return problem; } }
 
+        /// <summary>The test stream's options, its reference collection the dataset the scene's viewer shows (a
+        /// .picmap opened, another data folder), so that its glitches are placed on the map on the screen: their
+        /// neighbours are that dataset's items and their place is on one of its 3-D maps - the one shown when it is
+        /// 3-D. Kept as they are when the viewer shows nothing that can be read here, or a data folder was set.</summary>
+        static LiveTestOptions OnShown(LiveTestOptions o)
+        {
+            if (!string.IsNullOrEmpty(o.dataFolder)) return o;
+            PicmapViewer v = PicmapLive.Current != null ? PicmapLive.Current.Viewer : null;
+            if (v == null) v = UnityEngine.Object.FindFirstObjectByType<PicmapViewer>();
+            PicDataset ds = v != null ? v.Dataset : null;
+            if (ds == null || ds.maps == null || ds.fields == null || string.IsNullOrEmpty(v.DataFolder)) return o;
+            if (!System.IO.File.Exists(System.IO.Path.Combine(v.DataFolder, ds.folder, "dataset.json"))) return o;   // (a dataset on the web)
+            PicMap map = Array.Find(ds.maps, m => m != null && m.name == v.MapName && m.dims == 3)
+                ?? Array.Find(ds.maps, m => m != null && m.dims == 3 && string.IsNullOrEmpty(m.group) && m.method != "pca")
+                ?? Array.Find(ds.maps, m => m != null && m.dims == 3 && m.group != "planes");
+            PicField field = Array.Find(ds.fields, f => f != null && f.type == "category" && f.name == o.field)
+                ?? Array.Find(ds.fields, f => f != null && f.type == "category" && (f.name == "class" || f.name == "label" || f.name == "cluster_name"))
+                ?? Array.Find(ds.fields, f => f != null && f.type == "category");
+            if (map == null || field == null) return o;
+            o.dataFolder = v.DataFolder;
+            o.dataset = ds.folder;
+            o.map = map.name;
+            o.field = field.name;
+            return o;
+        }
+
+        // the test stream running on another dataset than the one shown (a .picmap opened since it started): started
+        // again on the one shown, so that what it finds lands on the map on the screen
+        static double nextFollow;
+        static void FollowShown()
+        {
+            LiveTestServer s = LiveTestServer.Current;
+            if (s == null || EditorApplication.timeSinceStartup < nextFollow) return;
+            nextFollow = EditorApplication.timeSinceStartup + 2.0;
+            LiveTestOptions o = OnShown(JsonUtility.FromJson<LiveTestOptions>(JsonUtility.ToJson(Options)));
+            if (string.IsNullOrEmpty(o.dataFolder)) return;          // nothing shown that it could use (the dataset being read)
+            string want = o.dataset + " / ";
+            if (s.Collection.StartsWith(want, StringComparison.Ordinal)) return;
+            Debug.Log("Picmap Live: the test stream now places its glitches on " + o.dataset + " / " + o.map + ", the dataset shown.");
+            StopServer();
+            StartServer();
+        }
+
         public static void StartServer()
         {
             try
             {
-                LiveTestServer.Start(JsonUtility.FromJson<LiveTestOptions>(JsonUtility.ToJson(Options)));
+                LiveTestServer.Start(OnShown(JsonUtility.FromJson<LiveTestOptions>(JsonUtility.ToJson(Options))));
                 problem = "";
                 EditorPrefs.SetBool(RunKey, true);
             }
@@ -110,7 +153,7 @@ namespace Picmap.Live
             }
             // the settings only: the time series and the player are Picmap > Live > Traces (the Player section's Traces)
             scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);     // no sideways scrolling: text wraps to the window
-            EditorGUILayout.BeginVertical(GUILayout.Width(Mathf.Max(200f, w.position.width - 30f)));
+            EditorGUILayout.BeginVertical(GUILayout.Width(Mathf.Max(200f, w.Area.width - 30f)));
             Source(live);
             Server();
             Streams(live);
