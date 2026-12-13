@@ -72,7 +72,7 @@ these sections:
   The channels' own names are the manifest's. A source that names none but gives its wavelet betas in
   `live:meta` (`cwt.betas`, one per plane) has its planes and series named after them (β=4, β=40, β=400), where
   they used to read β=3, β=30, β=300 whatever its betas; with no betas, or not one per plane, they read as before.
-The time series and the player are a window of their own, **Picmap > Live > Traces** (also the Player section's Traces button).
+The time series and the player are the Picmap window's **Live > Traces** tab (**Picmap > Live > Traces**, also the Player section's Traces button).
 
 **What a source's streams are** comes from its manifest, the Redis hash `picmap:manifest`: one field per
 stream, a JSON object giving
@@ -117,7 +117,7 @@ is there.
   - The buttons, the same in the Player, Traces, Timeline and Wavelet toolbars and in the
     **Picmap Live** overlay of the Scene view: **|◀** the previous trigger, **▶ / ❚❚** play and
     pause, **▶|** the next trigger, **live** back to the newest data, and the speed.
-  - Keys, in any Live window: **Space** pauses (the cursor stays where it is) and runs again: live
+  - Keys, in any Live tab: **Space** pauses (the cursor stays where it is) and runs again: live
     when the cursor is at the newest data, otherwise playing on from it at the speed chosen;
     **←** and **→** go to the previous or next trigger of the detector and select it.
   - Dragging the slider browses; **live** follows the newest data again.
@@ -176,7 +176,8 @@ is there.
   - Its time, band, significance, novelty and cluster, and its strip.
   - Every class probability, most likely first, and its nearest known glitches.
   - Label buttons: the server's classes, "No glitch", or a new class. The label goes to the server only.
-- **Picmap > Live > All Windows** docks them all together to start with.
+- Each is a tab of the Picmap window's **Live** group (beside the map, always shown); each menu opens it
+  there, and a Live window still in a saved layout gives its place to it.
 
 - **What a trigger is** (Trigger window): its 10 nearest known glitches' names, counted, most
   common first, with their own pictures (click one to hold it on the map). The producer gives a
@@ -203,7 +204,7 @@ is there.
   once. On the `map` event it glides the reference glitches and the live points to their new places
   (`map:<v>:reference`, `map:<v>:live`), and counts again from zero. See `PROTOCOL_CHANGES.md`.
 - **On the map**: a live point under the mouse is drawn larger, with a small tag.
-  - Click it (Map window, Game view or Scene view) to select that trigger in every
+  - Click it (Picmap window, Game view or Scene view) to select that trigger in every
     panel. Its detector becomes the one shown and the cursor goes to it.
   - A trigger selected in any panel is held on the map: drawn large and white, framed.
   - The map holds one thing at a time: a live point or a known glitch.

@@ -851,7 +851,7 @@ namespace Picmap
             if (cam == null || stoodDown || !InGameView) return;
             if (window != null && !Application.isPlaying)
             {
-                GUI.Label(new Rect(10f, 10f, 600f, 20f), "Picmap is shown in its own window (Picmap > Map).");
+                GUI.Label(new Rect(10f, 10f, 600f, 20f), "Picmap is shown in the Picmap window (Window > Picmap).");
                 return;
             }
             Gui(Screen.width, Screen.height, false);

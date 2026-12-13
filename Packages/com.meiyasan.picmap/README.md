@@ -18,12 +18,12 @@ of the data (the digit 3, the glitch class Whistle) or a selection you named.
    Play is not needed.
 4. The Scene view's **Picmap toolbar** chooses what the map shows: the dataset (or another data folder),
    the mapping, 2-D or 3-D. Its map icon opens the Picmap window, where every setting is.
-5. **The Picmap window** (the toolbar's map icon, or Window > Picmap) holds every setting, in sections,
-   on tabs: **Item** (the item clicked in the Scene view, else the one under the pointer: its picture as large
-   as the window, its planes, values and neighbours), Viewer, Writer, and what other packages add (Picmap
-   Live: Streams). The map itself stays in the Scene view. The Inspector shows each
-   Picmap component as one line of what it holds and **Open in the Picmap window**, so no setting is in
-   two places.
+5. **The Picmap window** (the toolbar's map icon, Window > Picmap, or Picmap > Map) is Picmap's one window:
+   the map on one side, always shown, and one zone of tabs on the other (beside the map when the window is
+   wide, under it when it is tall; drag the line between them). The tabs come in groups: **Map** (Item,
+   Legend, Selection, Strip), what other packages add (Picmap Live: Player, Traces, Wavelet...) and
+   **Settings** (Display, Viewer, Writer, Picmap Live's Live). The Inspector shows each Picmap component as one
+   line of what it holds and **Open in the Picmap window**, so no setting is in two places.
 
 Unity 2022.3 or later (the editor's overlays). Works with the built-in and the
 Universal render pipelines (one unlit shader of
@@ -62,7 +62,7 @@ with either input system (the interface reads its events itself), on macOS first
   Plain classes, no interface in them.
 - **The interface** is drawn in parts: the map with what lies over it, and five
   panels (`DrawPanel("settings" | "legend" | "selection" | "item" | "strip")`).
-  In the editor each part is a window of its own; in the Game view and a player
+  In the editor each part is a tab of the Picmap window; in the Game view and a player
   the component's **Interface (HUD)** field chooses how they are put together,
   or `None` to draw only the map and put your own interface over the scene.
 
@@ -70,13 +70,13 @@ The parts are still methods of the viewer (`PicmapViewer.Gui.cs`, IMGUI), not
 separate components: an interface of your own in uGUI or UI Toolkit would call
 the viewer's public calls and events and leave `PicmapViewer.Gui.cs` out.
 
-## In the editor: one window per part
+## In the editor: one window, the map and its tabs
 
-**Picmap** (the menu bar) **>**
+**The Picmap window** (Window > Picmap; each **Picmap** menu below opens it on its tab):
 
-- **Map**: the map alone, at the window's size: axes, class names, the card of the
+- **The map**, always shown, at the size of its side of the window: axes, class names, the card of the
   item under the mouse, clicks, lasso, rectangle, wheel.
-- **Settings**: dataset, **mapping** (the Writer's list) and how it is shown
+- **Settings > Display**: dataset, **mapping** (the Writer's list) and how it is shown
   (layout, 2-D / 3-D, plane switches), principal components, view (attract mode,
   names, axes, pictures, size, glow, opacity, fit), the outreach button. Making
   mappings is the Writer's, not the viewer's.
@@ -89,25 +89,25 @@ the viewer's public calls and events and leave `PicmapViewer.Gui.cs` out.
   smooths it), then its red, green and blue each alone when the dataset says they are
   three things laid over one another (`channels` in `dataset.json` names them), its
   values, its true neighbours; a
-  click holds it, "release" lets it follow the mouse again. While an Item window
+  click holds it, "release" lets it follow the mouse again. While the Item tab
   or overlay is shown the map draws no card over itself (and **Card Over The
   Map** on the component switches the card off for good).
 - **Strip**: the selection in a row, ordered by one of its numbers (time, for a
   chain of events), each with its value and the step from the one before.
-- **All windows** opens them docked together; drag each where it serves.
+The windows Picmap had before (one per part) are gone: one still in a saved layout closes and opens the
+Picmap window on its tab. A .picmap dropped anywhere on the window is opened.
 
-Each window talks to the viewer only, so any of them can be open or closed. With
-several viewers in a scene they show the selected one.
+The window talks to the viewer only. With several viewers in a scene it shows the selected one.
 
-The same parts are **overlays** of the Scene view and of the Map window: panels
+The item is also an **overlay** of the Scene view: a panel
 of the view itself, shown, hidden, collapsed, moved and docked like Unity's own
 (the overlay menu: the key ` or the view's "..." menu). *Picmap Item* is shown
-to start with; *Settings*, *Legend* and *Selection* are in the menu.
+to start with.
 
 In a **Scene view** a click anywhere on the map - an item, the ground between
 the items, the frame, its texts - selects the viewer's object, as for any object
-(the Inspector shows its fields). No window is opened by that: the Picmap windows
-come from the menu or the Inspector. A click outside the map lets go of it.
+(the Inspector shows its fields). No window is opened by that: the Picmap window
+comes from the menu or the Inspector. A click outside the map lets go of it.
 From then on the view **orbits**, as a 3-D event display does: **a drag
 turns it about the map, Option (Alt) + drag moves it** - the reverse of the
 Scene view's own habit, which comes back as soon as something else is selected.
@@ -152,7 +152,7 @@ animation of its own.
 
 Each class is named on a plate of its colour, standing beside its items and not
 on them, with a line to their middle; a name is placed where it covers neither
-another name nor another group's middle. In the Map window, the Game view and a
+another name nor another group's middle. In the Picmap window, the Game view and a
 Scene view ("names" in the view settings).
 
 **Tag the clusters** (Settings, and the Inspector) is for a map whose groups are
@@ -431,7 +431,7 @@ viewer.AddLive("H1-1263082518.413", "umap3", xyz,
 - Values can change while running: `ItemsWith(field, category)`, `SetCategoryOf(field, items,
   category)` (a new class is added; colours, legend, names and filters follow), `CountsOf(field)`,
   `SelectItems(items)`, `SetMapPositions(map, positions)`. Nothing is written to the data folder.
-- A click on an added item, in the Map window, Game view or Scene view, holds it
+- A click on an added item, in the Picmap window, Game view or Scene view, holds it
   (`LiveHeld`, drawn large and white, framed) and raises `PicmapViewer.LivePicked`.
   `HoldLive(id)` holds one chosen elsewhere.
 - Added items are not written anywhere. They go when the dataset is closed or the
@@ -476,7 +476,7 @@ A data folder named in the viewer (its Data Root) but not on this machine - a co
 the project without its data, which is not in the repository - is said so in the
 Inspector, with two ways on: open a `.picmap` (one of the maps and values alone, without
 the pictures, is a few MB and is enough: the project shares the Gravity Spy one,
-`share/gravityspy.picmap`, to drop on the Map window or the Inspector), or use the
+`share/gravityspy.picmap`, to drop on the Picmap window or the Inspector), or use the
 project's own data (`Assets/StreamingAssets/Picmap`). A folder that is there but has no `index.json` is said
 so too (one dataset's own folder: name the folder above it).
 
@@ -494,7 +494,7 @@ the full pictures, can be added.
 
 **Picmap > Open .picmap...** (it starts in the project's `share/` folder, where the
 `.picmap` files it shares are kept in the repository), a `.picmap` dropped on the viewer's
-Inspector or the Map window (from the Finder or the Explorer), or one double-clicked in the
+Inspector or the Picmap window (from the Finder or the Explorer), or one double-clicked in the
 Project window, unpacks it into `PicmapOpened/`
 beside Assets (kept out of the repository; its `index.json` lists every dataset opened
 so) and shows it. Nothing already opened is touched until the whole file has been read:
@@ -669,7 +669,7 @@ tests. "Written" means the code is there and has not been exercised that way.
   Blip, the same count as reading the data files directly.
 - Items added while running: verified with 400 added items. Each was drawn new and
   then faded, shown only on its own map, and filtered (316 and 27 passed, as
-  expected). Picking an added item with a mouse event in the Map window, and holding
+  expected). Picking an added item with a mouse event in the Picmap window, and holding
   one chosen elsewhere: verified. The tag under the mouse and picking in the Scene
   view: written, not exercised.
 - Full-resolution pictures: verified against a local test server on the glitches.
@@ -701,7 +701,7 @@ tests. "Written" means the code is there and has not been exercised that way.
 - Scene view: black backdrop, axes texts, first click selects, the Item overlay
   following the mouse, a click holding the item while the mouse moves on, no
   selection outline: verified. Shift + drag there: written. The Item overlay in
-  the Map window: verified; the other overlays written (same panels).
+  the Picmap window: verified; the other overlays written (same panels).
 - **Histograms of a value for the selection against all items; side-by-side
   comparison of two selections; lines joining items (chains); a time series
   beside the strip: not done.**

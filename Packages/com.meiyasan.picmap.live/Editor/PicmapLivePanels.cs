@@ -9,13 +9,11 @@ namespace Picmap.Live
     /// one bar per trigger of the detector shown - its colour the class's, its strength the confidence; dimmed
     /// when the map's filters leave it out. The cursor and the traces' span on it. Click a bar: that trigger;
     /// click or drag elsewhere: the cursor.</summary>
-    public class PicmapLiveTimelineWindow : PicmapLivePanel
+    public class LiveTimelineTab : PicmapLivePanel
     {
         bool allClasses;
         bool dragging;
 
-        [MenuItem("Picmap/Live/Timeline", false, 82)]
-        public static void Open() { GetWindow<PicmapLiveTimelineWindow>("Live Timeline"); }
 
         static string LaneOf(LiveTrigger t) { return t.untrained ? "new detector" : t.novel ? "novel" : t.cls; }
 
@@ -120,16 +118,14 @@ namespace Picmap.Live
 
     /// <summary>Picmap > Live > Wavelet: the wavelet panel (LiveWaveletView) in a window, its options in the
     /// toolbar above it. Click a box: that trigger.</summary>
-    public class PicmapLiveWaveletWindow : PicmapLivePanel
+    public class LiveWaveletTab : PicmapLivePanel
     {
         static readonly string[] Planes = { "R β=3", "G β=30", "B β=300" };
         [SerializeField] LiveWaveletView view = new LiveWaveletView();
         readonly PicmapDraw draw = new PicmapDraw();
 
-        [MenuItem("Picmap/Live/Wavelet", false, 83)]
-        public static void Open() { GetWindow<PicmapLiveWaveletWindow>("Live Wavelet"); }
 
-        void OnDestroy() { view.Dispose(); }
+        public override void Release() { view.Dispose(); }
 
         protected override void Body()
         {
@@ -154,22 +150,20 @@ namespace Picmap.Live
 
             Rect all = GUILayoutUtility.GetRect(100, 100, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             if (Event.current.type == EventType.MouseMove) Repaint();                 // the readout follows the mouse
-            LiveDrawGui.Show(view, live, draw, all, this);
+            LiveDrawGui.Show(view, live, draw, all, host);
         }
     }
 
     /// <summary>Picmap > Live > Trigger: the selected trigger - where and when, its class probabilities (most
     /// likely first), its strip of views, its nearest known glitches - and the label buttons; a label goes to the
     /// server only.</summary>
-    public class PicmapLiveTriggerWindow : PicmapLivePanel
+    public class LiveTriggerTab : PicmapLivePanel
     {
         Vector2 scroll;
         string newName = "";
         int renameFor = -2;
         string renameText = "";
 
-        [MenuItem("Picmap/Live/Trigger", false, 84)]
-        public static void Open() { GetWindow<PicmapLiveTriggerWindow>("Live Trigger"); }
 
         protected override void Body()
         {
@@ -310,14 +304,12 @@ namespace Picmap.Live
     /// <summary>Picmap > Live > Clusters: every cluster of the map, its name (edit it to rename: at once
     /// everywhere, and sent to the producer), how many known and live glitches it holds; "select" picks its
     /// known glitches on the map. The unnamed ones (a refit's new families) can be listed alone.</summary>
-    public class PicmapLiveClustersWindow : PicmapLivePanel
+    public class LiveClustersTab : PicmapLivePanel
     {
         Vector2 scroll;
         bool unnamedOnly;
         string search = "";
 
-        [MenuItem("Picmap/Live/Clusters", false, 85)]
-        public static void Open() { GetWindow<PicmapLiveClustersWindow>("Live Clusters"); }
 
         protected override void Body()
         {

@@ -5,20 +5,27 @@ using UnityEngine;
 
 namespace Picmap.Live
 {
-    /// <summary>A Picmap Live panel in a window of its own, in the editor's colours; the plots in it are black.
-    /// Each can be docked wherever it serves.</summary>
-    public abstract class PicmapLivePanel : EditorWindow
+    /// <summary>A Picmap Live panel: a tab of the Live group in the Picmap window, in the editor's colours; the plots
+    /// in it are black.</summary>
+    public abstract class PicmapLivePanel
     {
         protected PicmapLive live;
+        protected PicmapMainWindow host;
 
-        void OnEnable()
+        /// <summary>The tab's zone in the Picmap window (what a window's position was to it).</summary>
+        protected Rect position { get { return host != null ? new Rect(0f, 0f, host.Area.width, host.Area.height) : new Rect(0f, 0f, 400f, 300f); } }
+
+        protected void Repaint() { if (host != null) host.Repaint(); }
+
+        /// <summary>What it holds outside Unity's own objects (textures), let go.</summary>
+        public virtual void Release() { }
+
+        public void Draw(PicmapMainWindow w)
         {
-            wantsMouseMove = true;
-            PicmapLive.Changed += Repaint;
+            host = w;
+            if (w != null) w.wantsMouseMove = true;
+            OnGUI();
         }
-
-        void OnDisable() { PicmapLive.Changed -= Repaint; }
-        void OnSelectionChange() { Repaint(); }
 
         void OnGUI()
         {
@@ -49,11 +56,9 @@ namespace Picmap.Live
     }
 
     /// <summary>Picmap > Live > Player: the connection, the detector shown, and the cursor in the time kept.</summary>
-    public class PicmapLivePlayerWindow : PicmapLivePanel
+    public class LivePlayerTab : PicmapLivePanel
     {
 
-        [MenuItem("Picmap/Live/Player", false, 80)]
-        public static void Open() { GetWindow<PicmapLivePlayerWindow>("Live Player"); }
 
         protected override void Body()
         {
@@ -115,7 +120,7 @@ namespace Picmap.Live
     /// the player. Under them the views the screen draws: the time series (LiveTracesView), the same lanes as wavelet
     /// pictures, or the Q-transform at the cursor (LiveReferenceView), every detector in lanes. Its settings are in the
     /// Picmap window's Live tab.</summary>
-    public class PicmapLiveTracesWindow : PicmapLivePanel
+    public class LiveTracesTab : PicmapLivePanel
     {
         static readonly string[] Panes = { "Time series", "CWT", "Q-transform" };
 
@@ -126,10 +131,8 @@ namespace Picmap.Live
         readonly List<int> hiddenChannels = new List<int>();         // channels left out, by their place
         [SerializeField] int pane;                                   // 0 time series, 1 CWT, 2 Q-transform
 
-        [MenuItem("Picmap/Live/Traces", false, 81)]
-        public static void Open() { GetWindow<PicmapLiveTracesWindow>("Live Traces"); }
 
-        void OnDestroy() { traces.Dispose(); }
+        public override void Release() { traces.Dispose(); }
 
         protected override void Body()
         {
@@ -150,8 +153,8 @@ namespace Picmap.Live
             EditorGUILayout.EndHorizontal();
             if (traces.pictures != (pane == 1)) traces.pictures = pane == 1;
             Rect all = GUILayoutUtility.GetRect(100f, 100f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            if (pane == 2) LiveDrawGui.Show(reference, live, draw, all, this);
-            else LiveDrawGui.Show(traces, live, draw, all, this);
+            if (pane == 2) LiveDrawGui.Show(reference, live, draw, all, host);
+            else LiveDrawGui.Show(traces, live, draw, all, host);
         }
 
         // a switch per detector (the last one shown stays), then a switch per channel with a line of its colour under
@@ -198,56 +201,50 @@ namespace Picmap.Live
 
     /// <summary>Picmap > Live > Summary: what is running, at a glance (LiveSummaryView): the data, the glitches
     /// found, how well it goes, the map's next refit.</summary>
-    public class PicmapLiveSummaryWindow : PicmapLivePanel
+    public class LiveSummaryTab : PicmapLivePanel
     {
         [SerializeField] LiveSummaryView view = new LiveSummaryView();
         readonly PicmapDraw draw = new PicmapDraw();
 
-        [MenuItem("Picmap/Live/Summary", false, 84)]
-        public static void Open() { GetWindow<PicmapLiveSummaryWindow>("Live Summary"); }
 
-        void OnDestroy() { view.Dispose(); }
+        public override void Release() { view.Dispose(); }
 
         protected override void Body()
         {
             Rect all = GUILayoutUtility.GetRect(100, 100, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            LiveDrawGui.Show(view, live, draw, all, this);
+            LiveDrawGui.Show(view, live, draw, all, host);
         }
     }
 
     /// <summary>Picmap > Live > Reference: the source's reference picture at the cursor (LiveReferenceView).</summary>
-    public class PicmapLiveReferenceWindow : PicmapLivePanel
+    public class LiveReferenceTab : PicmapLivePanel
     {
         [SerializeField] LiveReferenceView view = new LiveReferenceView();
         readonly PicmapDraw draw = new PicmapDraw();
 
-        [MenuItem("Picmap/Live/Reference", false, 85)]
-        public static void Open() { GetWindow<PicmapLiveReferenceWindow>("Live Reference"); }
 
-        void OnDestroy() { view.Dispose(); }
+        public override void Release() { view.Dispose(); }
 
         protected override void Body()
         {
             Rect all = GUILayoutUtility.GetRect(100, 100, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            LiveDrawGui.Show(view, live, draw, all, this);
+            LiveDrawGui.Show(view, live, draw, all, host);
         }
     }
 
     /// <summary>Picmap > Live > Score: found since the last Reset, by class (LiveScoreView).</summary>
-    public class PicmapLiveScoreWindow : PicmapLivePanel
+    public class LiveScoreTab : PicmapLivePanel
     {
         [SerializeField] LiveScoreView view = new LiveScoreView();
         readonly PicmapDraw draw = new PicmapDraw();
 
-        [MenuItem("Picmap/Live/Score", false, 86)]
-        public static void Open() { GetWindow<PicmapLiveScoreWindow>("Live Score"); }
 
-        void OnDestroy() { view.Dispose(); }
+        public override void Release() { view.Dispose(); }
 
         protected override void Body()
         {
             Rect all = GUILayoutUtility.GetRect(100, 100, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            LiveDrawGui.Show(view, live, draw, all, this);
+            LiveDrawGui.Show(view, live, draw, all, host);
         }
     }
 
@@ -262,22 +259,6 @@ namespace Picmap.Live
             PicmapLive l = v.GetComponent<PicmapLive>();
             if (l == null) l = Undo.AddComponent<PicmapLive>(v.gameObject);
             Selection.activeGameObject = v.gameObject;
-        }
-
-        /// <summary>Every Live panel, docked together to start with: drag them where they serve.</summary>
-        [MenuItem("Picmap/Live/All Windows", false, 90)]
-        public static void All()
-        {
-            PicmapLivePlayerWindow p = EditorWindow.GetWindow<PicmapLivePlayerWindow>("Live Player");
-            EditorWindow.GetWindow<PicmapLiveTimelineWindow>("Live Timeline", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveTracesWindow>("Live Traces", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveWaveletWindow>("Live Wavelet", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveTriggerWindow>("Live Trigger", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveClustersWindow>("Live Clusters", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveSummaryWindow>("Live Summary", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveReferenceWindow>("Live Reference", false, typeof(PicmapLivePlayerWindow));
-            EditorWindow.GetWindow<PicmapLiveScoreWindow>("Live Score", false, typeof(PicmapLivePlayerWindow));
-            p.Focus();
         }
     }
 }

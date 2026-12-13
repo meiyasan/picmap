@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Picmap
 {
     /// <summary>
-    /// A part of the viewer as an overlay: a panel of the Scene view (or of the Picmap Map window) that is
+    /// A part of the viewer as an overlay: a panel of the Scene view that is
     /// shown, hidden, collapsed, moved and docked like Unity's own (the overlay menu: the key ` or the
     /// window's "..." menu). The same parts as the Picmap windows, in the view being worked in.
     /// </summary>
@@ -79,34 +79,6 @@ namespace Picmap
         protected override Texture2D OverlayIcon { get { return PicmapIcons.Item; } }
     }
 
-    // The settings, the legend and the selection are sections of the Picmap window (its Viewer tab): they are not
-    // Scene view overlays as well - one place for each, and fewer buttons in the view's overlay bar.
-
-    [Overlay(typeof(PicmapWindow), "picmap-map-item", "Item", defaultDisplay = true)]
-    public class PicmapItemMapOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "item"; } }
-        protected override bool ShowsItem { get { return true; } }
-        protected override Texture2D OverlayIcon { get { return PicmapIcons.Item; } }
-    }
-
-    [Overlay(typeof(PicmapWindow), "picmap-map-settings", "Settings")]
-    public class PicmapSettingsMapOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "settings"; } }
-        protected override float Width { get { return 260f; } }
-    }
-
-    [Overlay(typeof(PicmapWindow), "picmap-map-legend", "Legend")]
-    public class PicmapLegendMapOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "legend"; } }
-    }
-
-    [Overlay(typeof(PicmapWindow), "picmap-map-selection", "Selection")]
-    public class PicmapSelectionMapOverlay : PicmapOverlay
-    {
-        protected override string Panel { get { return "selection"; } }
-        protected override float Width { get { return 320f; } }
-    }
+    // The item, the settings, the legend and the selection are tabs of the Picmap window: they are not Scene view
+    // overlays as well - one place for each, and fewer buttons in the view's overlay bar.
 }

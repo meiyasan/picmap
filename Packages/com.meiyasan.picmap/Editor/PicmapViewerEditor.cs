@@ -485,15 +485,12 @@ namespace Picmap
             if (EditorGUILayout.DropdownButton(new GUIContent("Actions"), FocusType.Passive, GUILayout.Width(80f)))
             {
                 GenericMenu menu = new GenericMenu();
-                menu.AddItem(new GUIContent("Windows/Map"), false, () => PicmapWindow.Open());
-                menu.AddItem(new GUIContent("Windows/Item"), false, () => PicmapItemWindow.Open());
-                menu.AddItem(new GUIContent("Windows/Settings"), false, () => PicmapSettingsWindow.Open());
-                menu.AddItem(new GUIContent("Windows/Legend"), false, () => PicmapLegendWindow.Open());
-                menu.AddItem(new GUIContent("Windows/Selection"), false, () => PicmapSelectionWindow.Open());
-                menu.AddItem(new GUIContent("Windows/Strip"), false, () => PicmapStripWindow.Open());
-                menu.AddSeparator("Windows/");
-                menu.AddItem(new GUIContent("Windows/All"), false, () => PicmapWindow.OpenAll());
-                menu.AddItem(new GUIContent("Windows/New Dataset"), false, () => PicmapNewDataset.Open());
+                foreach (string tab in new[] { "Item", "Legend", "Selection", "Strip", "Display" })
+                {
+                    string t = tab;
+                    menu.AddItem(new GUIContent("Picmap window/" + t), false, () => PicmapMainWindow.Open(t));
+                }
+                menu.AddItem(new GUIContent("New Dataset"), false, () => PicmapNewDataset.Open());
                 if (ds != null)
                 {
                     menu.AddItem(new GUIContent("Tag clusters"), false, () => v.TagClusters());

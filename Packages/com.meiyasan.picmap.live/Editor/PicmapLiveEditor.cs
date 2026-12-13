@@ -35,7 +35,7 @@ namespace Picmap.Live
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Player")) PicmapLivePlayerWindow.Open();
                 if (GUILayout.Button("Traces")) PicmapLiveTracesWindow.Open();
-                if (GUILayout.Button("All")) PicmapLiveMenu.All();
+                if (GUILayout.Button("Settings")) PicmapMainWindow.Open("Live");
                 EditorGUILayout.EndHorizontal();
                 PicmapStyle.End();
             }
