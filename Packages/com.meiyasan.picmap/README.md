@@ -496,15 +496,25 @@ to another machine and open there without computing anything again: a zip whose 
 is a small data folder - its `index.json` and the dataset's folder (its maps - the UMAP
 spaces made from its features, which cannot be made again without them - its values,
 ids and neighbours), with the dataset it is placed on (its `reference`) when there is
-one. Its pictures are put in only if asked: by default it is its maps and values alone
-(the Gravity Spy glitches: 8 MB instead of 1.1 GB), shown as points coloured by their
-values, with the live detections placed on them; the thumbnails, or the thumbnails and
-the full pictures, can be added.
+one. A window first shows what it is to hold, to choose what is shared: the data folder's
+datasets (the open one and the one it is placed on ticked, the others not), and in each,
+part by part, its maps (those made here too), its values, its feature spaces, its
+thumbnails and full pictures, its principal components, its nearest neighbours and its
+other files, each with what it weighs; a dataset's items (`dataset.json` and their names)
+always go with it. A map, a value or a feature space left out is taken out of the
+`dataset.json` written as well (a default map or colouring left out gives way to the first
+one kept; components or neighbours left out, it says it has none); with nothing named in it
+left out it is written as it is, byte for byte. At first it holds everything but the
+pictures (the Gravity Spy glitches: 7 MB, against hundreds with them), shown as points coloured by
+their values, with the live detections placed on them; its buttons take the usual ways at
+once - **Maps and values** (nothing else), **No pictures**, **With thumbnails**,
+**Everything** - and it says when a dataset keeps no map, or is placed on one left out.
 
 **Picmap > Open .picmap...** (it starts in the project's `share/` folder, where the
 `.picmap` files it shares are kept in the repository), a `.picmap` dropped on the viewer's
 Inspector, the Picmap window or the Game view (from the Finder or the Explorer), or one double-clicked in the
-Project window, unpacks it into `PicmapOpened/`
+Project window, shows the same window first - what the file holds, part by part, all of it
+ticked: what is left out stays in the file - then unpacks what is chosen into `PicmapOpened/`
 beside Assets (kept out of the repository; its `index.json` lists every dataset opened
 so) and shows it. Nothing already opened is touched until the whole file has been read:
 a cancel or a damaged file leaves it as it was. The same dataset opened again takes the

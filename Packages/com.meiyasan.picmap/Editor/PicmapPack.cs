@@ -55,9 +55,12 @@ namespace Picmap
 
         // the folder of a dataset's full pictures: the first folder of its full_image_url when that is a path in the
         // dataset's own folder ("pictures/{id}/{view}.png": pictures), as the viewer finds them; else "full"
-        static string FullPictures(Head h)
+        static string FullPictures(Head h) { return FullPicturesFolder(h.full_image_url); }
+
+        /// <summary>The folder of a dataset's full pictures, from its full_image_url.</summary>
+        public static string FullPicturesFolder(string full_image_url)
         {
-            string url = h.full_image_url ?? "";
+            string url = full_image_url ?? "";
             int slash = url.IndexOf('/');
             if (!url.Contains("://") && slash > 0 && url.IndexOf('{') > slash)
             {
@@ -128,40 +131,28 @@ namespace Picmap
         static void ExportMenu()
         {
             PicmapViewer v = PicmapWindow.Current(null);
-            string root = v.DataFolder, folder = v.Dataset.folder;
-            List<string> folders = Folders(root, folder);
-            long bare = folders.Sum(f => Size(Path.Combine(root, f), Pictures.None));
-            long thumbs = folders.Sum(f => Size(Path.Combine(root, f), Pictures.Thumbnails)) - bare;
-            long full = folders.Sum(f => Size(Path.Combine(root, f), Pictures.All)) - bare - thumbs;
-            Pictures what = Pictures.None;
-            if (thumbs > 0 || full > 0)
-            {
-                int choice = EditorUtility.DisplayDialogComplex("Export " + folder + " as .picmap",
-                    "Its maps and values take " + EditorUtility.FormatBytes(bare) + (folders.Count > 1 ? " (with " + string.Join(", ", folders.Skip(1)) + ", the maps it is placed on)" : "") + ": its points are shown, coloured by their values, and the live detections placed on them.\n\n" +
-                    "Its pictures take " + EditorUtility.FormatBytes(thumbs) + " more for the thumbnails" + (full > 0 ? " and " + EditorUtility.FormatBytes(full) + " for the full pictures" : "") + ".",
-                    "Maps and values only", "Cancel", "With the pictures");
-                if (choice == 1) return;
-                if (choice == 2) what = Pictures.Thumbnails;
-                if (choice == 2 && full > 0)
-                {
-                    // dismissed (Escape) it is Cancel: no export, rather than the largest one
-                    int also = EditorUtility.DisplayDialogComplex("Export " + folder + " as .picmap",
-                        "The full pictures shown when an item is opened too (" + EditorUtility.FormatBytes(full) + ")?", "The thumbnails only", "Cancel", "The full pictures too");
-                    if (also == 1) return;
-                    if (also == 2) what = Pictures.All;
-                }
-            }
-            string path = EditorUtility.SaveFilePanel("Export " + folder + " as .picmap", "", folder + ".picmap", "picmap");
-            if (string.IsNullOrEmpty(path)) return;
+            PicmapPackWindow.ShowExport(v.DataFolder, Folders(v.DataFolder, v.Dataset.folder));
+        }
+
+        /// <summary>Asks where, then writes the .picmap `choice` says (its datasets of the data folder `root`), and
+        /// shows it in the Finder. False when nothing was written (no place given, cancelled, failed: said).</summary>
+        public static bool Export(string root, PicmapPackChoice choice)
+        {
+            PicmapPackDataset first = choice.datasets.FirstOrDefault(d => d.on);
+            if (first == null) return false;
+            string path = EditorUtility.SaveFilePanel("Export " + first.folder + " as .picmap", "", first.folder + ".picmap", "picmap");
+            if (string.IsNullOrEmpty(path)) return false;
             try
             {
-                int files = Write(root, folders, path, what);
-                Debug.Log("Picmap: " + folder + " written to " + path + " (" + files + " files, " + EditorUtility.FormatBytes(new FileInfo(path).Length) +
-                          (what == Pictures.None ? ", its maps and values" : what == Pictures.Thumbnails ? ", with its thumbnails" : ", with all its pictures") + ").");
+                int files = Write(root, choice, path);
+                Debug.Log("Picmap: " + string.Join(", ", choice.datasets.Where(d => d.on).Select(d => d.folder)) + " written to " + path + " (" + files + " files, " +
+                          EditorUtility.FormatBytes(new FileInfo(path).Length) + ").");
                 EditorUtility.RevealInFinder(path);
+                return true;
             }
             catch (OperationCanceledException) { }          // Write took away what it had written; a file already there is as it was
             catch (Exception e) { EditorUtility.DisplayDialog("Export as .picmap", "The file could not be written: " + e.Message, "OK"); }
+            return false;
         }
 
         [MenuItem("Picmap/Export Dataset as .picmap...", true)]
@@ -181,31 +172,41 @@ namespace Picmap
             return folders;
         }
 
-        /// <summary>Writes the datasets `folders` of the data folder `root` into the .picmap `path`, with the
-        /// pictures `what`; returns how many files it holds. It is written beside it first (`path`.part) and takes the
-        /// place of a file already there only once whole: when the progress bar is cancelled (OperationCanceledException)
-        /// or the writing fails, that one is left as it was.</summary>
+        /// <summary>Writes the datasets `folders` of the data folder `root` into the .picmap `path`, whole but for the
+        /// pictures `what`; returns how many files it holds (see the other Write).</summary>
         public static int Write(string root, IList<string> folders, string path, Pictures what, bool progress = true)
+        {
+            PicmapPackChoice choice = PicmapPackChoice.FromFolder(root, folders);
+            choice.Pictures(what);
+            return Write(root, choice, path, progress);
+        }
+
+        /// <summary>Writes into the .picmap `path` the datasets of the data folder `root` that `choice` takes, each
+        /// with the parts it takes (its dataset.json without the maps, values and feature spaces left out; never a
+        /// system file nor a copy kept before an edit); returns how many files it holds. It is written beside it
+        /// first (`path`.part) and takes the place of a file already there only once whole: when the progress bar is
+        /// cancelled (OperationCanceledException) or the writing fails, that one is left as it was.</summary>
+        public static int Write(string root, PicmapPackChoice choice, string path, bool progress = true)
         {
             PicIndex index = ReadIndex(Path.Combine(root, "index.json"));
             var entries = new List<PicIndexEntry>();
-            foreach (string f in folders)
+            var taken = choice.datasets.Where(d => d.on).ToList();
+            foreach (PicmapPackDataset d in taken)
             {
-                PicIndexEntry e = index != null && index.datasets != null ? index.datasets.FirstOrDefault(d => d.folder == f) : null;
-                entries.Add(e ?? new PicIndexEntry { folder = f, name = f, mode = "standard" });
+                PicIndexEntry e = index != null && index.datasets != null ? index.datasets.FirstOrDefault(x => x != null && x.folder == d.folder) : null;
+                entries.Add(e ?? new PicIndexEntry { folder = d.folder, name = d.folder, mode = "standard" });
             }
-            var files = new List<KeyValuePair<string, string>>();          // (name in the pack, file on disk)
-            foreach (string f in folders)
+            // (name in the pack, file on disk, or its text when it is written as it goes in)
+            var files = new List<(string name, string file, string text)>();
+            foreach (PicmapPackDataset d in taken)
             {
-                string dir = Path.Combine(root, f);
-                Head h = ReadHead(dir);
-                HashSet<string> thumbnails = Thumbnails(h);
-                string fullPictures = FullPictures(h);
+                string dir = Path.Combine(root, d.folder);
                 foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
                 {
                     string rel = file.Substring(dir.Length + 1).Replace('\\', '/');
-                    if (!Kept(rel, what, thumbnails, fullPictures)) continue;
-                    files.Add(new KeyValuePair<string, string>(f + "/" + rel, file));
+                    if (!d.Takes(rel)) continue;
+                    string text = rel == "dataset.json" ? d.DatasetJson() : rel == "mappings.json" ? d.MappingsJson() : null;
+                    files.Add((d.folder + "/" + rel, file, text));
                 }
             }
             string part = path + ".part";
@@ -219,14 +220,18 @@ namespace Picmap
                         w.Write(JsonUtility.ToJson(new PicIndex { datasets = entries.ToArray() }, true));
                     for (int i = 0; i < files.Count; i++)
                     {
-                        if (progress && EditorUtility.DisplayCancelableProgressBar("Export as .picmap", files[i].Key, (float)i / files.Count))
+                        if (progress && EditorUtility.DisplayCancelableProgressBar("Export as .picmap", files[i].name, (float)i / files.Count))
                             throw new OperationCanceledException();
                         // pictures are compressed already: stored as they are, the rest compressed
-                        string ext = Path.GetExtension(files[i].Value).ToLowerInvariant();
+                        string ext = Path.GetExtension(files[i].file).ToLowerInvariant();
                         var level = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" ? System.IO.Compression.CompressionLevel.NoCompression : System.IO.Compression.CompressionLevel.Optimal;
-                        using (Stream to = zip.CreateEntry(files[i].Key, level).Open())
-                        using (Stream from = File.OpenRead(files[i].Value))
-                            from.CopyTo(to);
+                        using (Stream to = zip.CreateEntry(files[i].name, level).Open())
+                        {
+                            if (files[i].text != null)
+                                using (var w = new StreamWriter(to)) w.Write(files[i].text);
+                            else
+                                using (Stream from = File.OpenRead(files[i].file)) from.CopyTo(to);
+                        }
                     }
                 }
                 // written whole: only now does it take the place of a file already there
@@ -241,30 +246,6 @@ namespace Picmap
             }
             finally { if (progress) EditorUtility.ClearProgressBar(); }
             return files.Count + 1;
-        }
-
-        // what a dataset's folder puts in a .picmap: not the system's files nor the copies kept before an edit; its
-        // thumbnails and its full pictures (the folder `fullPictures`) only as asked
-        static bool Kept(string rel, Pictures what, HashSet<string> thumbnails, string fullPictures)
-        {
-            string name = Path.GetFileName(rel);
-            if (name.StartsWith(".") || name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return false;
-            if (thumbnails.Contains(rel)) return what != Pictures.None;
-            if (what != Pictures.All && (rel == fullPictures || rel.StartsWith(fullPictures + "/"))) return false;
-            return true;
-        }
-
-        // what a dataset's folder puts in a .picmap with the pictures `what`, in bytes
-        static long Size(string dir, Pictures what)
-        {
-            if (!Directory.Exists(dir)) return 0;
-            Head h = ReadHead(dir);
-            HashSet<string> thumbnails = Thumbnails(h);
-            string fullPictures = FullPictures(h);
-            long n = 0;
-            foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                if (Kept(file.Substring(dir.Length + 1).Replace('\\', '/'), what, thumbnails, fullPictures)) n += new FileInfo(file).Length;
-            return n;
         }
 
         static PicIndex ReadIndex(string path)
@@ -294,24 +275,29 @@ namespace Picmap
             return true;
         }
 
-        /// <summary>Unpacks the .picmap `path` into the project's PicmapOpened folder and shows its first dataset in
-        /// `v` (else in the scene's viewer, or in a new one when there is none). A viewer that is not enabled is given
-        /// the dataset all the same, and a dialog says so: it shows it once it is enabled.</summary>
-        public static void Open(string path, PicmapViewer v)
+        /// <summary>Shows what the .picmap `path` holds, to choose what is taken out of it; then opens that in `v`
+        /// (OpenNow).</summary>
+        public static void Open(string path, PicmapViewer v) { PicmapPackWindow.ShowOpen(path, v); }
+
+        /// <summary>Unpacks the .picmap `path` (what `choice` takes of it; null: all of it) into the project's
+        /// PicmapOpened folder and shows its first dataset in `v` (else in the scene's viewer, or in a new one when
+        /// there is none). A viewer that is not enabled is given the dataset all the same, and a dialog says so: it
+        /// shows it once it is enabled. False when nothing was opened (cancelled, failed: said).</summary>
+        public static bool OpenNow(string path, PicmapViewer v, PicmapPackChoice choice)
         {
             string into = Path.Combine(ProjectRoot, OpenedFolder);
             List<string> folders;
-            try { folders = Unpack(path, into); }
-            catch (OperationCanceledException) { return; }          // nothing opened before was touched
-            catch (Exception e) { EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + " could not be opened: " + e.Message, "OK"); return; }
-            if (folders.Count == 0) { EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + " holds no dataset.", "OK"); return; }
+            try { folders = Unpack(path, into, choice); }
+            catch (OperationCanceledException) { return false; }          // nothing opened before was touched
+            catch (Exception e) { EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + " could not be opened: " + e.Message, "OK"); return false; }
+            if (folders.Count == 0) { EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + (choice != null ? ": no dataset was chosen." : " holds no dataset."), "OK"); return false; }
             string opened = string.Join(", ", folders);
             if (v == null) v = UnityEngine.Object.FindFirstObjectByType<PicmapViewer>(FindObjectsInactive.Include);      // even one not active
             if (v == null) { PicmapMenu.Create(); v = PicmapWindow.Current(null); }
             if (v == null)
             {
                 EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + " was unpacked into " + into + " (" + opened + "), but there is no Picmap Viewer to show it.", "OK");
-                return;
+                return false;
             }
             Undo.RecordObject(v, "Open .picmap");
             bool same = v.dataRoot == OpenedFolder && !v.startEmpty;
@@ -322,6 +308,7 @@ namespace Picmap
             if (!v.isActiveAndEnabled)
                 EditorUtility.DisplayDialog("Open a .picmap", Path.GetFileName(path) + " was unpacked into " + OpenedFolder + " (" + opened + "). The viewer \"" + v.name +
                     "\" is not enabled: it shows " + folders[0] + " once it is.", "OK");
+            return true;
         }
 
         /// <summary>How the folder a .picmap's files are first taken out into begins: one per opening, in the folder
@@ -338,7 +325,12 @@ namespace Picmap
         /// brings along (the one it is placed on)
         /// is kept as it is when it is there already, with its entry in the index. A folder the pack's index names
         /// that is not a plain folder name throws InvalidDataException, before anything is written or deleted.</summary>
-        public static List<string> Unpack(string path, string into, bool progress = true)
+        public static List<string> Unpack(string path, string into, bool progress = true) { return Unpack(path, into, null, progress); }
+
+        /// <summary>The same, taking out only what `choice` takes (null: everything): the datasets it leaves out are
+        /// not opened, and of the others only the parts it takes, each dataset.json without the maps, values and
+        /// feature spaces left out.</summary>
+        public static List<string> Unpack(string path, string into, PicmapPackChoice choice, bool progress = true)
         {
             string full = Path.GetFullPath(into).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
             using (var stream = File.OpenRead(path))
@@ -355,6 +347,7 @@ namespace Picmap
                     if (!PlainFolder(d.folder, full)) throw new InvalidDataException("its index names the folder \"" + d.folder + "\", which is not a plain folder name");
                     if (!datasets.Any(o => o.folder == d.folder)) datasets.Add(d);
                 }
+                if (choice != null) datasets.RemoveAll(d => { PicmapPackDataset c = choice.Dataset(d.folder); return c != null && !c.on; });
                 List<string> folders = datasets.Select(d => d.folder).ToList();
                 if (folders.Count == 0) return folders;
                 Directory.CreateDirectory(into);
@@ -378,9 +371,14 @@ namespace Picmap
                         if (!own.ContainsKey(top)) continue;
                         string target = Path.GetFullPath(Path.Combine(incoming, e.FullName));
                         if (!target.StartsWith(own[top], StringComparison.Ordinal)) continue;      // nothing written outside it
+                        string rel = e.FullName.Substring(top.Length + 1);
+                        PicmapPackDataset chosen = choice != null ? choice.Dataset(top) : null;
+                        if (chosen != null && !chosen.Takes(rel)) continue;                    // left in the pack
                         if (progress && EditorUtility.DisplayCancelableProgressBar("Open a .picmap", e.FullName, (float)i / entries.Count))
                             throw new OperationCanceledException();
                         Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        string text = chosen == null ? null : rel == "dataset.json" ? chosen.DatasetJson() : rel == "mappings.json" ? chosen.MappingsJson() : null;
+                        if (text != null) { File.WriteAllText(target, text); continue; }
                         using (Stream from = e.Open())
                         using (Stream to = new FileStream(target, FileMode.Create, FileAccess.Write))
                             from.CopyTo(to);

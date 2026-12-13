@@ -389,6 +389,192 @@ namespace Picmap.Tests
             AssertSame(before, Snapshot(into), "the dataset opened before and the index are as they were, and no folder the files were taken out into is left");
         }
 
+        // a dataset with two maps, two values, a feature space, components, neighbours, a map made here, an atlas and
+        // full pictures, its dataset.json with a key Picmap does not know and numbers written as they were
+        string FullDataset(string root, string folder)
+        {
+            string d = Path.Combine(root, folder);
+            foreach (string sub in new[] { "maps", "fields", "features", Path.Combine("full", "item1") }) Directory.CreateDirectory(Path.Combine(d, sub));
+            File.WriteAllText(Path.Combine(d, "dataset.json"), "{\n \"format\": 1,\n \"folder\": \"" + folder + "\",\n \"n\": 3,\n" +
+                " \"maps\": [{\"name\": \"umap2\", \"dims\": 2, \"file\": \"maps/umap2.bytes\"}, {\"name\": \"umap3\", \"dims\": 3, \"file\": \"maps/umap3.bytes\"}],\n" +
+                " \"fields\": [{\"name\": \"label\", \"type\": \"category\", \"file\": \"fields/label.bytes\"}, {\"name\": \"snr\", \"type\": \"float\", \"file\": \"fields/snr.bytes\"}],\n" +
+                " \"features\": [{\"name\": \"latent\", \"dims\": 4, \"file\": \"features/latent.bytes\"}],\n" +
+                " \"atlases\": [{\"file\": \"atlas_0.png\", \"columns\": 2, \"count\": 3, \"tile\": 8}],\n" +
+                " \"full_image_url\": \"full/{id}/Q1.png\",\n \"default_map\": \"umap2\",\n \"default_color\": \"label\",\n" +
+                " \"n_pcs\": 50,\n \"k_neighbors\": 10,\n \"scale\": 2.50,\n \"note\": \"caf\\u00e9\",\n \"extra\": {\"kept\": [1, 2.0e-3, true, null]}\n}\n");
+            File.WriteAllText(Path.Combine(d, "ids.json"), "[\"a\",\"b\",\"c\"]");
+            File.WriteAllText(Path.Combine(d, "mappings.json"), "{\"maps\":[{\"name\":\"mine\",\"dims\":2,\"file\":\"maps/mine.bytes\"}],\"features\":[]}");
+            foreach (string f in new[] { "maps/umap2.bytes", "maps/umap3.bytes", "maps/mine.bytes", "fields/label.bytes", "fields/snr.bytes", "features/latent.bytes", "pcs.bytes", "neighbors.bytes", "notes.txt" })
+                File.WriteAllBytes(Path.Combine(d, f), Enumerable.Range(0, 12).Select(i => (byte)(i + f.Length)).ToArray());
+            File.WriteAllBytes(Path.Combine(d, "atlas_0.png"), new byte[] { 137, 80, 78, 71, 1, 2, 3 });
+            File.WriteAllBytes(Path.Combine(d, "full", "item1", "Q1.png"), new byte[] { 137, 80, 78, 71, 9 });
+            File.WriteAllText(Path.Combine(d, ".DS_Store"), "x");
+            return d;
+        }
+
+        string FullDataFolder(string name, params string[] folders)
+        {
+            string root = Path.Combine(dir, name);
+            Directory.CreateDirectory(root);
+            foreach (string f in folders) FullDataset(root, f);
+            File.WriteAllText(Path.Combine(root, "index.json"), JsonUtility.ToJson(new PicIndex { datasets = folders.Select(f => new PicIndexEntry { folder = f, name = f + " name", mode = "standard", n = 3 }).ToArray() }, true));
+            return root;
+        }
+
+        static string EntryText(string pack, string name)
+        {
+            using (var s = File.OpenRead(pack))
+            using (var z = new ZipArchive(s, ZipArchiveMode.Read))
+            using (var r = new StreamReader(z.GetEntry(name).Open())) return r.ReadToEnd();
+        }
+
+        [System.Serializable] class Note { public string note; }
+
+        static PicmapPackPart Part(PicmapPackDataset d, PicmapPackPart.Kind kind, string key = null)
+        {
+            PicmapPackPart p = d.parts.FirstOrDefault(x => x.kind == kind && (key == null || x.key == key));
+            Assert.IsNotNull(p, kind + " " + key + " is a part of " + d.folder);
+            return p;
+        }
+
+        [Test]
+        public void ADatasetIsSeenPartByPart()
+        {
+            string root = FullDataFolder("data", "glitches");
+            PicmapPackDataset d = PicmapPackChoice.FromFolder(root, new[] { "glitches" }).Dataset("glitches");
+            CollectionAssert.AreEquivalent(new[] { "dataset.json", "ids.json", "mappings.json" }, Part(d, PicmapPackPart.Kind.Items).files);
+            CollectionAssert.AreEqual(new[] { "umap2", "umap3", "mine" }, d.Of(PicmapPackPart.Kind.Map).Select(p => p.key).ToArray());
+            Assert.IsTrue(Part(d, PicmapPackPart.Kind.Map, "mine").madeHere, "the map listed in mappings.json is made here");
+            CollectionAssert.AreEqual(new[] { "label", "snr" }, d.Of(PicmapPackPart.Kind.Value).Select(p => p.key).ToArray());
+            CollectionAssert.AreEqual(new[] { "features/latent.bytes" }, Part(d, PicmapPackPart.Kind.Feature, "latent").files);
+            CollectionAssert.AreEqual(new[] { "atlas_0.png" }, Part(d, PicmapPackPart.Kind.Thumbnails).files);
+            CollectionAssert.AreEqual(new[] { "full/item1/Q1.png" }, Part(d, PicmapPackPart.Kind.FullPictures).files);
+            CollectionAssert.AreEqual(new[] { "pcs.bytes" }, Part(d, PicmapPackPart.Kind.Components).files);
+            CollectionAssert.AreEqual(new[] { "neighbors.bytes" }, Part(d, PicmapPackPart.Kind.Neighbours).files);
+            CollectionAssert.AreEqual(new[] { "notes.txt" }, Part(d, PicmapPackPart.Kind.Other, "notes.txt").files);
+            Assert.IsFalse(d.parts.Any(p => p.files.Contains(".DS_Store")), "a system file is in no part");
+            Assert.IsTrue(Part(d, PicmapPackPart.Kind.Thumbnails).on, "thumbnails taken at first");
+            Assert.IsFalse(Part(d, PicmapPackPart.Kind.FullPictures).on, "full pictures left out at first");
+            Assert.AreEqual(12, Part(d, PicmapPackPart.Kind.Map, "umap3").bytes);
+        }
+
+        [Test]
+        public void WithNothingLeftOutItsDatasetJsonIsAsItWas()
+        {
+            string root = FullDataFolder("data", "glitches");
+            string pack = Path.Combine(dir, "all.picmap");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "glitches" });
+            c.Pictures(PicmapPack.Pictures.All);
+            PicmapPack.Write(root, c, pack, false);
+            Assert.AreEqual(File.ReadAllText(Path.Combine(root, "glitches", "dataset.json")), EntryText(pack, "glitches/dataset.json"), "byte for byte");
+            Assert.AreEqual(File.ReadAllText(Path.Combine(root, "glitches", "mappings.json")), EntryText(pack, "glitches/mappings.json"));
+            CollectionAssert.AreEquivalent(new[] { "index.json", "glitches/dataset.json", "glitches/ids.json", "glitches/mappings.json", "glitches/maps/umap2.bytes", "glitches/maps/umap3.bytes",
+                "glitches/maps/mine.bytes", "glitches/fields/label.bytes", "glitches/fields/snr.bytes", "glitches/features/latent.bytes", "glitches/pcs.bytes", "glitches/neighbors.bytes",
+                "glitches/notes.txt", "glitches/atlas_0.png", "glitches/full/item1/Q1.png" }, Names(pack));
+        }
+
+        [Test]
+        public void WhatIsLeftOutIsNeitherWrittenNorNamed()
+        {
+            string root = FullDataFolder("data", "glitches");
+            string pack = Path.Combine(dir, "some.picmap");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "glitches" });
+            PicmapPackDataset d = c.Dataset("glitches");
+            Part(d, PicmapPackPart.Kind.Map, "umap2").on = false;          // the default map
+            Part(d, PicmapPackPart.Kind.Map, "mine").on = false;           // made here
+            Part(d, PicmapPackPart.Kind.Value, "label").on = false;        // the default colouring
+            Part(d, PicmapPackPart.Kind.Feature, "latent").on = false;
+            Part(d, PicmapPackPart.Kind.Components).on = false;
+            Part(d, PicmapPackPart.Kind.Other, "notes.txt").on = false;
+            Part(d, PicmapPackPart.Kind.Items).on = false;                 // cannot be left out
+            PicmapPack.Write(root, c, pack, false);
+            CollectionAssert.AreEquivalent(new[] { "index.json", "glitches/dataset.json", "glitches/ids.json", "glitches/mappings.json", "glitches/maps/umap3.bytes",
+                "glitches/fields/snr.bytes", "glitches/neighbors.bytes", "glitches/atlas_0.png" }, Names(pack));
+            string json = EntryText(pack, "glitches/dataset.json");
+            PicDataset h = JsonUtility.FromJson<PicDataset>(json);
+            CollectionAssert.AreEqual(new[] { "umap3" }, h.maps.Select(m => m.name).ToArray());
+            CollectionAssert.AreEqual(new[] { "snr" }, h.fields.Select(f => f.name).ToArray());
+            Assert.AreEqual(0, h.features.Length);
+            Assert.AreEqual("umap3", h.default_map, "the default map left out gives way to the first kept");
+            Assert.AreEqual("snr", h.default_color);
+            Assert.AreEqual(0, h.n_pcs, "no components");
+            Assert.AreEqual(10, h.k_neighbors, "the neighbours kept");
+            StringAssert.Contains("\"scale\": 2.50", json, "a number as it was written");
+            StringAssert.Contains("2.0e-3", json);
+            Assert.AreEqual("caf\u00e9", JsonUtility.FromJson<Note>(json).note, "a string's text kept");
+            StringAssert.Contains("\"kept\"", json, "a key Picmap does not know kept");
+            Assert.Less(json.IndexOf("\"format\""), json.IndexOf("\"extra\""), "the keys in their order");
+            PicMappings own = JsonUtility.FromJson<PicMappings>(EntryText(pack, "glitches/mappings.json"));
+            Assert.AreEqual(0, own.maps.Length, "the map made here left out of mappings.json");
+        }
+
+        [Test]
+        public void OpeningTakesOutOnlyWhatIsChosen()
+        {
+            string root = FullDataFolder("data", "one", "two");
+            string pack = Path.Combine(dir, "both.picmap");
+            PicmapPack.Write(root, new[] { "one", "two" }, pack, PicmapPack.Pictures.All, false);
+            PicmapPackChoice c = PicmapPackChoice.FromPack(pack);
+            CollectionAssert.AreEqual(new[] { "one", "two" }, c.datasets.Select(d => d.folder).ToArray());
+            Assert.IsTrue(c.datasets.All(d => d.parts.All(p => p.on)), "everything in the pack taken at first");
+            Assert.AreEqual("one name", c.Dataset("one").name);
+            c.Dataset("two").on = false;
+            PicmapPackDataset one = c.Dataset("one");
+            Part(one, PicmapPackPart.Kind.Map, "umap3").on = false;
+            Part(one, PicmapPackPart.Kind.Neighbours).on = false;
+            Part(one, PicmapPackPart.Kind.FullPictures).on = false;
+            string into = Path.Combine(dir, "opened");
+            CollectionAssert.AreEqual(new[] { "one" }, PicmapPack.Unpack(pack, into, c, false));
+            Assert.IsFalse(Directory.Exists(Path.Combine(into, "two")), "the dataset left out is not opened");
+            PicIndex index = JsonUtility.FromJson<PicIndex>(File.ReadAllText(Path.Combine(into, "index.json")));
+            CollectionAssert.AreEqual(new[] { "one" }, index.datasets.Select(d => d.folder).ToArray());
+            string at = Path.Combine(into, "one");
+            Assert.IsFalse(File.Exists(Path.Combine(at, "maps", "umap3.bytes")));
+            Assert.IsFalse(File.Exists(Path.Combine(at, "neighbors.bytes")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(at, "full")));
+            Assert.IsTrue(File.Exists(Path.Combine(at, "maps", "umap2.bytes")));
+            Assert.IsTrue(File.Exists(Path.Combine(at, "atlas_0.png")));
+            CollectionAssert.AreEqual(File.ReadAllBytes(Path.Combine(root, "one", "pcs.bytes")), File.ReadAllBytes(Path.Combine(at, "pcs.bytes")));
+            PicDataset h = JsonUtility.FromJson<PicDataset>(File.ReadAllText(Path.Combine(at, "dataset.json")));
+            CollectionAssert.AreEqual(new[] { "umap2" }, h.maps.Select(m => m.name).ToArray());
+            Assert.AreEqual(0, h.k_neighbors);
+            Assert.AreEqual(50, h.n_pcs);
+            // with no choice, all of it, as before
+            string all = Path.Combine(dir, "all");
+            CollectionAssert.AreEqual(new[] { "one", "two" }, PicmapPack.Unpack(pack, all, false));
+            var whole = Snapshot(Path.Combine(root, "one"));
+            whole.Remove(".DS_Store");
+            AssertSame(whole, Snapshot(Path.Combine(all, "one")), "the whole dataset");
+        }
+
+        [Test]
+        public void NoDatasetChosenOpensNothing()
+        {
+            string root = FullDataFolder("data", "one");
+            string pack = Path.Combine(dir, "one.picmap");
+            PicmapPack.Write(root, new[] { "one" }, pack, PicmapPack.Pictures.None, false);
+            PicmapPackChoice c = PicmapPackChoice.FromPack(pack);
+            c.Dataset("one").on = false;
+            string into = Path.Combine(dir, "opened");
+            Assert.AreEqual(0, PicmapPack.Unpack(pack, into, c, false).Count);
+            Assert.IsFalse(Directory.Exists(into), "nothing made");
+        }
+
+        [Test]
+        public void TheDataFoldersOtherDatasetsAreOfferedLeftOut()
+        {
+            string root = FullDataFolder("data", "one", "two");
+            PicmapPackChoice c = PicmapPackChoice.FromFolder(root, new[] { "two" }, true);
+            CollectionAssert.AreEqual(new[] { "two", "one" }, c.datasets.Select(d => d.folder).ToArray());
+            Assert.IsTrue(c.Dataset("two").on);
+            Assert.IsFalse(c.Dataset("one").on);
+            Assert.AreEqual(0, c.Dataset("one").Bytes, "left out: it weighs nothing");
+            string pack = Path.Combine(dir, "two.picmap");
+            PicmapPack.Write(root, c, pack, false);
+            Assert.IsFalse(Names(pack).Any(n => n.StartsWith("one/")));
+            CollectionAssert.AreEqual(new[] { "two" }, JsonUtility.FromJson<PicIndex>(EntryText(pack, "index.json")).datasets.Select(d => d.folder).ToArray());
+        }
+
         [Test]
         public void NotAPicmapSaysSo()
         {
