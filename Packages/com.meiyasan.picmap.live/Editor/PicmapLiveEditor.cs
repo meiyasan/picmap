@@ -29,6 +29,7 @@ namespace Picmap.Live
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("runOutsidePlay"), new GUIContent("Run Outside Play", "Connected and running in the editor without Play too. Off: only while the game plays."));
                 GroupPopup(l);
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("window"), new GUIContent("Traces (s)"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("mapTracesOnly"), new GUIContent("Map: Traces Only", "The map shows the glitches of the traces only - the detections within the span the traces show, moving with the cursor - and not the dataset's own points; it keeps its fit (frame and zoom)."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("cursorMargin"), new GUIContent("Cursor Margin (s)", "Seconds between the live cursor and the right edge of the traces: the newest second just received shows to its right. 0: the cursor at the edge."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("keptMinutes"), new GUIContent("Kept (min)"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("keptPictureMinutes"), new GUIContent("Pictures Kept (min)"));

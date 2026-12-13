@@ -743,6 +743,7 @@ namespace Picmap.Live
                         // (its detector shown, and its class and kind among those chosen in the list)
                         PicmapLive l = PicmapLive.Current; LiveTrigger t = l != null ? l.store.Trigger(id) : null;
                         if (t == null) return true;
+                        if (!l.InTraces(t)) return false;                 // (Map Traces Only: the traces' span)
                         return listPart != null ? listPart.view.Passes(t) : !l.Hides(t.ifo, hiddenIfos);
                     };
                 v.liveItemShown = mapShown;

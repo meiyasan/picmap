@@ -140,6 +140,12 @@ is there.
     comes to the middle, with no jump. Press and hold: paused, then after 0.3 s the traces run back
     (pressed left of the cursor) or forth (right of it), the faster the further from it; let go to stop.
     Drag: the traces follow the hand. Each lane can be switched off.
+  - **Map: these only** (in the Traces tab's bar; **Map: Traces Only** in the settings): the map shows the
+    glitches of the traces alone - the detections within the span they show, moving with the cursor - and
+    not the dataset's own points, which are neither drawn, named nor picked. The map keeps its fit (its
+    frame and zoom are the whole dataset's), so the detections stand where they always do, and whatever
+    is clicked in the traces is on the map. Checked with the test stream: the map held exactly the
+    detections of the 8 s shown (1 to 7 at a time), its zoom unchanged.
 - **Triggers on the map**: each trigger is added to the viewer's reference map
   (**Show the reference map** in the Inspector) at the place the server gives.
   - Its class goes in **Class Goes In** (`catalogue`) and its confidence in

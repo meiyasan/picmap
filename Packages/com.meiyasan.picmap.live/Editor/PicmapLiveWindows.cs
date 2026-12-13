@@ -144,6 +144,8 @@ namespace Picmap.Live
             EditorGUILayout.BeginHorizontal();
             pane = GUILayout.Toolbar(pane, Panes, EditorStyles.toolbarButton, GUILayout.Width(270f));
             GUILayout.FlexibleSpace();
+            bool only = GUILayout.Toggle(live.mapTracesOnly, new GUIContent("Map: these only", "The map shows the glitches of these traces only - the detections within the span shown, moving with the cursor - and not the dataset's own points; it keeps its fit (frame and zoom). What is clicked here is then always on the map."), EditorStyles.toolbarButton, GUILayout.Width(110f));
+            if (only != live.mapTracesOnly) { Undo.RecordObject(live, "Map: traces only"); live.mapTracesOnly = only; EditorUtility.SetDirty(live); }
             EditorGUILayout.EndHorizontal();
             Switches();
             EditorGUILayout.BeginHorizontal();

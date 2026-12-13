@@ -55,6 +55,8 @@ namespace Picmap.Live
         public List<LiveChannelEntry> channelEntries = new List<LiveChannelEntry>();
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
         [Range(0.1f, 64f)] public float window = 8f;
+        [Tooltip("The map shows the glitches of the traces only: the detections within the span of time the traces show (it moves with the cursor), and not the dataset's own points - the map keeps its fit, its frame and its zoom, as with all of them. What is clicked in the traces is then always on the map.")]
+        public bool mapTracesOnly;
         [Header("Zoom")]
         [Tooltip("The span of time a double click on the time axis brings back (seconds).")]
         [Min(0.1f)] public float homeSpan = 8f;
@@ -360,9 +362,47 @@ namespace Picmap.Live
         // (asked for each detection on the map when it is sorted again: nothing resolved here)
         bool ShownOnMap(string id)
         {
-            if (!tables.HidesAny) return true;
+            if (!tables.HidesAny && !mapTracesOnly) return true;
             LiveTrigger t = store.Trigger(id);
-            return t == null || !tables.Hides(t.ifo);
+            return t == null || (!tables.Hides(t.ifo) && InTraces(t));
+        }
+
+        /// <summary>Whether a detection is on the map as far as Map Traces Only goes: always when it is off; when it
+        /// is on, while its time is within the span the traces show.</summary>
+        public bool InTraces(LiveTrigger t)
+        {
+            if (!mapTracesOnly || t == null) return true;
+            Span(out double start, out double end);
+            return double.IsNaN(start) || (t.gps >= start && t.gps <= end);
+        }
+
+        // Map Traces Only followed on the map: the dataset's own points hidden (the map kept as fitted) or shown
+        // again when it is switched, and the detections sorted again as the traces' span moves (ten times a second
+        // at most)
+        [NonSerialized] int tracesOnlySaid = -1;
+        [NonSerialized] double spanSaid = double.NaN;
+        [NonSerialized] float spanSaidAt;
+        void FollowTracesOnly()
+        {
+            PicmapViewer v = Viewer;
+            if (v == null) return;
+            int want = mapTracesOnly ? 1 : 0;
+            if (want != tracesOnlySaid)
+            {
+                bool first = tracesOnlySaid < 0;
+                tracesOnlySaid = want;
+                if (first && !mapTracesOnly) return;            // (off from the start: nothing to undo)
+                v.HideItems(mapTracesOnly || v.startEmpty);
+                v.RefilterLive();
+                spanSaid = double.NaN;
+            }
+            if (!mapTracesOnly) return;
+            Span(out double start, out double end);
+            float now = Time.realtimeSinceStartup;
+            if (double.IsNaN(start) || (!double.IsNaN(spanSaid) && Math.Abs(start - spanSaid) < 0.05) || now - spanSaidAt < 0.1f) return;
+            spanSaid = start;
+            spanSaidAt = now;
+            v.RefilterLive();
         }
 
         // the map told which detections it leaves out, with this one's choice when no other is given; again when the
@@ -708,6 +748,7 @@ namespace Picmap.Live
                 Viewer.BackgroundProgress = refitStage.Length > 0 ? refitProgress : -1f;
             }
             TellMap();
+            FollowTracesOnly();
             float now = Time.realtimeSinceStartup, dt = Mathf.Clamp(now - lastTick, 0f, 0.25f);
             // the newest time, running with the clock between the seconds that arrive (they come one at a time)
             if (double.IsNaN(store.Newest)) smoothNewest = double.NaN;
