@@ -18,9 +18,9 @@ editor without Play as in Play and in a build. Nothing of it is saved with the s
 - **Top right:** the state in a line, and the bar: the previous detection, pause or run, the next one, and the
   panels shown or the map alone.
 - **The gaps between the blocks are handles:** drag them to give a block more room.
-- **Time:** the wheel stretches or tightens the span about the pointer and pauses; a press on a detection (its
-  mark, its row, its point on the map) pauses on it and draws the span in round it; Play goes back to the
-  newest data.
+- **Time:** the wheel stretches or tightens the span about the pointer (32 s at most) and pauses; a press on a
+  detection (its mark, its row, its point on the map) pauses on it and draws the span in round it; Play goes
+  back to the newest data.
 - **Map:** the viewer's own mouse (drag turns, Option or another button slides, the wheel zooms, a click holds
   a point, Shift + drag selects a rectangle), with Move / Lasso / Box, 2D / 3D, Tags and Fit on its corner.
 - **The cursor is "now":** a detection the stream brings ahead of the cursor is put on the map when the cursor

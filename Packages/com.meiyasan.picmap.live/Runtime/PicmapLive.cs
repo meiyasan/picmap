@@ -54,7 +54,7 @@ namespace Picmap.Live
         [Tooltip("The channels' switches (the betas), a row each: the name it is shown under, the channel of the series and the pictures it stands for, its colour, shown or not. Empty: every channel the source sends, under the source's names, red, green and blue for three.")]
         public List<LiveChannelEntry> channelEntries = new List<LiveChannelEntry>();
         [Tooltip("Seconds of the traces shown, ending at the cursor.")]
-        [Range(0.1f, 64f)] public float window = 8f;
+        [Range(0.1f, MaxSpan)] public float window = 8f;
         [Tooltip("The map shows the glitches of the traces only: the detections within the span of time the traces show (it moves with the cursor), and not the dataset's own points - the map keeps its fit, its frame and its zoom, as with all of them. What is clicked in the traces is then always on the map.")]
         public bool mapTracesOnly;
         [Header("Zoom")]
@@ -62,8 +62,11 @@ namespace Picmap.Live
         [Min(0.1f)] public float homeSpan = 8f;
         [Tooltip("The shortest span of time the wheel can zoom in to (seconds).")]
         [Min(0.01f)] public float shortestSpan = 0.25f;
-        [Tooltip("The longest span of time the wheel can zoom out to (seconds).")]
-        [Min(0.1f)] public float longestSpan = 64f;
+        [Tooltip("The longest span of time the wheel can zoom out to (seconds, 32 at most).")]
+        [Range(0.1f, MaxSpan)] public float longestSpan = MaxSpan;
+        /// <summary>The longest span of time the plots can show (seconds): longer, the wavelet pictures were drawn
+        /// for minutes of data at every frame of a zoom.</summary>
+        public const float MaxSpan = 32f;
         [Tooltip("The lowest frequency shown (Hz); 0: the source's own (its pictures' band).")]
         [Min(0f)] public float lowestFrequency = 0f;
         [Tooltip("The highest frequency shown (Hz); 0: the source's own, half its sampling rate. Lower to leave out the top of the band.")]
@@ -154,7 +157,7 @@ namespace Picmap.Live
             if (b > a * 1.4) { lo = a; hi = b; }
         }
 
-        float CapSpan(float s) { float a = Mathf.Max(0.01f, shortestSpan), b = Mathf.Max(a, longestSpan); return Mathf.Clamp(s, a, b); }
+        float CapSpan(float s) { float a = Mathf.Clamp(shortestSpan, 0.01f, MaxSpan), b = Mathf.Clamp(longestSpan, a, MaxSpan); return Mathf.Clamp(s, a, b); }
 
         /// <summary>Something shown changed (a setting changed from a panel): every panel is drawn again.</summary>
         public void Touched() { if (Changed != null) Changed(); }
@@ -675,6 +678,7 @@ namespace Picmap.Live
 
         void OnEnable()
         {
+            window = Mathf.Clamp(window, 0.1f, MaxSpan);          // (a scene saved with a longer one)
             if (!open.Contains(this)) open.Add(this);
             PicmapViewer.LivePicked += Picked;
             lastTick = Time.realtimeSinceStartup;

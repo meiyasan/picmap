@@ -345,7 +345,7 @@ MonoBehaviour:
   window: 8
   homeSpan: 8
   shortestSpan: 0.25
-  longestSpan: 64
+  longestSpan: 32
   lowestFrequency: 0
   highestFrequency: 0
   pictureGain: 1

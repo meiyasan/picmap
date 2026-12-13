@@ -10,20 +10,29 @@ namespace Picmap.Live
     public class LiveCwtPicture : IDisposable
     {
         public const int PerSecond = 128, Rows = 256;
+        /// <summary>The most columns a picture holds: about as many as a wide plot has pixels (more would be drawn
+        /// for nothing: at 32 s and 128 a second, four times as many, a zoom took over a second a frame).</summary>
+        public const int Columns = 1024;
         Texture2D tex;
         Color32[] pix;
         string built = "";
 
-        /// <summary>The picture over whole seconds around start..end, and `uv`, the part of it start..end covers: as
-        /// the view glides, the same picture slides. Built a second at a time: when the span moves its columns are
-        /// moved along, and only a second that came, went, or got its tile is drawn again - drawing the whole picture
-        /// at every new second took up to 0.8 s a frame for five detectors. `only`: one plane alone, or -1 for all.</summary>
+        /// <summary>The picture over whole seconds up to the last one start..end reaches, and `uv`, the part of it
+        /// start..end covers: as the view glides, the same picture slides. Columns a second are a power of two, as
+        /// many as `Columns` allows for the seconds shown, and the picture holds as many seconds as fit at that rate:
+        /// a zoom within twice or half the span keeps it, drawing only the seconds that come into view. Built a
+        /// second at a time: when the span moves its columns are moved along, and only a second that came into view,
+        /// or got its tile, is drawn again - drawing the whole picture at every new second took up to 0.8 s a frame
+        /// for five detectors. `only`: one plane alone, or -1 for all.</summary>
         public Texture2D Build(PicmapLive live, string ifo, double start, double end, bool[] on, float[] gain, out Rect uv, int only = -1)
         {
-            double s0 = Math.Floor(start), s1 = Math.Max(s0 + 1, Math.Ceiling(end));
-            uv = new Rect((float)((start - s0) / (s1 - s0)), 0f, (float)((end - start) / (s1 - s0)), 1f);
-            int secs = Math.Max(1, (int)Math.Round(s1 - s0));
-            int cps = Mathf.Clamp(4096 / secs, 2, PerSecond);          // columns a second: a whole number, so seconds move whole
+            double v0 = Math.Floor(start), v1 = Math.Max(v0 + 1, Math.Ceiling(end));
+            int shown = Math.Max(1, (int)Math.Round(v1 - v0));
+            int cps = PerSecond;
+            while (cps > 2 && shown * cps > Columns) cps /= 2;
+            int secs = Math.Max(shown, Columns / cps);
+            double s0 = v1 - secs;
+            uv = new Rect((float)((start - s0) / secs), 0f, (float)((end - start) / secs), 1f);
             int w = secs * cps, h = Rows;
             float all = Mathf.Max(0.05f, live.pictureGain);
             // the planes' colours: the Betas table's when it changes some (null: each plane's own, Hue)
@@ -67,8 +76,11 @@ namespace Picmap.Live
                 built = look;
             }
             builtFrom = s0;
+            factorsOf = -1;                                    // the planes' colours and gains worked out again, once
             bool any = false;
-            for (int i = 0; i < secs; i++)
+            // the seconds in view (and the one before, which the picture's edge is smoothed with); the others wait
+            // until they come into view
+            for (int i = Math.Max(0, secs - shown - 1); i < secs; i++)
             {
                 LiveSecond sec = live.store.At(ifo, s0 + i + 0.5);
                 object stamp = sec != null && sec.cwt != null ? (object)sec.cwt : None;
@@ -88,6 +100,34 @@ namespace Picmap.Live
         /// <summary>How many times the texture was drawn again (for tests).</summary>
         public int Drawn { get; private set; }
 
+        // each plane's colour times its gain (0 when it is off), for the planes of a tile of `factorsOf` planes;
+        // the plane shown alone (-1: all added), its colour and its gain
+        int factorsOf = -1, alone;
+        float[] fr = new float[0], fg = new float[0], fb = new float[0];
+        Color aloneHue;
+        float aloneGain;
+
+        void Factors(int n, bool[] on, float[] gain, int only, float all, Color[] hues)
+        {
+            if (n == factorsOf) return;
+            factorsOf = n;
+            if (fr.Length < n) { fr = new float[n]; fg = new float[n]; fb = new float[n]; }
+            // (one plane alone switched on among those superimposed: drawn as a plane shown apart is, not at a
+            // sixth of the brightness)
+            alone = only;
+            int lit = 0, which = -1;
+            for (int k = 0; k < n; k++)
+            {
+                bool isOn = On(on, k);
+                if (isOn) { lit++; which = k; }
+                Color c = HueAt(hues, k, n);
+                float f = isOn ? Gain(gain, k) * all : 0f;
+                fr[k] = f * c.r; fg[k] = f * c.g; fb[k] = f * c.b;
+            }
+            if (alone < 0 && on != null && lit == 1) alone = which;
+            if (alone >= 0) { aloneHue = HueAt(hues, alone, n); aloneGain = Gain(gain, alone) * all / 255f; }
+        }
+
         // one column of the picture: the tile's column at time t, its rows to the picture's
         void Column(int x, int w, int h, LiveSecond sec, double t, bool[] on, float[] gain, int only, float all, Color[] hues)
         {
@@ -95,15 +135,10 @@ namespace Picmap.Live
             if (sec == null || sec.cwt == null) { for (int y = 0; y < h; y++) pix[y * w + x] = none; return; }
             int col = Mathf.Clamp((int)((t - sec.t0) * sec.cols), 0, sec.cols - 1);
             int n = sec.planes;
-            // (one plane alone switched on among those superimposed: drawn as a plane shown apart is, not at a
-            // sixth of the brightness)
-            int one = only;
-            if (one < 0 && on != null)
-            {
-                int lit = 0, which = -1;
-                for (int k = 0; k < n; k++) if (On(on, k)) { lit++; which = k; }
-                if (lit == 1) one = which;
-            }
+            Factors(n, on, gain, only, all, hues);
+            int one = alone;
+            bool plain = one < 0 && n == 3 && Mathf.Approximately(all, 1f) && hues == null;
+            byte[] cwt = sec.cwt;
             for (int y = 0; y < h; y++)
             {
                 int row = Mathf.Clamp((int)((h - 1 - y) / (float)h * sec.rows), 0, sec.rows - 1);      // texture rows go up; row 0 is the top
@@ -111,25 +146,23 @@ namespace Picmap.Live
                 if (one >= 0)
                 {
                     // one plane alone: black, through its own colour, to white at the strongest
-                    float v = one < n ? Mathf.Min(1f, sec.cwt[at + one] / 255f * Gain(gain, one) * all) : 0f;
-                    Color c = HueAt(hues, one, n) * Mathf.Min(1f, v * 1.4f);
+                    float v = one < n ? Mathf.Min(1f, cwt[at + one] * aloneGain) : 0f;
+                    Color c = aloneHue * Mathf.Min(1f, v * 1.4f);
                     c = Color.Lerp(c, Color.white, Mathf.Clamp01((v - 0.7f) / 0.3f) * 0.7f);
                     pix[y * w + x] = new Color32((byte)(c.r * 255f), (byte)(c.g * 255f), (byte)(c.b * 255f), 255);
                 }
-                else if (n == 3 && Mathf.Approximately(all, 1f) && hues == null)
-                    pix[y * w + x] = new Color32(Ch(sec.cwt[at], on, gain, 0), Ch(sec.cwt[at + 1], on, gain, 1), Ch(sec.cwt[at + 2], on, gain, 2), 255);
+                else if (plain)
+                    pix[y * w + x] = new Color32(Ch(cwt[at], on, gain, 0), Ch(cwt[at + 1], on, gain, 1), Ch(cwt[at + 2], on, gain, 2), 255);
                 else
                 {
                     // superimposed: every plane switched on added in its own colour
                     float r = 0f, g = 0f, b = 0f;
                     for (int k = 0; k < n; k++)
                     {
-                        if (!On(on, k)) continue;
-                        float v = sec.cwt[at + k] / 255f * Gain(gain, k) * all;
-                        Color c = HueAt(hues, k, n);
-                        r += v * c.r; g += v * c.g; b += v * c.b;
+                        byte v = cwt[at + k];
+                        r += v * fr[k]; g += v * fg[k]; b += v * fb[k];
                     }
-                    pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r * 255f), (byte)Mathf.Min(255f, g * 255f), (byte)Mathf.Min(255f, b * 255f), 255);
+                    pix[y * w + x] = new Color32((byte)Mathf.Min(255f, r), (byte)Mathf.Min(255f, g), (byte)Mathf.Min(255f, b), 255);
                 }
             }
         }
