@@ -19,8 +19,9 @@ of the data (the digit 3, the glitch class Whistle) or a selection you named.
 4. The Scene view's **Picmap toolbar** chooses what the map shows: the dataset (or another data folder),
    the mapping, 2-D or 3-D. Its map icon opens the Picmap window, where every setting is.
 5. **The Picmap window** (the toolbar's map icon, Window > Picmap, or Picmap > Map) is Picmap's one window:
-   the map on one side, always shown, and one zone of tabs on the other (beside the map when the window is
-   wide, under it when it is tall; drag the line between them). The tabs come in groups: **Map** (Item,
+   the map on one side and one zone of tabs on the other (beside the map when the window is wide, under it
+   when it is tall; drag the line between them, to the edge to hide the map, out again to show it; a double
+   click on the line does both). The tabs come in groups: **Map** (Item,
    Legend, Selection, Strip), what other packages add (Picmap Live: Player, Traces, Wavelet...) and
    **Settings** (Display, Viewer, Writer, Picmap Live's Stream). The Inspector shows each Picmap component as one
    line of what it holds and **Open in the Picmap window**, so no setting is in two places.

@@ -40,6 +40,7 @@ namespace Picmap
 
         [SerializeField] string chosen = "Item";
         [SerializeField] float split = 0.58f;             // the map's share of the window, along the line between them
+        [SerializeField] bool mapHidden;                  // the line dragged to the edge: the tabs take the whole window
 
         /// <summary>The tab shown.</summary>
         public string Chosen { get { return chosen; } }
@@ -117,8 +118,12 @@ namespace Picmap
 
         // -- the window: the map, the line between, the tabs ------------------------------------------------------
 
-        const float Line = 5f;
+        const float Line = 5f, MinMap = 160f;
         bool dragging;
+        float splitBefore;                   // the share the map had when the drag began, kept for when it is shown again
+
+        /// <summary>The map hidden, the tabs taking the whole window (its line dragged to the edge), or shown again.</summary>
+        public bool MapHidden { get { return mapHidden; } set { if (mapHidden != value) { mapHidden = value; Repaint(); } } }
 
         void OnGUI()
         {
@@ -130,7 +135,7 @@ namespace Picmap
             // the map always at the top left (the viewer draws from there); the tabs beside it, or under it
             bool wide = position.width >= position.height * 1.15f;
             float along = wide ? position.width : position.height;
-            float mapSize = Mathf.Clamp(Mathf.Round(along * split), 160f, Mathf.Max(160f, along - 260f));
+            float mapSize = mapHidden ? 0f : Mathf.Clamp(Mathf.Round(along * split), MinMap, Mathf.Max(MinMap, along - 260f));
             Rect map = wide ? new Rect(0f, 0f, mapSize, position.height) : new Rect(0f, 0f, position.width, mapSize);
             Rect line = wide ? new Rect(mapSize, 0f, Line, position.height) : new Rect(0f, mapSize, position.width, Line);
             Rect tabs = wide ? new Rect(mapSize + Line, 0f, position.width - mapSize - Line, position.height) : new Rect(0f, mapSize + Line, position.width, position.height - mapSize - Line);
@@ -138,23 +143,55 @@ namespace Picmap
             // the tabs first: their clicks are theirs; the map then sees only what fell on it
             TabsZone(tabs);
             Divider(line, wide, along);
-            DrawMap(map, v);
+            if (mapHidden) KeepViewer(v);
+            else DrawMap(map, v);
         }
 
-        // the line between the map and the tabs: dragged, it moves
+        // the line between the map and the tabs: dragged, it moves; dragged past half the map's least size toward
+        // the edge, the map is hidden (the line stays at the edge), and dragged out again it is shown; a double
+        // click hides or shows it at the size it had
         void Divider(Rect r, bool wide, float along)
         {
-            EditorGUI.DrawRect(r, EditorGUIUtility.isProSkin ? new Color(0.1f, 0.1f, 0.1f) : new Color(0.6f, 0.6f, 0.6f));
+            bool dark = EditorGUIUtility.isProSkin;
+            EditorGUI.DrawRect(r, dark ? new Color(0.1f, 0.1f, 0.1f) : new Color(0.6f, 0.6f, 0.6f));
+            // a grip in its middle, so that the line at the edge is seen as something to drag out
+            Rect grip = wide ? new Rect(r.x + 1f, r.y + r.height / 2f - 14f, r.width - 2f, 28f) : new Rect(r.x + r.width / 2f - 14f, r.y + 1f, 28f, r.height - 2f);
+            EditorGUI.DrawRect(grip, dark ? new Color(0.32f, 0.32f, 0.32f) : new Color(0.45f, 0.45f, 0.45f));
             EditorGUIUtility.AddCursorRect(r, wide ? MouseCursor.ResizeHorizontal : MouseCursor.ResizeVertical);
+            GUI.Label(r, new GUIContent("", mapHidden ? "Drag out to show the map (or double-click)" : "Drag to size the map; to the edge, it is hidden (or double-click)"));
             Event e = Event.current;
-            if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition)) { dragging = true; e.Use(); }
-            else if (dragging && e.type == EventType.MouseDrag)
+            if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
             {
-                split = Mathf.Clamp01(((wide ? e.mousePosition.x : e.mousePosition.y) - Line / 2f) / along);
+                if (e.clickCount == 2) { dragging = false; mapHidden = !mapHidden; }
+                else { dragging = true; splitBefore = split; }
                 e.Use();
                 Repaint();
             }
-            else if (dragging && e.rawType == EventType.MouseUp) { dragging = false; if (e.type == EventType.MouseUp) e.Use(); }
+            else if (dragging && e.type == EventType.MouseDrag)
+            {
+                float at = (wide ? e.mousePosition.x : e.mousePosition.y) - Line / 2f;
+                mapHidden = at < MinMap / 2f;
+                if (!mapHidden) split = Mathf.Clamp01(at / along);
+                e.Use();
+                Repaint();
+            }
+            else if (dragging && e.rawType == EventType.MouseUp)
+            {
+                dragging = false;
+                if (mapHidden) split = splitBefore;          // shown again (a double click), the map has its size of before
+                if (e.type == EventType.MouseUp) e.Use();
+            }
+        }
+
+        // the map hidden: the viewer is still this window's (its camera kept out of the Game view as when it is
+        // shown), only not drawn
+        void KeepViewer(PicmapViewer now)
+        {
+            if (now != viewer && viewer != null) viewer.SetWindow(null);
+            viewer = now;
+            mapHeld = false;
+            if (viewer == null) return;
+            viewer.SetWindow((Application.isPlaying && !viewer.Offstage) || viewer.ViewCamera == null ? null : this);
         }
 
         // -- the map -----------------------------------------------------------------------------------------------
