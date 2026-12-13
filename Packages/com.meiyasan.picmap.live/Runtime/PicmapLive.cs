@@ -839,9 +839,14 @@ namespace Picmap.Live
 
         /// <summary>Everything shown so far let go and the link closed: a new source, or another server (even at the
         /// same address, a tunnel taking a stopped test stream's port), begins from nothing.</summary>
+        int forgotten;                   // counts Forget: an answer asked before it is the last source's
+
         public void Forget()
         {
             link.Stop();
+            forgotten++;
+            while (readBack.TryDequeue(out _)) { }      // what the last source still answered: not this one's
+            while (onMain.TryDequeue(out _)) { }
             hostUsed = null;
             hostWas = null;
             archiveRead = null;
@@ -1075,8 +1080,11 @@ namespace Picmap.Live
             foreach (string g in ifos)
                 if (double.TryParse(Meta("shift:" + g, "0"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sh) && sh != 0.0) shift[g] = sh;
             Dictionary<string, object> r = LiveJson.Parse(Meta("reference", "{}")) as Dictionary<string, object>;
+            string collectionWas = referenceCollection;
             referenceCollection = r.Str("collection");
             referenceMap = r.Str("map");
+            // another collection: its clusters are other ones, their names read again (none of the last one's kept)
+            if (collectionWas.Length > 0 && referenceCollection != collectionWas) { clusterNames.Clear(); renaming.Clear(); }
             mapVersion = (int)r.Num("map_version", 1);
             if (Detectors.Count > 0 && !Contains(Detectors, detector)) detector = Detectors[0];
             PicmapViewer v = Viewer;
@@ -1465,8 +1473,10 @@ namespace Picmap.Live
         void ReadNames()
         {
             namesAsked = Time.realtimeSinceStartup;
+            int asked = forgotten;
             link.HGetAll("cluster_names", h =>
             {
+                if (asked != forgotten) return;             // the last source's names, come after it was let go
                 Dictionary<int, string> got = new Dictionary<int, string>();
                 foreach (var kv in h) if (int.TryParse(kv.Key, out int id)) got[id] = kv.Value != null ? System.Text.Encoding.UTF8.GetString(kv.Value) : "";
                 onMain.Enqueue(() =>

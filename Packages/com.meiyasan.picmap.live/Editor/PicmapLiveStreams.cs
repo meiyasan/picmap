@@ -31,7 +31,7 @@ namespace Picmap.Live
             EditorApplication.quitting += LiveTestServer.StopCurrent;
             PicmapLive.Changed += Repaint;
             EditorApplication.update += () => { if (LiveTestServer.Current != null) { Repaint(); FollowShown(); } };   // the server's counts move on their own
-            if (EditorPrefs.GetBool(RunKey, false)) EditorApplication.delayCall += StartServer;
+            if (EditorPrefs.GetBool(RunKey, false)) StartWhenShown();
             EditorApplication.playModeStateChanged += StartForPlay;
         }
 
@@ -120,6 +120,29 @@ namespace Picmap.Live
             Debug.Log("Picmap Live: the test stream now places its glitches on " + o.dataset + " / " + o.map + ", the dataset shown.");
             StopServer();
             StartServer();
+            // another producer at the same address: what the first one sent (its clusters and their names, its
+            // detections placed on another map) let go, so that nothing of it names or places the new one's
+            if (PicmapLive.Current != null) PicmapLive.Current.Forget();
+        }
+
+        // Started again after a script reload (entering Play, say) once the viewer has read its dataset, not before:
+        // started before, it would place its glitches on the default collection and start again on the one shown
+        // a moment later (ten seconds at most are waited)
+        static double startBy;
+        static void StartWhenShown()
+        {
+            startBy = EditorApplication.timeSinceStartup + 10.0;
+            EditorApplication.update -= WaitShown;
+            EditorApplication.update += WaitShown;
+        }
+
+        static void WaitShown()
+        {
+            PicmapViewer v = PicmapLive.Current != null ? PicmapLive.Current.Viewer : UnityEngine.Object.FindFirstObjectByType<PicmapViewer>();
+            bool reading = v != null && v.isActiveAndEnabled && v.Dataset == null && !v.DataMissing && !string.IsNullOrEmpty(v.dataset);
+            if (reading && EditorApplication.timeSinceStartup < startBy) return;
+            EditorApplication.update -= WaitShown;
+            if (LiveTestServer.Current == null) StartServer();
         }
 
         public static void StartServer()

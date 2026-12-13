@@ -73,6 +73,16 @@ namespace Picmap.Live
                     }
                 }
             }
+            else
+            {
+                // no clusters of its own (gravityspy_mj6): each class is its cluster, named after it, so that the
+                // cluster sent with a glitch names its class wherever it is read
+                for (int c = 0; c < r.Classes.Length; c++)
+                {
+                    string nm = r.Classes[c];
+                    r.ClusterNames[c] = nm == "(unnamed)" || nm == "(none)" ? "" : nm;
+                }
+            }
             foreach (string name in new[] { "duration", "f_low", "f_high", "S" })
                 if (fields.TryGetValue(name, out var nf) && nf.Str("type") == "number") r.Num[name] = Floats(Path.Combine(folder, nf.Str("file")));
             string pcs = Path.Combine(folder, "features_pcs50.bytes");
@@ -88,6 +98,19 @@ namespace Picmap.Live
             for (int i = 0; i < r.N; i++)
                 for (int k = 0; k < 3; k++) { r.Lo[k] = Math.Min(r.Lo[k], r.Xyz[3 * i + k]); r.Hi[k] = Math.Max(r.Hi[k], r.Xyz[3 * i + k]); }
             return r;
+        }
+
+        /// <summary>How far reference glitch i is from the nearest other one on the map.</summary>
+        public double Spacing(int i)
+        {
+            float best = float.MaxValue;
+            for (int j = 0; j < N; j++)
+            {
+                if (j == i) continue;
+                float dx = Xyz[3 * j] - Xyz[3 * i], dy = Xyz[3 * j + 1] - Xyz[3 * i + 1], dz = Xyz[3 * j + 2] - Xyz[3 * i + 2];
+                best = Math.Min(best, dx * dx + dy * dy + dz * dz);
+            }
+            return best < float.MaxValue ? Math.Sqrt(best) : 0.0;
         }
 
         /// <summary>The names of the k reference glitches nearest p on the map.</summary>
@@ -488,9 +511,12 @@ namespace Picmap.Live
             }
             string name = r.Classes[c];
             float[] xyz = new float[3];
+            // beside its reference glitch, closer than the glitch nearest that one: among its own kind on the map (a
+            // fixed spread put it among another class wherever the map is dense)
+            double spread = near >= 0 ? Math.Min(0.015, 0.5 * r.Spacing(near)) : 0.015;
             for (int k = 0; k < 3; k++)
                 xyz[k] = twin != null && g.Wave ? (float)(twin.Xyz[k] + Gauss(0, 0.015))          // beside the first detector's
-                    : novel || g.Wave ? (float)Uniform(r.Lo[k], r.Hi[k]) : (float)(r.Xyz[3 * near + k] + Gauss(0, 0.015));
+                    : novel || g.Wave ? (float)Uniform(r.Lo[k], r.Hi[k]) : (float)(r.Xyz[3 * near + k] + Gauss(0, spread));
             double conf = g.Wave ? Uniform(0.85, 0.99) : novel ? Uniform(0.3, 0.55) : Uniform(0.6, 1.0);
             string tid = ifo + "-" + g.Gps.ToString("0.0000", CultureInfo.InvariantCulture);
             int cluster = novel || g.Wave ? -1 : (r.Cluster != null ? r.Cluster[near] : c);
@@ -944,12 +970,16 @@ namespace Picmap.Live
                     }
                     // every cluster numbered anew (HDBSCAN numbers them arbitrarily at each fit); cluster_map says which
                     // old cluster each new one continues ("" for the new family), and the names follow the new numbers
+                    // (a collection without clusters of its own keeps each class as its cluster, numbered and named as
+                    // before: the cluster sent with a glitch is its class)
                     var old = new SortedSet<int>();
-                    if (r.Cluster != null) foreach (int v in r.Cluster) if (v >= 0) old.Add(v);
+                    if (r.Cluster != null) { foreach (int v in r.Cluster) if (v >= 0) old.Add(v); }
+                    else foreach (var kv in r.ClusterNames) old.Add(kv.Key);
                     var oldIds = new List<int>(old);
                     var perm = new List<int>();
-                    for (int k = 0; k < oldIds.Count; k++) perm.Add(k);
-                    for (int k = perm.Count - 1; k > 0; k--) { int j = rnd.Next(k + 1); int t = perm[k]; perm[k] = perm[j]; perm[j] = t; }
+                    for (int k = 0; k < oldIds.Count; k++) perm.Add(r.Cluster != null ? k : oldIds[k]);
+                    if (r.Cluster != null)
+                        for (int k = perm.Count - 1; k > 0; k--) { int j = rnd.Next(k + 1); int t = perm[k]; perm[k] = perm[j]; perm[j] = t; }
                     var renumber = new Dictionary<int, int>();
                     for (int k = 0; k < oldIds.Count; k++) renumber[oldIds[k]] = perm[k];
                     var clusterMap = new Dictionary<string, byte[]>();

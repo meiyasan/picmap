@@ -58,6 +58,9 @@ namespace Picmap.Live
         public int CatchUpTriggers = 500;
 
         readonly ConcurrentQueue<LiveEntry> inbox = new ConcurrentQueue<LiveEntry>();
+        // each connection's number: what a stopped one still reads is dropped, not mixed with the next source's
+        readonly object inboxLock = new object();
+        int session;
         CancellationTokenSource stop;
         string host, password;
         int port;
@@ -71,7 +74,9 @@ namespace Picmap.Live
             this.host = host; this.port = port; this.password = password;
             stop = new CancellationTokenSource();
             CancellationToken token = stop.Token;
-            Task.Run(() => Run(token));
+            int mine;
+            lock (inboxLock) mine = session;
+            Task.Run(() => Run(token, mine));
         }
 
         bool metaDue;
@@ -84,6 +89,7 @@ namespace Picmap.Live
             Resp r = reader; reader = null;
             if (r != null) r.Dispose();                       // the blocking read ends with the socket
             lock (cmdLock) { if (cmd != null) { cmd.Dispose(); cmd = null; } }
+            lock (inboxLock) { session++; while (inbox.TryDequeue(out _)) { } }
             Now = State.Off;
         }
 
@@ -93,7 +99,10 @@ namespace Picmap.Live
         public int Waiting { get { return inbox.Count; } }
 
         // -- the streams, read on their own thread ----------------------------------------------
-        async Task Run(CancellationToken token)
+        // an entry into the inbox, if its connection is still the current one
+        void Put(LiveEntry e, int mine) { lock (inboxLock) if (mine == session) inbox.Enqueue(e); }
+
+        async Task Run(CancellationToken token, int mine)
         {
             while (!token.IsCancellationRequested)
             {
@@ -109,7 +118,7 @@ namespace Picmap.Live
                         Connections++;
                         Meta = ReadMeta(r);
                         Manifest = ReadHash(r, "picmap:manifest");
-                        Dictionary<string, string> last = CatchUp(r);
+                        Dictionary<string, string> last = CatchUp(r, mine);
                         double metaAt = Clock();
                         while (!token.IsCancellationRequested)
                         {
@@ -118,7 +127,7 @@ namespace Picmap.Live
                             foreach (string k in last.Keys) args.Add(last[k]);
                             object reply = r.Call(args.ToArray());
                             Received = r.Received;
-                            foreach (LiveEntry e in Entries(reply, null)) { inbox.Enqueue(e); last[e.stream] = e.id; }
+                            foreach (LiveEntry e in Entries(reply, null)) { Put(e, mine); last[e.stream] = e.id; }
                             if (metaDue || Clock() - metaAt > 10.0)
                             {
                                 metaDue = false;
@@ -205,7 +214,7 @@ namespace Picmap.Live
         }
 
         // the last minutes of each stream, oldest first; the id to read on from, per stream
-        Dictionary<string, string> CatchUp(Resp r)
+        Dictionary<string, string> CatchUp(Resp r, int mine)
         {
             Dictionary<string, string> last = new Dictionary<string, string>();
             LiveManifest m = LiveManifest.From(Manifest);
@@ -216,7 +225,7 @@ namespace Picmap.Live
                 if (count == 0) continue;
                 List<LiveEntry> got = new List<LiveEntry>(RangeEntries(r.Call("XREVRANGE", s, "+", "-", "COUNT", count.ToString()), s));
                 got.Reverse();
-                foreach (LiveEntry e in got) { e.catchUp = true; inbox.Enqueue(e); }
+                foreach (LiveEntry e in got) { e.catchUp = true; Put(e, mine); }
                 if (got.Count > 0) last[s] = got[got.Count - 1].id;
             }
             return last;
