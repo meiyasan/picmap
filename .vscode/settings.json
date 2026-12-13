@@ -60,14 +60,14 @@
         "*.asset": "yaml",
         "*.meta": "yaml",
         "*.prefab": "yaml",
-        "*.unity": "yaml",
+        "*.unity": "yaml"
     },
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.patterns": {
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "Picmap.slnx",
+    "dotnet.defaultSolution": "picmap.slnx",
     "dotnet.enableWorkspaceBasedDevelopment": false,
     "cmake.sourceDirectory": "/Users/marcomeyer/Software/starformer/apps/Picmap/Packages/com.meiyasan.root/Native~"
 }
