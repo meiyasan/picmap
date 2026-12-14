@@ -172,12 +172,16 @@ namespace Picmap.Live.Tests
             LiveTrigger glitch = store.Take(Trigger("g", 10, "Blip"), null, 1.0);
             LiveTrigger wave = store.Take(Trigger("w", 11, "Blip", "gravitational wave"), null, 1.0);
             LiveTrigger unknown = store.Take(Trigger("u", 12), null, 1.0);
+            LiveTrigger injected = store.Take(Trigger("i", 14, "Chirp", "software injection"), null, 1.0);
+            LiveTrigger blind = store.Take(Trigger("b", 15, "", "software injection"), null, 1.0);
             Dictionary<string, object> far = Trigger("n", 13, "Blip");
             far["novelty"] = 2.0;
             LiveTrigger novel = store.Take(far, null, 1.0);
             Assert.That(PicmapLive.Scoreable(glitch), Is.True);
             Assert.That(PicmapLive.Scoreable(wave), Is.False, "a wave is no glitch's class");
             Assert.That(PicmapLive.Scoreable(unknown), Is.False, "no truth: nothing to score against");
+            Assert.That(PicmapLive.Scoreable(injected), Is.True, "a merger injected, its class said: among the Chirps or not");
+            Assert.That(PicmapLive.Scoreable(blind), Is.False, "an injection whose class the source does not say");
             Assert.That(PicmapLive.Scoreable(novel), Is.False, "far from every known glitch: among none");
         }
 

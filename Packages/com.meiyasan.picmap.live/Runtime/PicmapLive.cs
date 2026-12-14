@@ -1506,10 +1506,12 @@ namespace Picmap.Live
         public int PlacementsRight { get; private set; }
 
         /// <summary>Whether a detection is scored for where it landed: its class known (a truth), an ordinary
-        /// glitch (not a wave), not novel (far from every known glitch, it is among none), placed.</summary>
+        /// glitch or a software injection the source says the class of (a merger injected in the data, among the
+        /// Chirps: its truth), not novel (far from every known glitch, it is among none), placed. Another kind (a
+        /// wave seen, a hardware injection) is no glitch's class.</summary>
         public static bool Scoreable(LiveTrigger t)
         {
-            return !string.IsNullOrEmpty(t.truth) && string.IsNullOrEmpty(t.kind) && !t.novel && t.hasXyz;
+            return !string.IsNullOrEmpty(t.truth) && (string.IsNullOrEmpty(t.kind) || t.kind == "software injection") && !t.novel && t.hasXyz;
         }
 
         // the map's places or the reference glitches' classes changed: every detection scored again
