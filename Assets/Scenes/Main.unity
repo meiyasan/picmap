@@ -368,6 +368,7 @@ MonoBehaviour:
   refitAfter: 1024
   askRefit: 1
   playerKeys: 1
+  keepWholeSession: 1
 --- !u!4 &724275799
 Transform:
   m_ObjectHideFlags: 0

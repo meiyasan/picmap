@@ -57,6 +57,8 @@ namespace Picmap.Live
         PicmapLiveSpectrumPanel spectrumPart;
         [Tooltip("The source's spectra (its PSD) shown in the map's place.")]
         public bool spectrum;
+        [Tooltip("The live detections coloured by where they landed on the map: green among reference glitches of their own class, red-orange among another's, grey when not scored (no true class known, a wave, a novel one). For a source that says what each really is (a replay of labelled data): its switch shows once one is scored.")]
+        public bool rightWrong;
         PicmapLiveReferencePanel referencePanel;     // the source's reference picture: its Q-transform
         UIE.Button qTab;                               // its tab: shown only when the source has such pictures
         string facedFor = "";
@@ -156,6 +158,7 @@ namespace Picmap.Live
             // the map left to Picmap Live's own choice again (the detectors its table leaves out)
             PicmapViewer map = PicmapViewer.Showing;
             if (map != null && mapShown != null && ReferenceEquals(map.liveItemShown, mapShown)) { map.liveItemShown = null; map.RefilterLive(); }
+            if (map != null && tint != null && ReferenceEquals(map.liveTint, tint)) { map.liveTint = null; map.RedrawLive(); }      // (their own colours again)
             mapHiddenFor = null;
             foreach (MonoBehaviour m in quieted) if (m != null) m.enabled = true;
             quieted.Clear();
@@ -323,6 +326,8 @@ namespace Picmap.Live
                 () => { if (mapPart != null) mapPart.names = !mapPart.names; MapChanged(); }, "Names: the groups' names on the map, shown or not", null, 10f), HudGlyphs.Tag);
             Glyph(mapTools.Add("Reset", () => false, ResetMap, "Reset the view: the map's turn, place and zoom as they first were"), HudGlyphs.Home);
             Glyph(mapTools.Add("Reference", ReferenceShown, ToggleReference, "The reference glitches: the dataset's own points, shown or hidden. The live detections stay on the map either way, and the map keeps its fit, frame and zoom"), HudGlyphs.Cloud);
+            rightWrongButton = mapTools.Add("Right / wrong", () => rightWrong, ToggleRightWrong, "Right / wrong: the live detections coloured by where they landed, green among reference glitches of their own class, red-orange among another's, grey when not scored");
+            Glyph(rightWrongButton, RightWrongGlyph);
             deleteButton = mapTools.Add("Delete", () => asking, AskDelete, "Delete the live detections and their traces (asked first): the map keeps its reference glitches, and what comes next is shown as it comes");
             Glyph(deleteButton, HudGlyphs.Bin);
             // what a plain drag on the map does: turn or slide it, or select with a lasso or a rectangle
@@ -538,6 +543,39 @@ namespace Picmap.Live
         // the bin: its question shown (pressed again, taken away)
         void AskDelete() { asking = !asking; MapChanged(); }
 
+        UIE.Button rightWrongButton;
+        Func<PicmapViewer.LiveItem, Color32?> tint;          // the colour asked of each detection while rightWrong is on
+        PicmapLive tintFrom;                                  // whose scores it reads (found once a layout, not once a point)
+        float binWidth;                                       // the Delete bin's, margins with it, as last laid out (it gives way on a narrow map)
+        int placementsSeen = -1;                              // the placement scores the map was last sorted by (PicmapLive.PlacementsVersion)
+        static readonly Color32 RightInk = new Color(0.42f, 0.86f, 0.52f), WrongInk = new Color(0.98f, 0.5f, 0.38f), UnscoredInk = new Color32(120, 125, 135, 255);
+
+        /// <summary>The live detections coloured right or wrong (where they landed on the map), or by their class again.</summary>
+        public void ToggleRightWrong()
+        {
+            rightWrong = !rightWrong;
+            MapDetectors();
+            MapChanged();
+        }
+
+        // a detection's colour, right or wrong: its score, looked up by its id (asked for every point drawn)
+        Color32? RightOrWrong(PicmapViewer.LiveItem item)
+        {
+            PicmapLive l = tintFrom;
+            LiveTrigger t = l != null && item.id != null ? l.store.Trigger(item.id) : null;
+            if (t == null || !t.placedRight.HasValue) return UnscoredInk;
+            return t.placedRight.Value ? RightInk : WrongInk;
+        }
+
+        // a tick and a cross side by side: right or wrong
+        static void RightWrongGlyph(UIE.Painter2D p, Rect r)
+        {
+            Vector2 At(float x, float y) { return new Vector2(r.x + r.width * x, r.y + r.height * y); }
+            p.BeginPath(); p.MoveTo(At(0.04f, 0.52f)); p.LineTo(At(0.18f, 0.7f)); p.LineTo(At(0.44f, 0.28f)); p.Stroke();
+            p.BeginPath(); p.MoveTo(At(0.6f, 0.32f)); p.LineTo(At(0.94f, 0.68f)); p.Stroke();
+            p.BeginPath(); p.MoveTo(At(0.94f, 0.32f)); p.LineTo(At(0.6f, 0.68f)); p.Stroke();
+        }
+
         /// <summary>The live detections and their traces deleted (PicmapLive.ClearData): the map keeps its
         /// reference glitches, and what comes next is shown as it comes.</summary>
         public void DeleteLive()
@@ -586,10 +624,11 @@ namespace Picmap.Live
             v.RefilterLive();
             // a count or a class pressed: the map shows those detections alone, the reference glitches hidden; put
             // back when the choice is cleared (unless the map had been cleared before: then it stays so)
-            bool filtered = listPart.view.Filtered;
+            // (those that landed among another class alone: the reference glitches stay, they show what that is)
+            bool filtered = listPart.view.Filtered, hide = filtered && !listPart.view.KeepsReference;
             v.liveMarkerHidden = filtered;       // no circle round the newest one while a part is shown: it is not what is looked at
-            if (filtered && !v.itemsHidden) { v.HideItems(true); hiddenByFilter = true; }
-            else if (!filtered && hiddenByFilter) { v.HideItems(false); hiddenByFilter = false; }    // (even before its hiding took effect: it comes a frame later)
+            if (hide && !v.itemsHidden) { v.HideItems(true); hiddenByFilter = true; }
+            else if (!hide && hiddenByFilter) { v.HideItems(false); hiddenByFilter = false; }    // (even before its hiding took effect: it comes a frame later)
             lastAgain = 0; Again();
         }
 
@@ -729,7 +768,9 @@ namespace Picmap.Live
             Put(mapTools, toolsRect, true);
             bool deletable = PicmapLive.Current != null;
             if (!deletable) asking = false;
-            deleteButton.style.display = deletable ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
+            // (right or wrong only means something for a source that says what each detection really is)
+            bool scored = rightWrong || (PicmapLive.Current != null && PicmapLive.Current.PlacementsScored > 0);
+            rightWrongButton.style.display = scored ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
             Put(question, new Rect(toolsRect.x, toolsRect.y - 8f - QuestionH, 440f, QuestionH), asking);
             paneTabs.Refresh(); mapTools.Refresh();
             // (the time panes left out: the handle stays at the page's left edge, to bring them back)
@@ -745,7 +786,17 @@ namespace Picmap.Live
             Rect liveRect = new Rect(barRect.x - 8f - LiveW, toolsRect.y + (34f - BarH) * 0.5f, LiveW, BarH);
             Put(liveButton, liveRect, PicmapLive.Current != null);
             // the outreach button left of it
-            Put(outreach, new Rect(liveRect.x - 8f - OutreachW, liveRect.y, OutreachW, BarH), outreachButton && PicmapViewer.Showing != null);
+            bool outreachShown = outreachButton && PicmapViewer.Showing != null;
+            Put(outreach, new Rect(liveRect.x - 8f - OutreachW, liveRect.y, OutreachW, BarH), outreachShown);
+            // (a narrow map, the row running under the buttons at its right: the bin, the least needed while showing,
+            // gives way - judged by the row as last laid out, with the bin's own width whether it is shown or not)
+            float rowRoom = (outreachShown ? liveRect.x - 8f - OutreachW : PicmapLive.Current != null ? liveRect.x : barRect.x) - 8f - toolsRect.x;
+            bool binShown = deleteButton.resolvedStyle.display != UIE.DisplayStyle.None;
+            if (binShown && deleteButton.layout.width > 0f) binWidth = deleteButton.layout.width + deleteButton.resolvedStyle.marginLeft + deleteButton.resolvedStyle.marginRight;
+            float rowEnd = mapTools.ShownEnd;
+            bool binFits = rowEnd <= 0f || rowEnd + (binShown ? 0f : binWidth) <= rowRoom;
+            if (!binFits) asking = false;
+            deleteButton.style.display = deletable && binFits ? UIE.DisplayStyle.Flex : UIE.DisplayStyle.None;
             outreach.EnableInClassList("turning", turning);
             // the clock at the top right, on the tabs' line (by its right edge: its width is its text's)
             clock.style.display = UIE.DisplayStyle.Flex;
@@ -785,6 +836,20 @@ namespace Picmap.Live
                     };
                 v.liveItemShown = mapShown;
                 mapHiddenFor = null;
+            }
+            // (the misplaced tile pressed: a detection scored, or scored again on another map, moves in or out of the map)
+            if (placementsSeen != live.PlacementsVersion)
+            {
+                placementsSeen = live.PlacementsVersion;
+                if (listPart != null && listPart.view.ByPlacement && ReferenceEquals(v.liveItemShown, mapShown)) v.RefilterLive();
+            }
+            // right or wrong: each detection's colour asked of its score (set once, taken back when switched off)
+            if (tint == null) tint = RightOrWrong;
+            if (!ReferenceEquals(tintFrom, live)) { tintFrom = live; if (ReferenceEquals(v.liveTint, tint)) v.RedrawLive(); }
+            if (rightWrong != ReferenceEquals(v.liveTint, tint))
+            {
+                v.liveTint = rightWrong ? tint : null;
+                v.RedrawLive();
             }
             // (told again when the switches or the Detectors table leave out others)
             string key = string.Join(",", hiddenIfos) + "/" + live.TablesVersion;
@@ -1002,7 +1067,8 @@ namespace Picmap.Live
                     }
                 }
             }
-            string key = t == null ? "" : t.id + "/" + t.cls + "/" + t.p.ToString("0.00", Inv) + "/" + t.userLabel + "/" + t.coinc.Count + "/" + live.TablesVersion;      // (a detector renamed in the table)
+            string key = t == null ? "" : t.id + "/" + t.cls + "/" + t.p.ToString("0.00", Inv) + "/" + t.userLabel + "/" + t.coinc.Count + "/" + live.TablesVersion      // (a detector renamed in the table)
+                                          + "/" + t.placedAmong + "/" + t.placedVotes + "/" + t.placedOf + "/" + t.placedRight;                                         // (scored again: another map, a refit)
             if (key == cardFor) return;
             cardFor = key;
             cardRows.Clear();
@@ -1020,9 +1086,16 @@ namespace Picmap.Live
             cardSwatch.style.display = UIE.DisplayStyle.Flex;
             cardSwatch.style.backgroundColor = live.ColourOf(t);
             string also = live.store.Also(t);
-            cardSub.text = live.DetectorNames(t.ifo) + (also.Length > 0 ? " + " + live.DetectorNames(also) : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %  ·  " + t.GravitySpyId
+            // in the order it gives way to a narrow card (the line ends in an ellipsis): where it was seen and how sure,
+            // where it landed on the map (the class most of its nearest reference glitches have, named when it is not the
+            // title's, and whether that is its own), its place in a train of blips, the truth when it is not the title,
+            // and last the GravitySpy id
+            string among = t.placedRight.HasValue && !LiveTrigger.SameClass(t.placedAmong, t.Label) ? ": among " + t.placedAmong.Replace('_', ' ') : "";
+            cardSub.text = live.DetectorNames(t.ifo) + (also.Length > 0 ? " + " + live.DetectorNames(also) : "") + "  ·  " + Mathf.RoundToInt((float)t.p * 100f) + " %"
+                         + (t.placedRight.HasValue ? "  ·  placed " + (t.placedRight.Value ? "right" : "wrong") + among + " " + t.placedVotes + "/" + t.placedOf : "")
                          + (t.train != null ? "  ·  blip " + (t.train.blips.IndexOf(t) + 1) + " of " + t.train.Words : "")
-                         + (!string.IsNullOrEmpty(t.truth) ? "  ·  truth: " + t.truth + (t.truth == t.Label ? "" : " (wrong)") : "");
+                         + (!string.IsNullOrEmpty(t.truth) && !LiveTrigger.SameClass(t.truth, t.Label) ? "  ·  truth: " + t.truth.Replace('_', ' ') + " (labelled otherwise)" : "")
+                         + "  ·  " + t.GravitySpyId;
             cardNote.text = "";
         }
 

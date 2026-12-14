@@ -40,14 +40,15 @@ namespace Picmap.Live
             track = new Rect(area.x + Left, area.y + 4f, area.width - Left - Right, area.height - Under - 6f);
             built = false;
             LiveStore s = live.store;
-            double oldest = s.Oldest, newest = s.Newest;
+            // (from as far back as the cursor may go: the detections kept for the whole session go back further than the data)
+            double oldest = s.Reach, newest = s.Newest;
             if (double.IsNaN(newest) || double.IsNaN(oldest) || !(newest > oldest) || track.width < 20f || track.height < 6f) return;
             // (its right end runs with the clock, its left end stays the time kept behind it: neither steps a second
             // at a time, which made everything in the strip jump)
             to = Math.Min(newest, live.SmoothNewest);
             // the time shown: all that is kept, or less when zoomed with the wheel (at least LeastSpan); zoomed,
             // its right end stays "now" while the cursor is in it, else it is brought round the cursor
-            double all = Math.Max(1.0, Math.Min(live.keptMinutes * 60.0, to - oldest));
+            double all = Math.Max(1.0, Math.Min(Kept(live), to - oldest));
             double shown = double.IsNaN(zoomSpan) ? all : Math.Max(LeastSpan, Math.Min(all, zoomSpan));
             if (!double.IsNaN(live.Cursor) && live.Cursor < to - shown) to = Math.Min(to, live.Cursor + shown * 0.5);
             from = Math.Max(oldest, to - shown);
@@ -237,12 +238,15 @@ namespace Picmap.Live
             if (!built || !track.Contains(p)) return false;
             float r = Mathf.Abs(rows.x) > Mathf.Abs(rows.y) ? rows.x : rows.y;
             if (r == 0f) return false;
-            double all = Math.Max(1.0, Math.Min(live.keptMinutes * 60.0, to - live.store.Oldest));
+            double all = Math.Max(1.0, Math.Min(Kept(live), to - live.store.Reach));
             double now = double.IsNaN(zoomSpan) ? to - from : zoomSpan;
             double next = now * Math.Exp(Mathf.Clamp(r, -4f, 4f) * 0.18);
             zoomSpan = next >= all * 0.98 ? double.NaN : Math.Max(LeastSpan, next);
             return true;
         }
+
+        // the longest span the strip shows: the time kept, or the whole session when the detections are kept for it
+        static double Kept(PicmapLive live) { return live.keepWholeSession ? double.PositiveInfinity : live.keptMinutes * 60.0; }
 
         [NonSerialized] Vector2 pressedAt;
         [NonSerialized] bool moved;

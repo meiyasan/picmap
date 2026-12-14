@@ -56,6 +56,20 @@ namespace Picmap.Live
             return b;
         }
 
+        /// <summary>Where the switches shown end, from the row's left edge, the last one's margin with it: as last laid
+        /// out (0 before the first layout).</summary>
+        public float ShownEnd
+        {
+            get
+            {
+                float end = 0f;
+                foreach (var (button, _) in made)
+                    if (button.resolvedStyle.display != DisplayStyle.None && !float.IsNaN(button.layout.xMax))
+                        end = Mathf.Max(end, button.layout.xMax + button.resolvedStyle.marginRight);
+                return end;
+            }
+        }
+
         /// <summary>Every switch taken away (the row is built again).</summary>
         public void Empty() { made.Clear(); Clear(); }
 

@@ -42,9 +42,6 @@ namespace Picmap.Live
         /// <summary>Told when a press on a group's line showed it or left it out (the shared list has changed).</summary>
         [NonSerialized] public Action GroupsChanged;
 
-        // two class names alike, "_" and spaces, case aside
-        static bool Same(string a, string b) { return string.Equals((a ?? "").Replace('_', ' ').Trim(), (b ?? "").Replace('_', ' ').Trim(), System.StringComparison.OrdinalIgnoreCase); }
-
         static string ClassOf(LiveTrigger t) { return t.Unrecognized ? LiveTrigger.UnrecognizedName : t.Label; }
 
         /// <summary>"1.5x" for 0.67 s of work a second of data: how many times faster than real time.</summary>
@@ -59,6 +56,7 @@ namespace Picmap.Live
             if (onlyKind == "\ncommon") return t.coinc.Count > 0;
             if (onlyKind == "\nnovel") return t.Unrecognized;      // as the label says: far from every known one, in no class
             if (onlyKind == "\nfamily") return t.NewFamily;
+            if (onlyKind == "\nmisplaced") return t.placedRight == false;      // landed among glitches of another class
             return (t.kind ?? "") == onlyKind;
         }
 
@@ -72,6 +70,12 @@ namespace Picmap.Live
 
         /// <summary>True while the list is restricted.</summary>
         public bool Filtered { get { return onlyKind != null || (onlyClasses != null && onlyClasses.Count > 0); } }
+
+        /// <summary>Whether what passes depends on the placement scores (the misplaced tile pressed): sorted again when they change.</summary>
+        public bool ByPlacement { get { return onlyKind == "\nmisplaced"; } }
+        /// <summary>True while the list holds the detections that landed among another class alone: the map keeps
+        /// its reference glitches, which show what each landed among.</summary>
+        public bool KeepsReference { get { return onlyKind == "\nmisplaced" && (onlyClasses == null || onlyClasses.Count == 0); } }
 
         static readonly Color Ground = new Color(0.07f, 0.08f, 0.1f, 1f);
         static readonly Color Ink = new Color(0.86f, 0.88f, 0.92f);
@@ -103,7 +107,8 @@ namespace Picmap.Live
             d.Text(new Rect(x, y + 2f, w, 16f), link, PicmapFont.SmallTopRight, open ? Dim : Bad);
             y += 19f;
             double oldest = s.Oldest, newest = s.Newest;
-            double kept = double.IsNaN(oldest) ? 0 : newest - oldest;
+            // (the data's last minutes: the seconds kept round a time gone back to, however old, are not of them)
+            double kept = double.IsNaN(oldest) ? 0 : newest - Math.Max(oldest, newest - live.keptMinutes * 60.0);
             string where = double.IsNaN(live.Cursor) ? "" : "  ·  " + (live.Following ? "live" : live.Playing ? "playing ×" + live.Speed : "paused") + (live.Following ? "" : " " + (live.Cursor - newest).ToString("0.0") + " s");
             d.Text(new Rect(x, y, w, Row), (double.IsNaN(newest) ? "waiting for data" : "GPS " + newest.ToString("0") + "  ·  " + Duration(kept) + " kept") + where, PicmapFont.Small, Dim);
             y += Row + 4f;
@@ -111,18 +116,37 @@ namespace Picmap.Live
             // the headline numbers (of the detectors shown, as the list)
             var byClass = new Dictionary<string, int>();
             Headline(s.Triggers, Hidden, byClass, out int found, out int novel, out int coinc, out int confident);
+            // the source's truth (a replay of labelled data): how often the label says it, and how often it landed
+            // among its own class on the map; the rate over the time the detections span, not the data kept
+            int withTruth = 0, labelledRight = 0, placed = 0, placedRight = 0;
+            double first = double.NaN;
+            foreach (LiveTrigger t in s.Triggers)
+            {
+                if (Hidden(t)) continue;
+                if (!(t.gps >= first)) first = t.gps;
+                if (!string.IsNullOrEmpty(t.truth) && string.IsNullOrEmpty(t.kind)) { withTruth++; if (LiveTrigger.SameClass(t.Label, t.truth)) labelledRight++; }
+                if (t.placedRight.HasValue) { placed++; if (t.placedRight.Value) placedRight++; }
+            }
+            double spanned = double.IsNaN(first) ? 0 : newest - first;
             double worst = double.NaN;
             foreach (string ifo in live.Detectors) { double wk = live.Work(ifo); if (!double.IsNaN(wk) && (double.IsNaN(worst) || wk > worst)) worst = wk; }
             bool keeps = !double.IsNaN(worst) && worst > 0 && worst < 1;
             float tile = w / 4f, th = roomy ? 42f : 32f;
             PicmapFont big = roomy ? PicmapFont.Big : PicmapFont.Title;
-            Tile(d, new Rect(x, y, tile, th), big, found.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (found / (kept / 60.0)).ToString("0.0") + " / min" : ""), Ink);
+            Tile(d, new Rect(x, y, tile, th), big, found.ToString(), live.Manifest.Nouns + (spanned > 60 ? ", " + (found / (spanned / 60.0)).ToString("0.0") + " / min" : ""), Ink);
             Tile(d, new Rect(x + tile, y, tile, th), big, novel.ToString(), "novel", novel > 0 ? Bad : Ink);
             Tile(d, new Rect(x + 2 * tile, y, tile, th), big, coinc.ToString(), "in several " + live.Manifest.GroupNouns, Ink);
             Tile(d, new Rect(x + 3 * tile, y, tile, th), big, double.IsNaN(worst) || worst <= 0 ? "-" : (1.0 / worst).ToString("0.0") + "×",
                  double.IsNaN(worst) ? "real time: no stats yet" : keeps ? "faster than real time" : "falling behind", double.IsNaN(worst) ? Dim : keeps ? Good : Bad);
             y += th + 4f;
-            if (found > 0) { d.Text(new Rect(x, y, w, Row), Mathf.RoundToInt(100f * confident / found) + " % with a class at 50 % or more", PicmapFont.Small, Dim); y += Row + 2f; }
+            if (found > 0)
+            {
+                string sure = Mathf.RoundToInt(100f * confident / found) + " % with a class at 50 % or more"
+                              + (withTruth > 0 ? "  ·  " + Mathf.RoundToInt(100f * labelledRight / withTruth) + " % labelled right" : "")
+                              + (placed > 0 ? "  ·  " + Percent(placedRight, placed) + " placed with their own class (" + placedRight + " of " + placed + ")" : "");
+                d.Text(new Rect(x, y, w, Row), Cut(d, sure, w), PicmapFont.Small, Dim);
+                y += Row + 2f;
+            }
 
             // the streams: one row per detector, what arrives and how long ago, and its state
             y = LiveStreamTable.Draw(live, d, x, y, w) + 6f;
@@ -168,7 +192,8 @@ namespace Picmap.Live
             float x = area.x + 12f, w = area.width - 24f, y = area.y + 8f;
             LiveStore s = live.store;
             int novel = 0, common = 0, pending = 0, unphysical = 0, preliminary = 0, inFamilies = 0;
-            int withTruth = 0, right = 0;
+            int placed = 0, placedRight = 0;
+            double first = double.NaN;                  // the first of the usual kind counted: the rate's start
             var families = new HashSet<int>();
             var kinds = new List<string>();
             var perKind = new Dictionary<string, int>();
@@ -179,9 +204,11 @@ namespace Picmap.Live
                 string kind = t.kind ?? "";
                 if (!perKind.ContainsKey(kind)) { perKind[kind] = 0; if (kind.Length > 0) kinds.Add(kind); }
                 perKind[kind]++;
+                if (kind.Length == 0 && !(t.gps >= first)) first = t.gps;
                 if (t.Unrecognized) novel++;               // what reads "Unrecognized" (far, and in no class)
-                // the source says what each really is (a replay of labelled data): how often the class says the same
-                if (!string.IsNullOrEmpty(t.truth) && string.IsNullOrEmpty(t.kind)) { withTruth++; if (Same(t.Label, t.truth)) right++; }
+                // the source says what each really is (a replay of labelled data): how often it landed among its own
+                // class on the map (see PicmapLive.PlacedAmong)
+                if (t.placedRight.HasValue) { placed++; if (t.placedRight.Value) placedRight++; }
                 if (t.coinc.Count > 0)
                 {
                     common++;
@@ -194,7 +221,9 @@ namespace Picmap.Live
                 if (t.train != null && t.train.Last != t) continue;      // a train of blips: one Repeating Blips
                 byClass[c] = byClass.TryGetValue(c, out int n) ? n + 1 : 1;
             }
-            double kept = double.IsNaN(s.Oldest) ? 0 : s.Newest - s.Oldest;
+            // (the rate over the time the detections counted span: kept for the whole session, they go back further
+            // than the data)
+            double spanned = double.IsNaN(first) ? 0 : s.Newest - first;
             d.Text(new Rect(x, y, w, 18f), "Detections", PicmapFont.Title, Ink);
             string where = double.IsNaN(live.Cursor) ? "waiting for data" : live.Following ? "live" : (live.Playing ? "playing " : "paused ") + (live.Cursor - s.Newest).ToString("0") + " s behind";
             // how fast the source works through the data: seconds of data a second of work, the slowest detector's
@@ -210,8 +239,10 @@ namespace Picmap.Live
             // what is like nothing known
             var tiles = new List<(string big, string what, Color c, string key)>();
             perKind.TryGetValue("", out int usual);
-            tiles.Add((usual.ToString(), live.Manifest.Nouns + (kept > 60 ? ", " + (usual / (kept / 60.0)).ToString("0") + " a minute" : "") + (preliminary > 0 ? ", " + preliminary + " preliminary" : "")
-                       + (withTruth > 0 ? ", " + (100.0 * right / withTruth).ToString("0.0") + " % right" : ""), Ink, ""));
+            tiles.Add((usual.ToString(), live.Manifest.Nouns + (spanned > 60 ? ", " + (usual / (spanned / 60.0)).ToString("0") + " a minute" : "") + (preliminary > 0 ? ", " + preliminary + " preliminary" : ""), Ink, ""));
+            // where they landed on the map, once any is scored: among their own class or not (pressed: the others)
+            // (its words fitted to its width: the tiles share the width, the usual one, this, a tile a kind, three more)
+            if (placed > 0) tiles.Add((Percent(placedRight, placed), PlacedWords(d, placedRight, placed, w / (5 + kinds.Count) - 6f), Ink, "\nmisplaced"));
             foreach (string kind in kinds) tiles.Add((perKind[kind].ToString(), kind + (perKind[kind] == 1 ? "" : "s"), Wave, kind));
             // (still growing: some detector's triggers not final up to their time; with a time-shifted detector: not physical)
             tiles.Add((common.ToString() + (pending > 0 ? " (" + pending + " pending)" : ""),
@@ -313,6 +344,15 @@ namespace Picmap.Live
             float listW = both ? w * 0.6f - 8f : w;
             List(live, d, new Rect(x, y, listW, area.yMax - 8f - y), pointer, false);
             if (both) Clusters(live, d, byClass, new Rect(x + w * 0.6f + 8f, y, w * 0.4f - 8f, area.yMax - 8f - y));
+        }
+
+        // the placement tile's words, the longest that fits `width`: "placed with its own class (9 of 10)", shorter
+        // on a narrow tile
+        static string PlacedWords(PicmapDraw d, int right, int of, float width)
+        {
+            foreach (string w in new[] { "placed with its own class (" + right + " of " + of + ")", "with its own class (" + right + " of " + of + ")", "own class, " + right + " of " + of })
+                if (d.Size(w, PicmapFont.Small).x <= width) return w;
+            return Cut(d, "own class, " + right + " of " + of, width);
         }
 
         // a state in one or two words, from the bits' names: "observing", "locked", "not locked"
@@ -493,6 +533,9 @@ namespace Picmap.Live
             while (text.Length > 1 && d.Size(text + "..", PicmapFont.Small).x > width) text = text.Substring(0, text.Length - 1);
             return text.TrimEnd() + "..";
         }
+
+        // "90 %": a share, rounded down (100 % only when all are)
+        static string Percent(int part, int of) { return (of > 0 ? 100 * part / of : 0) + " %"; }
 
         static string Upper(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
 

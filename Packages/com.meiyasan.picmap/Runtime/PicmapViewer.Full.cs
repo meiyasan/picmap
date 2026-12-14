@@ -134,6 +134,19 @@ namespace Picmap
             return true;
         }
 
+        /// <summary>One of the dataset's maps back at its places as its file has them, those SetMapPositions gave it
+        /// this session let go (the source that fitted it again began again from the first fit): read again, and
+        /// glided to when it is the map shown. False when the dataset has no such map.</summary>
+        public bool ResetMapPositions(string name)
+        {
+            if (ds == null || !HasMap(ds, name)) return false;
+            maps.Remove(name);
+            dirty = true;
+            if (mapName == name && cur != null)
+                Run(LoadMap(ds.folder, ds, name, p => { if (mapName == name && cur != null && p.Length == cur.Length) Glide(p); }, e => error = e));
+            return true;
+        }
+
         /// <summary>Where item i's picture in `view` is: the dataset's template filled in.</summary>
         public string FullPictureUrl(int i, string view)
         {

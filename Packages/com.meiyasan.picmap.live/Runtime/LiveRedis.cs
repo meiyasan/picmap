@@ -17,6 +17,7 @@ namespace Picmap.Live
         public readonly Dictionary<string, byte[]> fields = new Dictionary<string, byte[]>();
         public bool history;                   // read back for a past range, not as it came
         public bool catchUp;                   // read back on connecting: came before this display was there
+        public double catchUpNewest = double.NaN; // a caught-up entry's stream: the newest t0 of what was read back of it
 
         public bool Has(string k) { return fields.ContainsKey(k); }
         public byte[] Bytes(string k) { byte[] b; return fields.TryGetValue(k, out b) ? b : null; }
@@ -55,7 +56,11 @@ namespace Picmap.Live
 
         public int CatchUpSeconds = 600;        // strain and bands read back on connecting
         public int CatchUpPictures = 32;        // cwt tiles read back
-        public int CatchUpTriggers = 500;
+        public int CatchUpTriggers = UsualTriggers;
+        /// <summary>Triggers read back on connecting: as a rule the last minutes' (`UsualTriggers`); every one the
+        /// source still holds when the whole session is kept (`SessionTriggers`, as many as the built-in test
+        /// stream keeps).</summary>
+        public const int UsualTriggers = 500, SessionTriggers = 100000;
 
         readonly ConcurrentQueue<LiveEntry> inbox = new ConcurrentQueue<LiveEntry>();
         // each connection's number: what a stopped one still reads is dropped, not mixed with the next source's
@@ -213,19 +218,25 @@ namespace Picmap.Live
                 if (!given.Contains(s) && (m.Kind(s) == "reference" || m.Kind(s) == "flags" || m.Kind(s) == "scalar" || m.Kind(s) == "spectrum")) yield return s;
         }
 
-        // the last minutes of each stream, oldest first; the id to read on from, per stream
+        // the last minutes of each stream, oldest first; the id to read on from, per stream. The strain streams first:
+        // a source that began again is seen on their first second (PicmapLive.Take), and what was kept is let go then,
+        // before the new run's triggers come in, not after them.
         Dictionary<string, string> CatchUp(Resp r, int mine)
         {
             Dictionary<string, string> last = new Dictionary<string, string>();
             LiveManifest m = LiveManifest.From(Manifest);
-            foreach (string s in Streams(Meta, Manifest))
+            List<string> streams = new List<string>(), rest = new List<string>();
+            foreach (string s in Streams(Meta, Manifest)) (s.StartsWith("strain:") ? streams : rest).Add(s);
+            streams.AddRange(rest);
+            foreach (string s in streams)
             {
                 int count = s == "events" ? 64 : s == "triggers" ? CatchUpTriggers : s.StartsWith("cwt:") || m.Kind(s) == "reference" ? CatchUpPictures : CatchUpSeconds;
                 last[s] = "$";
                 if (count == 0) continue;
                 List<LiveEntry> got = new List<LiveEntry>(RangeEntries(r.Call("XREVRANGE", s, "+", "-", "COUNT", count.ToString()), s));
                 got.Reverse();
-                foreach (LiveEntry e in got) { e.catchUp = true; Put(e, mine); }
+                double newest = got.Count > 0 ? got[got.Count - 1].Num("t0", double.NaN) : double.NaN;
+                foreach (LiveEntry e in got) { e.catchUp = true; e.catchUpNewest = newest; Put(e, mine); }
                 if (got.Count > 0) last[s] = got[got.Count - 1].id;
             }
             return last;

@@ -27,11 +27,10 @@ namespace Picmap.Live
         static readonly Color Good = new Color(0.42f, 0.86f, 0.52f);
         static readonly Color Bad = new Color(0.98f, 0.5f, 0.38f);
 
-        sealed class Counted { public string cls, ifo; public bool novel, coinc; }
+        sealed class Counted { public string cls, ifo; public bool novel, coinc; public double gps; public int run; }      // run: the screen's Cleared count it was last seen under
 
         [NonSerialized] Dictionary<string, Counted> counted;
-        [NonSerialized] double since = double.NaN;             // GPS of the Reset; NaN: from the first data
-        [NonSerialized] DateTime sinceClock;                  // the clock at the Reset, for the rate
+        [NonSerialized] double since = double.NaN;             // GPS of the Reset (never reset: from the first detection kept)
         [NonSerialized] Rect button;
         [NonSerialized] bool wasReset;
 
@@ -44,23 +43,26 @@ namespace Picmap.Live
             counted = new Dictionary<string, Counted>();
             Found = 0;
             since = live != null ? live.store.Newest : double.NaN;
-            sinceClock = DateTime.UtcNow;
             wasReset = true;
         }
 
         // what arrived since the Reset, counted once; a class or flag changed by a refit kept up to date
         void Count(PicmapLive live)
         {
-            if (counted == null) { counted = new Dictionary<string, Counted>(); sinceClock = DateTime.UtcNow; }
-            if (double.IsNaN(since)) since = live.store.Oldest;
+            if (counted == null) counted = new Dictionary<string, Counted>();
+            // (never reset: every detection kept, from the first - kept for the whole session it is older than the
+            // oldest second, and on connecting the session's come in after the data's last minutes)
+            double from = wasReset ? since : double.NaN;
             foreach (LiveTrigger t in live.store.Triggers)
             {
-                if (!double.IsNaN(since) && t.gps < since) continue;
+                if (!double.IsNaN(from) && t.gps < from) continue;
                 if (!counted.TryGetValue(t.id, out Counted c)) counted[t.id] = c = new Counted();
                 c.cls = string.IsNullOrEmpty(t.cls) ? "(none)" : t.cls;
                 c.ifo = t.ifo;
                 c.novel = t.novel;
                 c.coinc = t.coinc.Count > 0;
+                c.gps = t.gps;
+                c.run = live.Cleared;
             }
         }
 
@@ -78,26 +80,32 @@ namespace Picmap.Live
 
             // (those of a detector the Detectors table leaves out: not shown, as everywhere else; counted still, for
             // when it is shown again)
-            int found = 0, novel = 0, coinc = 0;
+            int found = 0, novel = 0, coinc = 0, ofRun = 0;
             var byClass = new Dictionary<string, int>();
             bool leaves = live.HidesAny;
+            double first = wasReset ? since : double.NaN;        // (of this run's only: one begun again starts its time anew)
             foreach (Counted c in counted.Values)
             {
                 if (leaves && live.Hides(c.ifo)) continue;
                 found++;
+                if (c.run == live.Cleared) { ofRun++; if (!(c.gps >= first)) first = c.gps; }
                 if (c.novel) novel++;
                 if (c.coinc) coinc++;
                 byClass[c.cls] = byClass.TryGetValue(c.cls, out int n) ? n + 1 : 1;
             }
             Found = found;
-            double minutes = (DateTime.UtcNow - sinceClock).TotalMinutes;
+            // the rate over the data's time the detections counted span (the Reset, or the first of them, to the
+            // newest data), not the time this was watched: a session read back on connecting came over hours. Those
+            // of the data's present run alone: after the source began again (or the data were deleted), the time of
+            // the run before is not in the newest data's, and its detections stay counted but not in the rate
+            double minutes = ofRun > 0 && !double.IsNaN(first) && live.store.Newest > first ? (live.store.Newest - first) / 60.0 : 0.0;
             double worst = double.NaN;
             foreach (string ifo in live.Detectors) { double wk = live.Work(ifo); if (!double.IsNaN(wk) && (double.IsNaN(worst) || wk > worst)) worst = wk; }
             bool keeps = !double.IsNaN(worst) && worst > 0 && worst < 1;
 
             // the number, large; beside it how fast, novel, in several groups, real time
             d.Text(new Rect(x, y, w * 0.34f, 30f), found.ToString(), PicmapFont.Big, Ink);
-            d.Text(new Rect(x, y + 30f, w * 0.34f, 14f), minutes >= 0.5 ? (found / minutes).ToString("0.0") + " a minute, for " + Duration(minutes * 60) : (wasReset ? "since " + reset.ToLowerInvariant() : "since the start"), PicmapFont.Small, Dim);
+            d.Text(new Rect(x, y + 30f, w * 0.34f, 14f), minutes >= 0.5 ? (ofRun / minutes).ToString("0.0") + " a minute, for " + Duration(minutes * 60) : (wasReset ? "since " + reset.ToLowerInvariant() : "since the start"), PicmapFont.Small, Dim);
             float tile = w * 0.66f / 3f, tx = x + w * 0.34f;
             Tile(d, new Rect(tx, y, tile, 44f), novel.ToString(), "novel", novel > 0 ? Bad : Ink);
             Tile(d, new Rect(tx + tile, y, tile, 44f), coinc.ToString(), "in several " + live.Manifest.GroupNouns, Ink);

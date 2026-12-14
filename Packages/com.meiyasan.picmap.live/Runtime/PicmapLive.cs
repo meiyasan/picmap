@@ -114,6 +114,9 @@ namespace Picmap.Live
         public bool askRefit = true;
         [Tooltip("In Play mode and in a build: Space pauses and runs, ← and → go to the previous and next trigger (Space then no longer turns the map's Attract Mode on and off).")]
         public bool playerKeys = true;
+        [Header("Demo")]
+        [Tooltip("The detections kept for the whole session: none is let go for its age (only Forget, Clear, a source that begins again, an archive read or this component switched off let them go), so the map and the counts hold every one, and any can be gone back to, its data and pictures read back from the source as far as it keeps them. On connecting, every detection the source still holds is read back. The data's seconds and pictures are still kept for Kept Minutes and Kept Picture Minutes (and round the time looked at).")]
+        public bool keepWholeSession;
 
         /// <summary>Something new to show: the windows repaint.</summary>
         public static event Action Changed;
@@ -180,7 +183,8 @@ namespace Picmap.Live
         readonly Dictionary<int, string> clusterNames = new Dictionary<int, string>();             // the producer's (cluster_names)
         readonly Dictionary<int, KeyValuePair<string, double>> renaming = new Dictionary<int, KeyValuePair<string, double>>();   // asked here, not yet confirmed: name, until when
         int connectionsNamed = -1;
-        bool namesDue, mapCame;           // a `names` event comes just before a refit's `map`: the names wait for the regrouping
+        int metaConnection = -1;          // the connection live:meta was last taken under
+        bool namesDue, mapCame;          // a `names` event comes just before a refit's `map`: the names wait for the regrouping
         public const string Unnamed = "(unnamed)";
         Dictionary<string, string> meta;
         readonly List<string> classes = new List<string>();
@@ -709,6 +713,8 @@ namespace Picmap.Live
             asked.Clear();
             waiting.Clear();
             pictures.Clear();
+            lastLive = null;
+            Cleared++;
         }
 
         void Update()
@@ -742,6 +748,7 @@ namespace Picmap.Live
             store.Regroup(blipTrainGap);
             PlacePending();
             GuessNearest();
+            ScorePlacements();
             FollowReference();
             if (Viewer != null)
             {
@@ -786,12 +793,18 @@ namespace Picmap.Live
                 hostUsed = hostWas = host; portUsed = portWas = port;
                 link.CatchUpSeconds = (int)(keptMinutes * 60f);
                 link.CatchUpPictures = (int)Mathf.Min(keptPictureMinutes * 60f, 32f);
+                link.CatchUpTriggers = keepWholeSession ? LiveRedis.SessionTriggers : LiveRedis.UsualTriggers;
                 link.Start(host, port, Password());
             }
             else if (!connect && link.Now != LiveRedis.State.Off) { link.Stop(); hostUsed = null; }
             bool any = false;
-            if (link.Connections != connectionsSeen) { connectionsSeen = link.Connections; any = true; }
-            if (link.Now == LiveRedis.State.Open && connectionsNamed != link.Connections && meta != null)
+            // (a new connection may have what the last did not: nothing asked of that one stands)
+            if (link.Connections != connectionsSeen) { connectionsSeen = link.Connections; asked.Clear(); any = true; }
+            // (the source's live:meta first; a new connection's names and fit are read once its own live:meta is
+            // here - it comes a moment after the connection is counted - so they go by this source's fit, not by
+            // the one before's)
+            if (link.Meta != meta && link.Meta != null) { meta = link.Meta; metaConnection = link.Connections; ReadMeta(); any = true; }
+            if (link.Now == LiveRedis.State.Open && connectionsNamed != link.Connections && meta != null && metaConnection == link.Connections)
             {
                 connectionsNamed = link.Connections;
                 ReadNames();
@@ -800,7 +813,6 @@ namespace Picmap.Live
             // the names came back empty (read while the source was still starting, or lost): asked again, every few seconds
             if (link.Now == LiveRedis.State.Open && meta != null && clusterNames.Count == 0 && Time.realtimeSinceStartup - namesAsked > 3f) ReadNames();
             if (renaming.Count > 0) GiveUpRenames();
-            if (link.Meta != meta && link.Meta != null) { meta = link.Meta; ReadMeta(); any = true; }
             int budget = 400;                           // entries a frame, so the catch-up on connecting never stalls the editor
             while (budget-- > 0 && link.TryNext(out LiveEntry e)) { Take(e); any = true; }
             // names for new cluster numbers would land on the old groups: after a refit they are read once regrouped
@@ -815,18 +827,25 @@ namespace Picmap.Live
             if (Stretch(dt)) any = true;
             if (Following) { if (Glide(dt)) any = true; }
             if (ReleaseWaiting()) any = true;
-            // the cursor left outside what is kept (the source started again, or the time it stood at was let go): live again
-            if (!Following && !double.IsNaN(Cursor) && !double.IsNaN(store.Newest) && (Cursor > store.Newest + 2.0 || Cursor < store.Oldest - 2.0)) { Follow(); any = true; }
+            // the cursor left outside what is kept (the source started again, or the time it stood at was let go): live
+            // again (a detection kept, however old, is within reach: the cursor held on it stays)
+            if (!Following && !double.IsNaN(Cursor) && !double.IsNaN(store.Newest) && (Cursor > store.Newest + 2.0 || Cursor < store.Reach - 2.0)) { Follow(); any = true; }
             else if (Step(dt)) any = true;
             // a stopped source: drawn again each second, so "no data for N s" counts
             if (Silent && now - silentDrawn >= 1f) { silentDrawn = now; any = true; }
             if (any)
             {
-                // (the pictures round the cursor stay, however old: they are what is looked at)
-                foreach (LiveTrigger gone in store.Trim(keptMinutes * 60.0, keptPictureMinutes * 60.0, Cursor, 2.0 * window + 4.0))
+                // the time looked at: where the cursor glides to (what is read back for it comes while it is on its way)
+                double looked = !double.IsNaN(glideTo) ? glideTo : Cursor, around = 2.0 * window + 4.0;
+                // (the seconds round it stay whole, however old: they are what is looked at)
+                foreach (LiveTrigger gone in store.Trim(keptMinutes * 60.0, keptPictureMinutes * 60.0, Following ? double.NaN : looked, around,
+                                                        keepWholeSession ? double.PositiveInfinity : keptMinutes * 60.0))
                     if (Viewer != null) Viewer.RemoveLive(gone.id);
-                // paused far back: the pictures let go there are read back
-                if (!Following && !double.IsNaN(Cursor)) AskIfMissing(Cursor - window, Cursor + window);
+                // what was read back somewhere else is let go there: asked again when it is gone back to
+                ForgetAsksAway(Following ? double.NaN : looked, around);
+                // paused far back: what was let go there is read back (for the time glided to, not on the way; the
+                // span shown, once it has its new length, not at each step of its stretch)
+                if (!Following && !double.IsNaN(looked) && !WindowMoving) AskIfMissing(looked - window, looked + window);
                 if (Changed != null) Changed();
             }
         }
@@ -877,12 +896,19 @@ namespace Picmap.Live
             Retracted = 0;
             stateOf.Clear();
             pendingPlaces = null;
+            lastLive = null;
             mapVersion = 0;
             Selected = null;
+            Cleared++;
             Follow();
             if (Viewer != null) { Viewer.ClearLive(); Viewer.fullPictureFetch = null; }
             if (Changed != null) Changed();
         }
+
+        /// <summary>Counts each time what was kept was let go (Forget, ClearData, a source that began again, an archive
+        /// read, this component switched off): what a panel made from the data (a decoded picture, kept by its
+        /// detector and time) is made again, never shown from what was let go.</summary>
+        public int Cleared { get; private set; }
 
         /// <summary>The detections and the data kept so far deleted - the traces and their pictures, the detections and
         /// their points on the map - the source still followed: what comes next is shown as it comes, and nothing
@@ -899,6 +925,7 @@ namespace Picmap.Live
             pictures.Clear();
             Selected = null;
             Retracted = 0;
+            Cleared++;
             Follow();
             if (Changed != null) Changed();
         }
@@ -920,6 +947,7 @@ namespace Picmap.Live
             store.Clear();
             asked.Clear();
             waiting.Clear();
+            Cleared++;
             classes.Clear();
             ifos.Clear();
             announced++;
@@ -1116,6 +1144,20 @@ namespace Picmap.Live
             // another collection: its clusters are other ones, their names read again (none of the last one's kept)
             if (collectionWas.Length > 0 && referenceCollection != collectionWas) { clusterNames.Clear(); renaming.Clear(); }
             mapVersion = (int)r.Num("map_version", 1);
+            if (mapVersion < appliedVersion && (link.Connections != appliedConnection || Restarts != appliedRestarts))
+            {
+                // the source's map back at an earlier fit than the one put on the map here (it began again from its
+                // first fit): the reference glitches back at their places in the map's file, the later fit let go
+                // (only for a source connected again or begun again since: within one run a fit never goes back)
+                if (Viewer != null) Viewer.ResetMapPositions(appliedMap);
+                pendingPlaces = null;
+                lastLive = null;
+                appliedVersion = 0;
+                PlaceAgain(null);
+            }
+            // (within one run: a live:meta read just before a refit's `map` and taken after it - the fit put on the map
+            // stands, or the detections of the next second would be put among their neighbours, "map@v2", for good)
+            else if (mapVersion < appliedVersion) mapVersion = appliedVersion;
             if (Detectors.Count > 0 && !Contains(Detectors, detector)) detector = Detectors[0];
             PicmapViewer v = Viewer;
             if (v != null)
@@ -1194,12 +1236,15 @@ namespace Picmap.Live
             }
             // The source began again at an earlier time (a replay started over, a test server restarted): what was
             // kept is from a time it will not reach for long, so it is let go and the new data followed.
-            // (judged stream by stream: on connecting, each stream's last minutes come in turn, oldest first)
+            // (judged stream by stream: on connecting, each stream's last minutes come in turn, oldest first; a
+            // caught-up second by the newest of its stream's catch-up, so that a new connection to the same run, whose
+            // catch-up begins minutes before the last second seen, is not taken for a run begun again)
             bool again = false;
             if (!e.history && s.StartsWith("strain:") && e.Num("t0") > 0)
             {
                 double t0 = e.Num("t0"), last;
-                again = lastSecond.TryGetValue(s, out last) && t0 < last - RestartGap;
+                double judged = e.catchUp && !double.IsNaN(e.catchUpNewest) ? e.catchUpNewest : t0;
+                again = lastSecond.TryGetValue(s, out last) && judged < last - RestartGap;
                 if (again) lastSecond.Clear();
                 lastSecond[s] = t0;
             }
@@ -1212,6 +1257,8 @@ namespace Picmap.Live
                 store.Clear();
                 asked.Clear();
                 waiting.Clear();
+                lastLive = null;                    // (the last run's refit: its places are not this one's)
+                Cleared++;
                 Follow();
             }
             if (s.StartsWith("strain:") || s.StartsWith("bands:") || s.StartsWith("cwt:"))
@@ -1263,9 +1310,10 @@ namespace Picmap.Live
                     return;
                 }
                 LiveTrigger t = store.Take(th, TrainedOn(), novelFrom);
+                FromLastRefit(t);                                                   // (placed in a fit before the last one read: that one's place)
                 if (t.cluster >= 0) t.cls = t.clusterName = NameOf(t.cluster);      // its cluster's name now, not when it was placed
                 if (!classes.Contains(t.cls)) classes.Add(t.cls);
-                if (e.history) { if (Viewer != null && t.hasXyz) Viewer.MoveLive(t.id, referenceMap, t.xyz); }
+                if (e.history) { if (Viewer != null && t.hasXyz) Viewer.MoveLive(t.id, MapFor(t), t.xyz); }
                 else AddToMap(t, !e.catchUp);
             }
             else if (s == "events")
@@ -1411,15 +1459,145 @@ namespace Picmap.Live
             // While the screen follows the data, the cursor is "now": a detection still ahead of it (the stream
             // brings it a few seconds before it gets there) waits, and is put on the map when the cursor reaches it.
             if (isNew && Following && !double.IsNaN(Cursor) && t.gps > Cursor) { if (!waiting.Contains(t)) waiting.Add(t); return; }
-            // (placed in an earlier fit of the map - read back after a reconnect, the map refitted since: its
-            // place is that fit's and would stand off the map as it is now; it is put among its neighbours instead)
-            bool stale = t.mapVersion != mapVersion && t.neighbors.Count > 0;
-            v.AddLive(t.id, stale ? referenceMap + "@v" + t.mapVersion : referenceMap, t.xyz,
+            v.AddLive(t.id, MapFor(t), t.xyz,
                 new Dictionary<string, string> { { classField, t.cls }, { "detector", t.ifo }, { "run", t.run } },
                 new Dictionary<string, float> { { confidenceField, (float)t.p }, { "novelty", (float)t.novelty }, { "S", (float)t.S } }, t.novel);
             if (t.neighbors.Count > 0) v.LiveNear(t.id, t.neighbors);              // its place on the dataset's other maps
             if (t.pcs != null) v.LivePcs(t.id, t.pcs);                              // its exact place on a PCA map
             foreach (string other in t.coinc) v.LinkLive(t.id, other);             // the same glitch in another detector
+        }
+
+        /// <summary>The map a detection's place (its xyz) is on: the reference map when it was placed in the fit
+        /// shown; else that fit's, "map@v2" - read back after a reconnect, or come late, the map refitted since:
+        /// its place would stand off the map as it is now, and the viewer puts it among its neighbours instead.
+        /// (One with no neighbours to go by keeps its own place on the reference map.)</summary>
+        public string MapFor(LiveTrigger t) { return MapFor(t, referenceMap, mapVersion); }
+
+        /// <summary>The map a detection's place is on, the fit shown being `version` of `map` (see MapFor).</summary>
+        public static string MapFor(LiveTrigger t, string map, int version)
+        {
+            return t.mapVersion == version || t.neighbors.Count == 0 ? map : map + "@v" + t.mapVersion;
+        }
+
+        // -- where the detections land ---------------------------------------------------------------
+        // A detection whose class is known (its truth, from labelled data) is scored for where it landed on the map
+        // shown: among glitches of its own class, or not - the map's own test. Scored as it comes, a few a frame,
+        // and all again when the map's places or its classes change.
+
+        /// <summary>How many of a detection's nearest reference glitches on the map say what it landed among.</summary>
+        public const int PlacedAmongOf = 10;
+        const int ScoredAFrame = 16;            // (a whole session's, after a refit, over a second or so: no stall)
+        int placesVersion;                      // counts the map's places or classes changing
+        Vector3[] placesOf;                     // the map's places scored on (SetMapPositions gives a new array)
+        string placesMap;
+        PicDataset placesIn;
+        int[] classCodes;                       // the reference glitches' classes (indices into classNames), read once a change
+        string[] classNames;
+        readonly List<int> nearBy = new List<int>();
+        int countedOf = -1, countedClear = -1;
+
+        /// <summary>How many detections kept were scored for where they landed on the map (a truth, an ordinary
+        /// glitch, not novel, on the map: see LiveTrigger.placedRight).</summary>
+        public int PlacementsScored { get; private set; }
+        /// <summary>One more whenever a detection's placement score changed (one scored, scored again, let go): for
+        /// what shows the detections by it (the HUD's map with the list's misplaced tile pressed) to sort them again.</summary>
+        public int PlacementsVersion { get; private set; }
+        /// <summary>How many of those landed among glitches of their own class.</summary>
+        public int PlacementsRight { get; private set; }
+
+        /// <summary>Whether a detection is scored for where it landed: its class known (a truth), an ordinary
+        /// glitch (not a wave), not novel (far from every known glitch, it is among none), placed.</summary>
+        public static bool Scoreable(LiveTrigger t)
+        {
+            return !string.IsNullOrEmpty(t.truth) && string.IsNullOrEmpty(t.kind) && !t.novel && t.hasXyz;
+        }
+
+        // the map's places or the reference glitches' classes changed: every detection scored again
+        void PlacesChanged() { placesVersion++; classCodes = null; }
+
+        void ScorePlacements()
+        {
+            PicmapViewer v = Viewer;
+            if (v == null || v.Dataset == null) return;
+            // (another map shown, other principal axes, another collection, a fit's places put on it: new places)
+            Vector3[] p = v.LivePlaces;
+            if (!ReferenceEquals(p, placesOf) || v.MapName != placesMap || !ReferenceEquals(v.Dataset, placesIn))
+            {
+                placesOf = p; placesMap = v.MapName; placesIn = v.Dataset;
+                PlacesChanged();
+            }
+            if (classCodes == null)
+            {
+                classCodes = v.CategoryCodes(classField, out classNames);
+                // (read only now - the dataset's values came after its places: those left unscored for want of
+                // them are scored after all)
+                if (classCodes != null) placesVersion++;
+            }
+            bool changed = false;
+            int budget = ScoredAFrame;
+            foreach (LiveTrigger t in store.Triggers)
+            {
+                if (t.placedFor == placesVersion) continue;
+                if (classCodes == null || !Scoreable(t))
+                {
+                    if (t.placedRight.HasValue || t.placedAmong.Length > 0) { Unscored(t); changed = true; }
+                    t.placedFor = placesVersion;
+                    continue;
+                }
+                if (budget <= 0) break;
+                // (not on the map yet - ahead of the cursor, the map not read: scored when it is)
+                if (!v.LiveNearest(t.id, PlacedAmongOf, nearBy)) continue;
+                budget--;
+                t.placedAmong = PlacedAmong(nearBy, classCodes, classNames, out t.placedVotes, out t.placedOf);
+                t.placedRight = t.placedAmong.Length > 0 ? LiveTrigger.SameClass(t.placedAmong, t.truth) : (bool?)null;
+                t.placedFor = placesVersion;
+                changed = true;
+            }
+            if (changed || countedOf != store.Triggers.Count || countedClear != Cleared)
+            {
+                countedOf = store.Triggers.Count;
+                countedClear = Cleared;
+                int scored = 0, right = 0;
+                foreach (LiveTrigger t in store.Triggers) if (t.placedRight.HasValue) { scored++; if (t.placedRight.Value) right++; }
+                if (scored != PlacementsScored || right != PlacementsRight) changed = true;
+                PlacementsScored = scored;
+                PlacementsRight = right;
+            }
+            if (!changed) return;
+            PlacementsVersion++;
+            if (v.liveTint != null) v.RedrawLive();          // (coloured right or wrong: drawn again)
+            if (Changed != null) Changed();
+        }
+
+        static void Unscored(LiveTrigger t) { t.placedAmong = ""; t.placedVotes = t.placedOf = 0; t.placedRight = null; }
+
+        /// <summary>The class most of `nearest` (dataset items, nearest first) have, by their codes in `codes`
+        /// (indices into `classes`; below 0, out of range or a class with no name: not counted); "" when none has
+        /// one. `votes`: how many have it, `of`: how many have a class. A tie goes to the class of the nearest
+        /// item among those tied.</summary>
+        public static string PlacedAmong(IReadOnlyList<int> nearest, int[] codes, string[] classes, out int votes, out int of)
+        {
+            votes = 0; of = 0;
+            if (nearest == null || codes == null || classes == null || nearest.Count == 0) return "";
+            int n = nearest.Count, kinds = 0;
+            int[] kind = new int[n], count = new int[n];              // the classes met, in the order met (nearest first)
+            for (int j = 0; j < n; j++)
+            {
+                int i = nearest[j];
+                if (i < 0 || i >= codes.Length) continue;
+                int c = codes[i];
+                if (c < 0 || c >= classes.Length || Shown(classes[c]) == Unnamed) continue;
+                of++;
+                int k = 0;
+                while (k < kinds && kind[k] != c) k++;
+                if (k == kinds) { kind[k] = c; count[k] = 0; kinds++; }
+                count[k]++;
+            }
+            int best = -1;
+            for (int k = 0; k < kinds; k++) if (best < 0 || count[k] > count[best]) best = k;      // (strictly more: the first met wins a tie)
+            if (best < 0) return "";
+            votes = count[best];
+            return classes[kind[best]];
         }
 
         // -- cluster names ---------------------------------------------------------------------------
@@ -1503,7 +1681,8 @@ namespace Picmap.Live
                 if (t.cluster != cluster) continue;
                 t.cluster = -1;
                 t.cls = t.clusterName = "no cluster";
-                if (v != null && t.hasXyz) v.AddLive(t.id, referenceMap, t.xyz, new Dictionary<string, string> { { classField, t.cls } });
+                // (only one on the map already: one still ahead of the cursor is put there when it is reached)
+                if (v != null && t.hasXyz && v.HasLive(t.id)) v.AddLive(t.id, MapFor(t), t.xyz, new Dictionary<string, string> { { classField, t.cls } }, null, t.novel);
             }
             if (Changed != null) Changed();
         }
@@ -1561,8 +1740,9 @@ namespace Picmap.Live
                 t.cls = name;
                 t.clusterName = name;
                 if (!classes.Contains(name)) classes.Add(name);
-                if (v != null && t.hasXyz) v.AddLive(t.id, referenceMap, t.xyz, new Dictionary<string, string> { { classField, name } });
+                if (v != null && t.hasXyz && v.HasLive(t.id)) v.AddLive(t.id, MapFor(t), t.xyz, new Dictionary<string, string> { { classField, name } }, null, t.novel);
             }
+            PlacesChanged();                                      // (the reference glitches' classes: what the detections landed among)
             if (Changed != null) Changed();
         }
 
@@ -1605,6 +1785,7 @@ namespace Picmap.Live
                 v.SetCategoryOf(classField, kv.Value, kv.Key < 0 ? Unnamed : NameOf(kv.Key), false);
             }
             v.RefreshValues();
+            PlacesChanged();
             refitWhat += ", " + groups.Count + " clusters";
             ReadNames();
         }
@@ -1668,12 +1849,27 @@ namespace Picmap.Live
             if (Changed != null) Changed();
         }
 
+        // the fit last put on the map here (its version, the map, under which connection and run): a source back
+        // at an earlier one began again
+        int appliedVersion, appliedConnection, appliedRestarts;
+        string appliedMap = "";
+        // the live detections' places in the last fit read (map:<v>:live): one that comes later, placed in a fit
+        // before it (still on its way, read back), is put at its place in this one, not among its neighbours
+        Dictionary<string, KeyValuePair<Vector3, int>> lastLive;
+        int lastLiveVersion;
+        const int NoClusterGiven = int.MinValue;
+
         void ApplyVersion(int version)
         {
             pendingPlaces = null;
             string map = referenceMap;
+            appliedVersion = version;
+            appliedMap = map;
+            appliedConnection = link.Connections;
+            appliedRestarts = Restarts;
             refitWhat = "reading the new places";
             refitLive = "";
+            int round = forgotten;
             link.Get("map:" + version + ":reference", b =>
             {
                 if (b == null || b.Length % 12 != 0) return;
@@ -1699,27 +1895,70 @@ namespace Picmap.Live
             {
                 if (h.Count == 0)
                 {
-                    onMain.Enqueue(() => refitLive = "live re-read from the triggers");
+                    // (each read again puts itself where its entry says; those kept here meanwhile go among their neighbours)
+                    onMain.Enqueue(() => { if (round != forgotten) return; refitLive = "live re-read from the triggers"; PlaceAgain(null); });
                     link.XRevRange("triggers", link.CatchUpTriggers, got => { foreach (LiveEntry x in got) { x.history = true; readBack.Enqueue(x); } });
                     return;
                 }
+                var places = new Dictionary<string, KeyValuePair<Vector3, int>>();
+                foreach (var kv in h)
+                {
+                    if (kv.Value == null || kv.Value.Length < 12) continue;
+                    Vector3 at = new Vector3(BitConverter.ToSingle(kv.Value, 0), BitConverter.ToSingle(kv.Value, 4), BitConverter.ToSingle(kv.Value, 8));
+                    places[kv.Key] = new KeyValuePair<Vector3, int>(at, kv.Value.Length >= 16 ? BitConverter.ToInt32(kv.Value, 12) : NoClusterGiven);
+                }
                 onMain.Enqueue(() =>
                 {
-                    refitLive = h.Count + " live moved";
-                    foreach (var kv in h)
-                    {
-                        if (kv.Value == null || kv.Value.Length < 12) continue;
-                        Vector3 at = new Vector3(BitConverter.ToSingle(kv.Value, 0), BitConverter.ToSingle(kv.Value, 4), BitConverter.ToSingle(kv.Value, 8));
-                        LiveTrigger t = store.Trigger(kv.Key);
-                        if (t != null)
-                        {
-                            t.xyz = at; t.hasXyz = true; t.mapVersion = version;
-                            if (kv.Value.Length >= 16) { t.cluster = BitConverter.ToInt32(kv.Value, 12); t.cls = t.clusterName = t.cluster >= 0 ? NameOf(t.cluster) : "no cluster"; }
-                        }
-                        if (Viewer != null) Viewer.MoveLive(kv.Key, map, at);
-                    }
+                    if (round != forgotten || (lastLive != null && version < lastLiveVersion)) return;     // (the last source's, or an older fit's come late)
+                    lastLive = places;
+                    lastLiveVersion = version;
+                    refitLive = places.Count + " live moved";
+                    var renamed = new HashSet<string>();
+                    foreach (LiveTrigger t in store.Triggers) if (FromLastRefit(t, true)) renamed.Add(t.id);
+                    PlaceAgain(renamed);
                 });
             });
+            if (Changed != null) Changed();
+        }
+
+        // a detection placed in a fit before the last one read: at its place in that one, in its cluster there
+        // (`same`: one placed in that fit too, given its place again); true when its class changed
+        bool FromLastRefit(LiveTrigger t, bool same = false)
+        {
+            if (lastLive == null || t.mapVersion > lastLiveVersion || (!same && t.mapVersion == lastLiveVersion)) return false;
+            if (!lastLive.TryGetValue(t.id, out KeyValuePair<Vector3, int> at)) return false;
+            t.xyz = at.Key;
+            t.hasXyz = true;
+            t.mapVersion = lastLiveVersion;
+            t.placedFor = -1;
+            return at.Value != NoClusterGiven && Regrouped(t, at.Value);
+        }
+
+        // a detection in its cluster of a new fit, named as that cluster is - but a wave (or another kind of event
+        // than the glitches), which is no glitch's family: its class stays; true when its class changed
+        bool Regrouped(LiveTrigger t, int cluster)
+        {
+            if (!string.IsNullOrEmpty(t.kind)) return false;
+            string was = t.cls;
+            t.cluster = cluster;
+            t.cls = t.clusterName = cluster >= 0 ? NameOf(cluster) : "no cluster";
+            if (!classes.Contains(t.cls)) classes.Add(t.cls);
+            return t.cls != was;
+        }
+
+        // every detection on the map put where the fit shown has it: its own place when it was placed in this fit,
+        // else among its neighbours (MapFor); those `renamed` with their new class too
+        void PlaceAgain(ICollection<string> renamed)
+        {
+            PicmapViewer v = Viewer;
+            if (v != null)
+                foreach (LiveTrigger t in store.Triggers)
+                {
+                    if (!t.hasXyz || !v.HasLive(t.id)) continue;
+                    if (renamed != null && renamed.Contains(t.id)) v.AddLive(t.id, MapFor(t), t.xyz, new Dictionary<string, string> { { classField, t.cls } }, null, t.novel);
+                    else v.MoveLive(t.id, MapFor(t), t.xyz);
+                }
+            PlacesChanged();
             if (Changed != null) Changed();
         }
 
@@ -1773,7 +2012,8 @@ namespace Picmap.Live
             if (shuttleFrom >= 0f && Time.realtimeSinceStartup - shuttleFrom >= ShuttleDelay)
             {
                 glideTo = double.NaN;
-                Cursor = Math.Max(store.Oldest, Math.Min(store.Newest, Cursor + shuttle * dt));
+                // (back no further than the oldest second kept - or than where it stands, on a detection older still)
+                Cursor = Math.Max(Math.Min(store.Oldest, Cursor), Math.Min(store.Newest, Cursor + shuttle * dt));
                 AskIfMissing(Cursor - window, Cursor);
                 return true;
             }
@@ -1807,7 +2047,7 @@ namespace Picmap.Live
             Playing = false;
             playhead = double.NaN;
             shuttleFrom = -1f;
-            glideTo = Math.Max(store.Oldest, Math.Min(store.Newest, t));
+            glideTo = Math.Max(store.Reach, Math.Min(store.Newest, t));          // (a detection kept, however old, is gone to)
             if (double.IsNaN(Cursor)) Cursor = glideTo;
             AskIfMissing(glideTo - window, glideTo + window);
             if (Changed != null) Changed();
@@ -1880,7 +2120,7 @@ namespace Picmap.Live
             {
                 // Span puts the end at the cursor + (1 - placed) of the window: the cursor that keeps `aimAbout` at `aimAt`
                 double end = Math.Min(store.Newest, aimAbout + (1.0 - aimAt) * window);
-                Cursor = Math.Max(store.Oldest, end - (1.0 - placed) * window);
+                Cursor = Math.Max(store.Reach, end - (1.0 - placed) * window);
                 if (there) AskIfMissing(end - window, end);
             }
             if (there) { windowAim = -1f; aimAbout = double.NaN; }
@@ -1894,7 +2134,7 @@ namespace Picmap.Live
             if (t >= store.Newest) { Follow(); return; }
             glideTo = double.NaN;
             Following = false;
-            Cursor = Math.Max(t, store.Oldest);
+            Cursor = Math.Max(t, store.Reach);
             AskIfMissing(Cursor - window, Cursor);
             if (Changed != null) Changed();
         }
@@ -1990,14 +2230,38 @@ namespace Picmap.Live
         // is found from the newest entry's (exact when the producer runs in real time; +-3 s otherwise)
 
         // every detector's, each with its own record of what was asked: the detector shown can change, and the
-        // series show them all
-        readonly Dictionary<string, double[]> asked = new Dictionary<string, double[]>();
+        // series show them all. A range asked is not asked again while its answer is on its way (AskAgainAfter: none
+        // came, perhaps lost), nor for a while once it came (AnsweredFor) - whole, in part or empty: what the
+        // source did not have a moment ago it has not now, and asking again each frame paused there would only
+        // load it
+        sealed class Ask
+        {
+            public double from, to, at, answered = double.NaN;      // the seconds asked, when (NowSeconds), when answered
+            public int left;                                        // replies still to come (the index's, then each entry's)
+        }
+        readonly Dictionary<string, List<Ask>> asked = new Dictionary<string, List<Ask>>();
+        const double AskAgainAfter = 3.0, AnsweredFor = 60.0;
+        const int AsksKept = 32;                                    // a detector's asks remembered (the oldest let go)
 
         void AskIfMissing(double a, double b)
         {
             var who = new List<string>(ifos);
             if (!who.Contains(detector)) who.Add(detector);
             foreach (string each in who) AskIfMissing(each, a, b);
+        }
+
+        // what was read back is kept only round the time looked at (Trim): asks for ranges older than what is kept
+        // anyway are let go unless they lie wholly within what Trim keeps round it - gone back to, a range is asked
+        // again rather than shown empty (a wide ask, made as the cursor glided there with the window still wide, is
+        // let go once the window narrows: Trim has let go of its ends, and a detection a few seconds on would find it
+        // answered and be shown empty for a minute)
+        void ForgetAsksAway(double near, double around)
+        {
+            double kept = store.Newest - keptPictureMinutes * 60.0;
+            if (double.IsNaN(kept)) return;
+            foreach (List<Ask> asks in asked.Values)
+                for (int k = asks.Count - 1; k >= 0; k--)
+                    if (asks[k].to < kept && !(asks[k].from >= near - around && asks[k].to <= near + around)) asks.RemoveAt(k);
         }
 
         void AskIfMissing(string ifo, double a, double b)
@@ -2009,19 +2273,34 @@ namespace Picmap.Live
             LiveSecond first = store.At(ifo, a), last = store.At(ifo, b - 0.5);
             bool pictured = Manifest.StreamOf("reference", ifo) == null || (first != null && last != null && first.reference != null && last.reference != null);
             if (first != null && last != null && first.cwt != null && last.cwt != null && pictured) return;
-            double[] range;
-            double clock = Time.realtimeSinceStartup;
-            // asked already: not again for three seconds (the answer is on its way, or there is none)
-            if (asked.TryGetValue(ifo, out range) && a >= range[0] && b <= range[1] && clock - range[2] < 3.0) return;
+            double now = NowSeconds();
+            if (!asked.TryGetValue(ifo, out List<Ask> asks)) asked[ifo] = asks = new List<Ask>();
+            foreach (Ask x in asks)
+                if (a >= x.from && b <= x.to && (double.IsNaN(x.answered) ? now - x.at < AskAgainAfter : now - x.answered < AnsweredFor)) return;
             double from0 = Math.Floor(a), to0 = Math.Ceiling(b);
-            asked[ifo] = new[] { from0, to0, clock };
+            asks.RemoveAll(x => x.from >= from0 && x.to <= to0);                    // (within this one: it says it all)
+            if (asks.Count >= AsksKept) asks.RemoveAt(0);
+            Ask ask = new Ask { from = from0, to = to0, at = now };
+            asks.Add(ask);
             double lo = from0 - 1, hi = to0;
             long newestMs = store.NewestMs(ifo);
             double newest = store.Newest;
-            // its series and wavelet tiles, and its reference pictures (a Q-transform) when the source declares some
+            // its series and wavelet tiles, and what else the source declares of it: its reference pictures (a
+            // Q-transform), its state (flags), its range (a scalar), its spectrum
             var wanted = new List<string> { "strain:" + ifo, "bands:" + ifo, "cwt:" + ifo };
-            string reference = Manifest.StreamOf("reference", ifo);
-            if (reference != null && !wanted.Contains(reference)) wanted.Add(reference);
+            foreach (string declared in Manifest.Names)
+            {
+                string kind = Manifest.Kind(declared);
+                if ((kind == "reference" || kind == "flags" || kind == "scalar" || kind == "spectrum") && Manifest.Group(declared) == ifo && !wanted.Contains(declared)) wanted.Add(declared);
+            }
+            // answered once every reply came (the index's for each stream, then one for each entry it names)
+            ask.left = wanted.Count;
+            int round = forgotten;
+            void Replied()
+            {
+                if (System.Threading.Interlocked.Decrement(ref ask.left) == 0)
+                    onMain.Enqueue(() => { if (round == forgotten && link.Now == LiveRedis.State.Open) ask.answered = NowSeconds(); });
+            }
             foreach (string each in wanted)
             {
                 string stream = each;
@@ -2031,12 +2310,16 @@ namespace Picmap.Live
                 {
                     if (ids.Count > 0)
                     {
-                        foreach (string id in ids) link.XRange(stream, id, id, 1, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); });
-                        return;
+                        System.Threading.Interlocked.Add(ref ask.left, ids.Count);
+                        foreach (string id in ids) link.XRange(stream, id, id, 1, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); Replied(); });
                     }
-                    if (newestMs <= 0 || double.IsNaN(newest)) return;
-                    long from = newestMs - (long)((newest - from0) * 1000) - 3000, to = newestMs - (long)((newest - to0) * 1000) + 3000;
-                    link.XRange(stream, from.ToString(), to.ToString(), 200, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); });
+                    else if (newestMs > 0 && !double.IsNaN(newest))
+                    {
+                        System.Threading.Interlocked.Increment(ref ask.left);
+                        long from = newestMs - (long)((newest - from0) * 1000) - 3000, to = newestMs - (long)((newest - to0) * 1000) + 3000;
+                        link.XRange(stream, from.ToString(), to.ToString(), 200, got => { foreach (LiveEntry x in got) readBack.Enqueue(x); Replied(); });
+                    }
+                    Replied();
                 });
             }
         }

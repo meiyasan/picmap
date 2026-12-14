@@ -70,6 +70,9 @@ namespace Picmap
             return item;
         }
 
+        /// <summary>Whether an item was added under `id` (and not taken away since).</summary>
+        public bool HasLive(string id) { return id != null && liveIndex.ContainsKey(id); }
+
         /// <summary>A new place for an item added earlier (the source's map was fitted again).</summary>
         public void MoveLive(string id, string map, Vector3 at)
         {
@@ -229,6 +232,21 @@ namespace Picmap
             if (Changed != null) Changed();
         }
 
+        /// <summary>Whoever adds items while running may give each a colour of its own, in place of the colouring
+        /// field's (null: that one), for what the dataset has no field for (whether each landed among glitches of
+        /// its own class, say). Asked for every item at every redraw: a lookup, nothing more. A new item still fades
+        /// into it, a class hidden in the legend still hides it, the item held or under the mouse is still white; a
+        /// novel item is not tinted while it has a colour of its own. Call <see cref="RedrawLive"/> when it is set
+        /// or its answers change.</summary>
+        public Func<LiveItem, Color32?> liveTint;
+
+        /// <summary>The items added while running drawn again (their colours changed: see <see cref="liveTint"/>).</summary>
+        public void RedrawLive()
+        {
+            dirty = true;
+            if (Changed != null) Changed();
+        }
+
         // the dataset's filters, on an added item's values: a number missing fails, a class missing passes
         /// <summary>A field whose filter the items added while running are not held to: whoever gives
         /// <see cref="liveItemShown"/> decides for them (their names for a class may not be the dataset's).</summary>
@@ -352,6 +370,60 @@ namespace Picmap
             return n > 0 ? sum / n : item.at;
         }
 
+        /// <summary>The dataset's `k` items nearest an item added while running, on the map shown, nearest first, into
+        /// `into` (cleared first). The map is taken where it is going - its places as its file or SetMapPositions gives
+        /// them, not where its points stand in the middle of a glide - and the item placed on it as it is drawn there:
+        /// its own place on the map it was placed on; on a PCA map its own components when it has them; else the
+        /// middle of the dataset's items most like it. False when the item is not known, is not on the map shown, or
+        /// the map's places are not read yet.</summary>
+        /// <summary>The places <see cref="LiveNearest"/> finds an item's neighbours on: the map shown's, or on principal
+        /// components on chosen axes (which have no stored map) the glide's own target. A new array whenever they change
+        /// (another map, other axes), so that a reference kept says whether they did.</summary>
+        public Vector3[] LivePlaces => livePca && to != null ? to : MapPositions(mapName);
+
+        public bool LiveNearest(string id, int k, List<int> into)
+        {
+            into.Clear();
+            if (ds == null || id == null || k <= 0 || !liveIndex.TryGetValue(id, out int at)) return false;
+            LiveItem item = liveItems[at];
+            if (!LiveOnMap(item)) return false;
+            Vector3[] p = LivePlaces;
+            if (p == null || p.Length != ds.n) return false;
+            Vector3 where;
+            if (PcaAt(item, out Vector3 exact)) where = exact;
+            else if (item.map == mapName) where = item.at;
+            else
+            {
+                Vector3 sum = Vector3.zero; int n = 0;
+                foreach (int i in Near(item)) if (i >= 0 && i < p.Length) { sum += p[i]; n++; }
+                if (n == 0) return false;
+                where = sum / n;
+            }
+            Nearest(p, where, k, into);
+            return into.Count > 0;
+        }
+
+        /// <summary>The `k` points of `positions` nearest `at`, nearest first, into `into` (cleared first; fewer when
+        /// there are fewer points). Every point is looked at: a few tens of thousands take well under a millisecond.</summary>
+        public static void Nearest(Vector3[] positions, Vector3 at, int k, List<int> into)
+        {
+            into.Clear();
+            if (positions == null || k <= 0) return;
+            int[] best = new int[k];
+            float[] bestD = new float[k];
+            for (int j = 0; j < k; j++) { best[j] = -1; bestD[j] = float.MaxValue; }
+            for (int i = 0; i < positions.Length; i++)
+            {
+                float dx = positions[i].x - at.x, dy = positions[i].y - at.y, dz = positions[i].z - at.z;
+                float d = dx * dx + dy * dy + dz * dz;
+                if (!(d < bestD[k - 1])) continue;                 // (not among the k best; a point with no place neither)
+                int j = k - 1;
+                while (j > 0 && bestD[j - 1] > d) { bestD[j] = bestD[j - 1]; best[j] = best[j - 1]; j--; }
+                bestD[j] = d; best[j] = i;
+            }
+            for (int j = 0; j < k; j++) if (best[j] >= 0) into.Add(best[j]);
+        }
+
         [Tooltip("Seconds a ring bounces round an item just added, where it lands on the map (0: none).")]
         [Range(0f, 4f)] public float liveArrival = 1.6f;
 
@@ -461,12 +533,15 @@ namespace Picmap
                         c = Gradient(hi > lo ? ((log ? Mathf.Log(Mathf.Max(v, 1e-30f)) : v) - lo) / (hi - lo) : 0.5f);
                     }
                 }
+                // a colour of its own, when whoever added it gives one
+                Color32? own = liveTint != null ? liveTint(item) : null;
+                if (own.HasValue) c = own.Value;
                 // new: larger and white, fading into its own colour and size; a novel one stays marked
                 float t = Mathf.Clamp01((now - item.born) / Mathf.Max(0.1f, liveFade));
                 // (alone on the map - the dataset's points not drawn - they are larger, to be seen and told apart)
                 float s = Mathf.Lerp(3f, itemsHidden ? 2.4f : 1.25f, t);
                 Color32 col = Color32.Lerp(white, c, t);
-                if (item.novel) { s = Mathf.Max(s, 2f); col = Color32.Lerp(col, novelTint, 0.6f); }
+                if (item.novel) { s = Mathf.Max(s, 2f); if (!own.HasValue) col = Color32.Lerp(col, novelTint, 0.6f); }
                 if (item.id != null && (item.id == LiveHeld || item.id == liveHover)) { s = 3.6f; col = white; }      // held, or under the mouse
                 liveColour[i] = col;
                 liveScale[i] = hide ? 0f : s;

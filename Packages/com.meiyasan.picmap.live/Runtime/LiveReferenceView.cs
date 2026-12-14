@@ -27,6 +27,7 @@ namespace Picmap.Live
         [NonSerialized] Rect all;
         [NonSerialized] Dictionary<string, Texture2D> pictures;
         [NonSerialized] Queue<string> order;
+        [NonSerialized] int clearedSeen;      // the screen's Cleared count the pictures were decoded under
 
         public override void Dispose()
         {
@@ -58,6 +59,9 @@ namespace Picmap.Live
         public override void Build(PicmapLive live, PicmapDraw d, Rect area, Vector2? pointer)
         {
             all = area;
+            // what was kept let go (deleted, the source begun again): its pictures too - a second at the same time
+            // that comes again is another one
+            if (live.Cleared != clearedSeen) { Dispose(); clearedSeen = live.Cleared; }
             // (no ground of its own: the panel's, the block's colour)
             var groups = new List<string>();
             if (everyDetector) foreach (string g in live.Detectors) if (hide == null || !hide.Contains(g)) groups.Add(g);

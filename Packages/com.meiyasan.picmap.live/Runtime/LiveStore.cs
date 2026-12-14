@@ -62,6 +62,21 @@ namespace Picmap.Live
         public string gravityspyId;   // the source's own, when the glitch is one of the Gravity Spy catalogue's
         public string truth;          // what it really is, when the source knows (labelled data): its class's name
 
+        /// <summary>Where it landed on the map shown, when it is scored (a truth, an ordinary glitch, not novel, on
+        /// the map; see PicmapLive.PlacedAmong): the class most of its nearest reference glitches have ("" when not
+        /// scored), how many of them have it and of how many with a class.</summary>
+        public string placedAmong = "";
+        public int placedVotes, placedOf;
+        /// <summary>Whether it landed among glitches of its own class (its truth); null: not scored.</summary>
+        public bool? placedRight;
+        [System.NonSerialized] public int placedFor = -1;     // the map's places it was scored on (PicmapLive counts them); -1: to be scored
+
+        /// <summary>Two class names alike: "_" and spaces, case and the ends aside ("Low_Frequency_Blip" is "low frequency blip").</summary>
+        public static bool SameClass(string a, string b)
+        {
+            return string.Equals((a ?? "").Replace('_', ' ').Trim(), (b ?? "").Replace('_', ' ').Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Found by this detector: its own, or one of a list ("a,b": found by several detectors at once).</summary>
         public bool Seen(string by)
         {
@@ -184,6 +199,19 @@ namespace Picmap.Live
             }
         }
 
+        /// <summary>How far back the cursor may stand: the oldest kept second, or the oldest kept detection's time
+        /// when that is older (detections may be kept longer than the data, for the whole session: one is gone
+        /// back to, its data read back there); NaN when nothing is kept.</summary>
+        public double Reach
+        {
+            get
+            {
+                double o = Oldest;
+                if (triggers.Count > 0) { double t = Math.Floor(triggers[0].t0) - 1; if (!(t >= o)) o = t; }
+                return o;
+            }
+        }
+
         public IReadOnlyList<LiveTrigger> Triggers { get { return triggers; } }
         public IEnumerable<string> Detectors { get { return seconds.Keys; } }
 
@@ -275,6 +303,7 @@ namespace Picmap.Live
             // sent again (preliminary, then final): its time may have moved, so it is put in its place again
             if (known && h.Num("gps") != t.gps) { triggers.Remove(t); known = false; byId.Remove(id); }
             t.stage = h.Str("stage");
+            t.placedFor = -1;                   // (sent again: its place may have changed, it is scored again)
             t.ifo = h.Str("ifo");
             t.gps = h.Num("gps");
             List<object> span = h.List("t"), band = h.List("f"), xyz = h.List("xyz"), nb = h.List("neighbors");
@@ -468,23 +497,36 @@ namespace Picmap.Live
             return s.scalar[Mathf.Clamp((int)((t - s.t0) / dt), 0, s.scalar.Length - 1)];
         }
 
-        /// <summary>Everything older than `keep` seconds before the newest let go; the wavelet tiles after `keepPictures`,
-        /// but for those within `around` seconds of `near` (the time looked at: its pictures stay).</summary>
-        public List<LiveTrigger> Trim(double keep, double keepPictures, double near = double.NaN, double around = 0)
+        /// <summary>The seconds older than `keep` seconds before the newest let go, and their wavelet tiles and reference
+        /// pictures after `keepPictures` - but for those within `around` seconds of `near` (the time looked at: kept
+        /// whole, however old, so what was read back there stays); the detections older than `keepTriggers` (NaN:
+        /// `keep`; infinity: none, the whole session kept), returned to be taken off the map.</summary>
+        public List<LiveTrigger> Trim(double keep, double keepPictures, double near = double.NaN, double around = 0, double keepTriggers = double.NaN)
         {
             List<LiveTrigger> gone = new List<LiveTrigger>();
             if (double.IsNaN(Newest)) return gone;
+            if (double.IsNaN(keepTriggers)) keepTriggers = keep;
             foreach (var l in seconds.Values)
             {
-                while (l.Count > 0 && l.Keys[0] < Newest - keep) l.RemoveAt(0);
+                // (oldest first: those round the time looked at are stepped over, the others let go)
+                for (int k = 0; k < l.Count && l.Keys[k] < Newest - keep;)
+                {
+                    if (Math.Abs(l.Keys[k] - near) <= around) k++;
+                    else l.RemoveAt(k);
+                }
                 for (int k = 0; k < l.Count && l.Keys[k] < Newest - keepPictures; k++)
                 {
                     if (Math.Abs(l.Keys[k] - near) <= around) continue;
                     l.Values[k].cwt = null; l.Values[k].reference = null;
                 }
             }
-            foreach (var sp in spectra.Values) while (sp.Count > 1 && sp.Keys[0] < Newest - keep) sp.RemoveAt(0);
-            while (triggers.Count > 0 && triggers[0].gps < Newest - keep)
+            foreach (var sp in spectra.Values)
+                for (int k = 0; sp.Count > 1 && k < sp.Count && sp.Keys[k] < Newest - keep;)
+                {
+                    if (Math.Abs(sp.Keys[k] - near) <= around) k++;
+                    else sp.RemoveAt(k);
+                }
+            while (triggers.Count > 0 && triggers[0].gps < Newest - keepTriggers)
             {
                 gone.Add(triggers[0]);
                 byId.Remove(triggers[0].id);
