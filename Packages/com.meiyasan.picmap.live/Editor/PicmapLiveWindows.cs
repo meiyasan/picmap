@@ -119,7 +119,7 @@ namespace Picmap.Live
     /// Time series, CWT and Q-transform; a switch per detector; a switch per channel, a line of its colour under it;
     /// the player. Under them the views the screen draws: the time series (LiveTracesView), the same lanes as wavelet
     /// pictures, or the Q-transform at the cursor (LiveReferenceView), every detector in lanes. Its settings are in the
-    /// Picmap window's Stream tab.</summary>
+    /// Picmap window's Live > Source page.</summary>
     public class LiveTracesTab : PicmapLivePanel
     {
         static readonly string[] Panes = { "Time series", "CWT", "Q-transform" };

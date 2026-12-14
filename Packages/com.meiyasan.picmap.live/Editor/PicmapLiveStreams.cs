@@ -6,16 +6,34 @@ using UnityEngine;
 namespace Picmap.Live
 {
     /// <summary>
-    /// The Picmap window's Settings > Stream tab (the Picmap toolbar's wave icon): where the data come from - the built-in test
-    /// stream, a Redis (a producer, DevShare's forward, any Redis), an archive - its state, each stream's last
-    /// arrival, the map and its refit. The time series and the player are the Live group's tabs (Picmap > Live > Traces). The built-in test stream is
-    /// started and stopped here, and comes back after a script reload when it was running.
+    /// The Picmap window's Live > Source page, the Live group's first (the Picmap toolbar's wave icon): where the data
+    /// come from - the built-in test stream, a Redis (on this computer, or on another through an ssh tunnel the editor
+    /// opens), an archive - its state, each stream's last arrival, the map and its refit. The time series and the
+    /// player are the group's other pages (Picmap > Live > Traces). The built-in test stream is started and stopped
+    /// here, and comes back after a script reload when it was running.
     /// </summary>
     [InitializeOnLoad]
     public static class PicmapLiveStreams
     {
+        /// <summary>The page's name in the Picmap window's Live group.</summary>
+        public const string Page = "Source";
         const string RunKey = "Picmap.Live.TestServer.Running", OptKey = "Picmap.Live.TestServer.Options", SourceKey = "Picmap.Live.Streams.Source";
-        static readonly string[] Sources = { "Built-in", "Redis", "Archive" };   // short: the three share the window's width
+        const string RecentKey = "Picmap.Live.Redis.Recent", LastKey = "Picmap.Live.Redis.Last";
+        const int RedisPort = 6379;                     // a Redis's own port, when nothing was remembered
+        // short: the three share the window's width; each said in a line under them
+        static readonly GUIContent[] Sources =
+        {
+            new GUIContent("Built-in", "Made-up detector data, made in this editor: nothing to install or run."),
+            new GUIContent("Redis", "A producer's Redis: on this computer, or on another through an ssh tunnel the editor opens itself."),
+            new GUIContent("Archive", "A folder a producer wrote, read from disk: nothing to connect to."),
+        };
+        static readonly string[] SourceLines =
+        {
+            "made-up detector data, made in this editor. Nothing to install or run: Start, or press Play.",
+            "a producer's Redis (glitch_live.py on weber). On this computer: its Host and Port. On another: its ssh name in SSH Host and its Redis port there; the editor opens the tunnel itself.",
+            "a folder a producer wrote (glitch_live.py --archive), read from disk: nothing to connect to.",
+        };
+        const string KafkaLine = "Kafka is not read: Picmap Live reads Redis streams. A Kafka topic needs a bridge that writes it into a Redis in the producer's layout (LIVE_PROMPT.md).";
         static LiveTestOptions options;
         static string problem = "";
         static readonly PicmapDraw table = new PicmapDraw();
@@ -26,7 +44,7 @@ namespace Picmap.Live
         static PicmapLiveStreams()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;             // an import worker runs start-up code too
-            PicmapMainWindow.AddTab("Stream", 20, Tab);
+            PicmapMainWindow.AddTab(Page, PicmapLiveTabs.Group, -10, Tab);     // the Live group's first page
             AssemblyReloadEvents.beforeAssemblyReload += LiveTestServer.StopCurrent;   // its port free again for after the reload
             EditorApplication.quitting += LiveTestServer.StopCurrent;
             PicmapLive.Changed += Repaint;
@@ -43,21 +61,21 @@ namespace Picmap.Live
             if (change != PlayModeStateChange.ExitingEditMode || LiveTestServer.Current != null) return;
             PicmapLive live = PicmapLive.Current;
             if (live == null || live.source != PicmapLive.Source.Producer || !live.connect || live.port != Options.port || !Local(live.host)) return;
-            if (EditorPrefs.GetInt(SourceKey, 0) == 1) return;         // a Redis of this machine chosen on purpose
+            if (EditorPrefs.GetInt(SourceKey, 0) == 1 || !string.IsNullOrEmpty(live.tunnelTo)) return;   // a Redis chosen on purpose, or the port a tunnel's
             StartServer();
         }
 
         // the tab shown again at most four times a second for the live data
         static void Repaint()
         {
-            if (shown == null || shown.Chosen != "Stream") return;
+            if (shown == null || shown.Chosen != Page) return;
             double now = EditorApplication.timeSinceStartup;
             if (now - lastRepaint < 0.25) return;
             lastRepaint = now;
             shown.Repaint();
         }
 
-        public static void Open() { PicmapMainWindow.Open("Stream"); }
+        public static void Open() { PicmapMainWindow.Open(Page); }
 
         /// <summary>The built-in test stream's settings, kept on this machine.</summary>
         public static LiveTestOptions Options
@@ -177,8 +195,8 @@ namespace Picmap.Live
             // the settings only: the time series and the player are Picmap > Live > Traces (the Player section's Traces)
             scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);     // no sideways scrolling: text wraps to the window
             EditorGUILayout.BeginVertical(GUILayout.Width(Mathf.Max(200f, w.Area.width - 30f)));
-            Source(live);
-            Server();
+            int src = Source(live);
+            if (src == 0) Server();              // the built-in test stream's own settings, under its choice only
             Streams(live);
             Map(live);
             // Picmap Live's own settings (player, placing, encoder): its Inspector, here
@@ -192,26 +210,109 @@ namespace Picmap.Live
             if (live.source == PicmapLive.Source.Archive) return 2;
             int kept = EditorPrefs.GetInt(SourceKey, -1);
             if (kept == 0 || kept == 1) return kept;
-            return (live.host == "127.0.0.1" || live.host == "localhost") && live.port == Options.port ? 0 : 1;
+            if (!string.IsNullOrEmpty(live.tunnelTo)) return 1;
+            return Local(live.host) && live.port == Options.port ? 0 : 1;
         }
 
-        static void Source(PicmapLive live)
+        // the choice's line under the three, and Kafka's: what each is, in words
+        static GUIStyle lineStyle, chosenStyle;
+        static void SourceLegend(int src)
+        {
+            if (lineStyle == null)
+            {
+                lineStyle = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true, richText = true };
+                chosenStyle = new GUIStyle(lineStyle) { normal = { textColor = EditorStyles.label.normal.textColor } };
+            }
+            for (int i = 0; i < Sources.Length; i++)
+                GUILayout.Label((i == src ? "<b>" : "") + Sources[i].text + (i == src ? "</b>" : "") + ": " + SourceLines[i], i == src ? chosenStyle : lineStyle);
+            GUILayout.Label(KafkaLine, lineStyle);
+            GUILayout.Space(4f);
+        }
+
+        // -- Redis connections kept on this machine: the last one typed, and the ones that opened ------------------
+
+        // a connection as kept: host, port, password file, ssh host, its Redis port
+        static string Entry(PicmapLive l) { return string.Join("|", l.host, l.port.ToString(), l.passwordFile, l.tunnelTo, l.tunnelRemotePort.ToString()); }
+
+        static List<string> Recent()
+        {
+            string kept = EditorPrefs.GetString(RecentKey, "");
+            return kept.Length == 0 ? new List<string>() : new List<string>(kept.Split('\n'));
+        }
+
+        // one that opened, first in the list (six kept)
+        static void Remember(PicmapLive l)
+        {
+            string e = Entry(l);
+            List<string> r = Recent();
+            if (r.Count > 0 && r[0] == e) return;
+            r.Remove(e);
+            r.Insert(0, e);
+            if (r.Count > 6) r.RemoveRange(6, r.Count - 6);
+            EditorPrefs.SetString(RecentKey, string.Join("\n", r));
+        }
+
+        static bool Apply(PicmapLive l, string e)
+        {
+            string[] p = e.Split('|');
+            int port, remote;
+            if (p.Length < 5 || !int.TryParse(p[1], out port) || !int.TryParse(p[4], out remote)) return false;
+            l.host = p[0]; l.port = port; l.passwordFile = p[2]; l.tunnelTo = p[3]; l.tunnelRemotePort = remote;
+            return true;
+        }
+
+        // as the list says it (no '/': a popup would make a submenu of it)
+        static string Said(string e)
+        {
+            string[] p = e.Split('|');
+            if (p.Length < 5) return e.Replace('/', '\u2215');
+            return (p[3].Length > 0 ? p[3] + ", its Redis port " + p[4] + " (through ssh)" : p[0] + ":" + p[1]).Replace('/', '\u2215');
+        }
+
+        // the Redis chosen: the one typed last, else the last that opened, else a Redis of this computer on its own port
+        static void ChooseRedis(PicmapLive live)
+        {
+            string last = EditorPrefs.GetString(LastKey, "");
+            List<string> r = Recent();
+            if (last.Length > 0 && Apply(live, last)) return;
+            if (r.Count > 0 && Apply(live, r[0])) return;
+            if (string.IsNullOrEmpty(live.tunnelTo) && live.port == Options.port) live.port = RedisPort;     // not the test stream's
+        }
+
+        // greyed words in an empty text field: what leaving it empty means
+        static GUIStyle hintStyle;
+        static void Hint(string hint)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (hintStyle == null) hintStyle = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = Color.grey } };
+            Rect r = GUILayoutUtility.GetLastRect();
+            r.xMin += EditorGUIUtility.labelWidth + 4f;
+            GUI.Label(r, hint, hintStyle);
+        }
+
+        /// <summary>The Source section: the three choices, each said in a line, the chosen one's settings, what it is
+        /// doing, Start and Stop. Returns the choice (0 built-in, 1 Redis, 2 archive).</summary>
+        static int Source(PicmapLive live)
         {
             int src = SourceOf(live);
-            string where = src == 2 ? "archive " + live.archiveFolder : live.host + ":" + live.port;
+            string where = src == 2 ? "archive " + live.archiveFolder : src == 1 && !string.IsNullOrEmpty(live.tunnelTo) ? live.tunnelTo + ":" + live.tunnelRemotePort + " (ssh)" : live.host + ":" + live.port;
             string state = live.source == PicmapLive.Source.Archive ? "read" : live.State == LiveRedis.State.Open ? "open" : live.State == LiveRedis.State.Off ? "off" : "connecting";
-            if (!PicmapStyle.Section("live.source", "Source", Sources[src] + "  ·  " + where + "  ·  " + state,
-                    "Where the data come from: the built-in test stream (made up, in this editor), a Redis (a producer, DevShare's forward, any Redis), or an archive folder.")) return;
+            PicmapStyle.Heading("Source", Sources[src].text + "  ·  " + where + "  ·  " + state,
+                    "Where the data come from: the built-in test stream (made up, in this editor), a producer's Redis (here, or on another computer through ssh), or an archive folder.");
             int now = GUILayout.Toolbar(src, Sources);
+            SourceLegend(now);
             if (now != src)
             {
                 EditorPrefs.SetInt(SourceKey, now);
                 Undo.RecordObject(live, "Picmap Live source");
+                if (src == 1) EditorPrefs.SetString(LastKey, Entry(live));      // the Redis typed, back when it is chosen again
                 if (now == 2) live.source = PicmapLive.Source.Archive;
                 else
                 {
                     live.source = PicmapLive.Source.Producer;
-                    if (now == 0) { live.host = "127.0.0.1"; live.port = Options.port; if (LiveTestServer.Current == null) StartServer(); }
+                    // the test stream's port on this computer, and no tunnel: one would open on that very port
+                    if (now == 0) { live.host = "127.0.0.1"; live.port = Options.port; live.tunnelTo = ""; if (LiveTestServer.Current == null) StartServer(); }
+                    else ChooseRedis(live);
                 }
                 // a Redis or an archive chosen: the built-in test stream stopped, so it is not what is read (it listens
                 // on 6380, the tunnel's own port), and what it sent is let go with it (PicmapLive.Forget)
@@ -222,19 +323,46 @@ namespace Picmap.Live
             }
             if (src == 1)
             {
+                // the connections that opened before, one pick away
+                List<string> recent = Recent();
+                if (recent.Count > 0)
+                {
+                    string[] said = new string[recent.Count + 1];
+                    said[0] = "Pick one...";
+                    for (int i = 0; i < recent.Count; i++) said[i + 1] = Said(recent[i]);
+                    int picked = EditorGUILayout.Popup(new GUIContent("Recent", "The Redis connections that opened on this machine, the last first: one picked is connected to at once."), 0, said);
+                    if (picked > 0)
+                    {
+                        Undo.RecordObject(live, "Picmap Live source");
+                        if (Apply(live, recent[picked - 1])) Restart(live, 1);
+                    }
+                }
+                // where the Redis is: on another computer, its ssh name and its port there; on this one, host and port
                 EditorGUI.BeginChangeCheck();
-                string host = EditorGUILayout.TextField(new GUIContent("Host", "127.0.0.1 for DevShare's forward or a local Redis; a name a DevShare session gives (.test)."), live.host);
-                int port = EditorGUILayout.IntField("Port", live.port);
-                string pass = EditorGUILayout.TextField(new GUIContent("Password File", "A file holding the password, outside the project; empty: none sent."), live.passwordFile);
-                string tunnel = EditorGUILayout.TextField(new GUIContent("SSH Tunnel", "An ssh host (an alias of ~/.ssh/config: fermi-weber for weber's producer). The editor opens the tunnel itself, from Port here to Remote Port there, and keeps it open while this source is followed. Empty: none (a Redis on this computer, or DevShare's forward)."), live.tunnelTo);
-                int remote = live.tunnelRemotePort;
-                if (!string.IsNullOrEmpty(tunnel)) remote = EditorGUILayout.IntField(new GUIContent("Remote Port", "The Redis port on the ssh host (weber's producer: 6391)."), live.tunnelRemotePort);
+                string tunnel = EditorGUILayout.TextField(new GUIContent("SSH Host", "The computer the producer's Redis is on, as ssh knows it (an alias of ~/.ssh/config: fermi-weber for weber). The editor opens the tunnel itself, from Local Port here to Redis Port there, and keeps it open while this source is followed. Empty: a Redis on this computer (or DevShare's forward)."), live.tunnelTo);
+                if (string.IsNullOrEmpty(tunnel)) Hint("empty: a Redis on this computer");
+                bool through = !string.IsNullOrEmpty(tunnel.Trim());
+                string host = live.host;
+                int port = live.port, remote = live.tunnelRemotePort;
+                if (through)
+                {
+                    remote = EditorGUILayout.IntField(new GUIContent("Redis Port There", "The Redis port on the ssh host (weber's producer: 6391)."), live.tunnelRemotePort);
+                    port = EditorGUILayout.IntField(new GUIContent("Local Port", "The port of this computer the tunnel starts from: any free one (not the built-in test stream's while it runs)."), live.port);
+                }
+                else
+                {
+                    host = EditorGUILayout.TextField(new GUIContent("Host", "127.0.0.1 for a Redis on this computer or DevShare's forward; a name a DevShare session gives (.test)."), live.host);
+                    port = EditorGUILayout.IntField(new GUIContent("Port", "The Redis's port (a Redis's own: 6379)."), live.port);
+                }
+                string pass = EditorGUILayout.TextField(new GUIContent("Password File", "A file holding the password, outside the project (~/.config/picmap/redis.pass, mode 600); empty: none sent."), live.passwordFile);
+                if (string.IsNullOrEmpty(pass)) Hint("empty: no password");
                 if (EditorGUI.EndChangeCheck())
                 {
                     Undo.RecordObject(live, "Picmap Live source");
                     live.host = host; live.port = port; live.passwordFile = pass; live.tunnelTo = tunnel.Trim(); live.tunnelRemotePort = remote;
                     if (!string.IsNullOrEmpty(live.tunnelTo) && !Local(live.host)) live.host = "127.0.0.1";     // a tunnel ends on this computer
                 }
+                if (live.State == LiveRedis.State.Open) Remember(live);
             }
             else if (src == 2)
             {
@@ -303,6 +431,7 @@ namespace Picmap.Live
                 EditorGUILayout.EndHorizontal();
             }
             PicmapStyle.End();
+            return src;
         }
 
         /// <summary>Everything received let go and the source read again from the beginning: the test stream started
@@ -365,7 +494,7 @@ namespace Picmap.Live
             {
                 copy = MockCommand(live);
                 return "Nothing listens at " + at + ". Either start the mock on this computer with the command below (made-up data, Python), " +
-                       "or give an SSH Tunnel (fermi-weber, Remote Port 6391) to read weber's producer.";
+                       "or give an SSH Host (fermi-weber, Redis Port There 6391) to read weber's producer.";
             }
             return "Connecting to " + at + (live.Problem.Length > 0 ? ": " + live.Problem : "...");
         }
@@ -517,7 +646,7 @@ namespace Picmap.Live
     using UnityEditor.Toolbars;
     using UnityEngine.UIElements;
 
-    /// <summary>The Picmap toolbar's Live button: the Picmap window on its Stream tab.</summary>
+    /// <summary>The Picmap toolbar's Live button: the Picmap window on its Live > Source page.</summary>
     [EditorToolbarElement(Id, typeof(SceneView))]
     class PicmapStreamsButton : EditorToolbarButton
     {
@@ -538,7 +667,7 @@ namespace Picmap.Live
                 }
             });
             tooltip = "Picmap Live: where the data come from, each stream's state, the map, and its settings";
-            clicked += () => PicmapMainWindow.Open("Stream");
+            clicked += () => PicmapMainWindow.Open(PicmapLiveStreams.Page);
         }
     }
 

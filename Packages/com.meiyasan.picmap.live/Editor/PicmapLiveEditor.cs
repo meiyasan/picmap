@@ -20,8 +20,8 @@ namespace Picmap.Live
                          : l.State == LiveRedis.State.Off ? "off" : "connecting" + (l.Problem.Length > 0 ? " · " + l.Problem : "");
             bool archive = l.source == PicmapLive.Source.Archive;
             if (archive) state = l.ArchiveNote.Length > 0 ? "archive · " + l.ArchiveNote : "archive";
-            if (!PicmapMainWindow.Hosting) { PicmapMainWindow.Card(state, "Stream"); return; }
-            // the source is the Stream tab's own section, above this one in the window
+            if (!PicmapMainWindow.Hosting) { PicmapMainWindow.Card(state, PicmapLiveStreams.Page); return; }
+            // the source is the Source page's own section, above this one in the window
             LiveStore s = l.store;
             int kept = double.IsNaN(s.Oldest) ? 0 : (int)(s.Newest - s.Oldest);
             if (PicmapStyle.Section("live.player", "Player", l.DetectorName(l.detector) + " · " + (l.Following ? "live" : "browsing") + " · " + kept + " s kept", "The detector shown, the traces' span, how much is kept to browse."))
@@ -36,7 +36,7 @@ namespace Picmap.Live
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Player")) PicmapLivePlayerWindow.Open();
                 if (GUILayout.Button("Traces")) PicmapLiveTracesWindow.Open();
-                if (GUILayout.Button("Settings")) PicmapMainWindow.Open("Stream");
+                if (GUILayout.Button("Source")) PicmapMainWindow.Open(PicmapLiveStreams.Page);
                 EditorGUILayout.EndHorizontal();
                 PicmapStyle.End();
             }

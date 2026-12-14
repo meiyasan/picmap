@@ -350,7 +350,7 @@ namespace Picmap.Live.Tests
                     if (sent[a].Ifo != sent[b].Ifo)
                         Assert.That(Math.Abs(sent[a].Gps - sent[b].Gps), Is.GreaterThanOrEqualTo(1.0), sent[a].Id + " and " + sent[b].Id);
 
-            // the rate changed while it runs (as the Stream tab does): from the next second on
+            // the rate changed while it runs (as the Source page does): from the next second on
             var none = new LiveTestOptions();
             none.TakeLive(o);
             none.rate = 0f;

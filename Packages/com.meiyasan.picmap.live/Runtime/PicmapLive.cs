@@ -33,7 +33,7 @@ namespace Picmap.Live
         public int port = 6380;
         [Tooltip("A file holding the password, outside the project; none: no password is sent.")]
         public string passwordFile = "~/.config/picmap/redis.pass";
-        [Tooltip("An ssh host (an alias of ~/.ssh/config, fermi-weber for instance): the editor opens a tunnel from Port here to Remote Port there, and keeps it open while this source is followed. Empty: no tunnel (a Redis on this computer, or DevShare's forward).")]
+        [Tooltip("An ssh host (an alias of ~/.ssh/config, fermi-weber for instance): the editor opens a tunnel from Port here (Local Port on the Source page) to Remote Port there (Redis Port There), and keeps it open while this source is followed. Empty: no tunnel (a Redis on this computer, or DevShare's forward).")]
         public string tunnelTo = "";
         [Tooltip("The Redis port on the ssh host the tunnel leads to (weber's producer: 6391).")]
         public int tunnelRemotePort = 6391;

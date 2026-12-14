@@ -45,7 +45,7 @@ the mock, or weber through the tunnel below).
 **A fake stream at once:** `Assets/Scenes/Main.unity` reads the built-in test stream (port 6380), and Play
 starts it when it is stopped: H1, L1, V1, K1 and G1 by default. On a copy without the data folder, open
 `share/gravityspy.picmap` first (the viewer's Inspector has a button for it): the detections are placed on
-its maps. For weber's producer, choose Source Redis and the tunnel below.
+its maps. For weber's producer, choose Redis on the Live > Source page and give the tunnel below.
 
 **The Picmap toolbar** in the Scene view (Overlays > Picmap) holds, left to right:
 - **map:** the Picmap window, its Viewer tab (every setting);
@@ -58,10 +58,18 @@ its maps. For weber's producer, choose Source Redis and the tunnel below.
 - **mast:** the built-in test stream, lit while it runs (a click starts or stops it).
 
 A choice there is the viewer's own setting: undone with Undo, saved with the scene. The map, pen and wave
-icons open the **Picmap window** on that tab (also Window > Picmap). Its **Settings > Stream** tab has
-these sections:
-- **Source:** the built-in test stream, a Redis (host, port, password file), or an archive.
-- **Built-in Test Stream:** start / stop, its options and its log.
+icons open the **Picmap window** on that tab (also Window > Picmap). Its **Live > Source** page, the Live
+group's first, has these sections:
+- **Source:** three choices, each said in a line under them, and the chosen one's settings:
+  - **Built-in:** made-up detector data made in this editor; nothing to install or run (Start, or Play).
+  - **Redis:** a producer's Redis. On this computer: Host and Port. On another: its ssh name in **SSH Host**
+    (`fermi-weber`) and **Redis Port There** (6391); the editor opens the tunnel itself from **Local Port**.
+    **Password File** is read, never shown. **Recent** lists the connections that opened on this machine,
+    one pick away; Built-in and Redis keep each its own settings when switching between them.
+  - **Archive:** a folder a producer wrote, read from disk.
+  - **Kafka** is not read: Picmap Live reads Redis streams; a Kafka topic needs a bridge writing it into a
+    Redis in the producer's layout (`LIVE_PROMPT.md`).
+- **Built-in Test Stream:** under Built-in only: start / stop, its options and its log.
 - **Streams:** each detector's streams and when each last came.
 - **Map:** the version, new events towards the next refit, a refit under way, and **Refit now**.
 - Picmap Live's own settings: Player, Detectors, Betas, Zoom and scales, State vector, Placing, Encoder.
@@ -224,7 +232,7 @@ it is) and holds:
 - the viewer on the `glitches_ssl` map, with Picmap Live;
 - the Canvas in columns (below), its words set in the scene ("Glitches found");
 - the built-in test stream (`PicmapLiveTestStream`), started in Play mode and in a build. In edit mode,
-  start it from the Settings > Stream tab.
+  start it from the Live > Source page.
 
 Its Live points at 127.0.0.1:6380; point it at a real stream instead, and the panels follow.
 
@@ -306,7 +314,7 @@ The client is a small RESP2 one over a socket (`Runtime/LiveRedis.cs`): nothing 
 To weber, two ways. The password stays in `~/.config/picmap/redis.pass` (mode 600, never in the
 project) and AUTH is sent either way:
 
-- **An SSH tunnel:** in Picmap > Live, Source Redis, set SSH Tunnel `fermi-weber` and Remote Port 6391 (port 6380 here): the editor opens `ssh -N -L 6380:localhost:6391 fermi-weber` itself while the source is followed, closes it with the source, and shows ssh's error when it fails (weber's Redis listens on 6391; 6390 is another user's). The built-in test stream listens on 6380 too: stop it first, or Picmap Live says so.
+- **An SSH tunnel:** in the Picmap window, Live > Source, choose Redis, set SSH Host `fermi-weber` and Redis Port There 6391 (Local Port 6380 here): the editor opens `ssh -N -L 6380:localhost:6391 fermi-weber` itself while the source is followed, closes it with the source, and shows ssh's error when it fails (weber's Redis listens on 6391; 6390 is another user's). Choosing Redis stops the built-in test stream, which listens on 6380 too, and Play does not start it while a tunnel is set.
 - **What is happening:** under the source, one sentence says what it is doing and what to do when nothing comes (nothing listening: the mock's command for this scene, to copy; connected but silent: the producer is not sending). Restart lets go of everything received, starts the test stream or the tunnel again and reads from the beginning; Stop stops reading.
 - **Through DevShare**, with no tunnel of one's own; see `../../DEVSHARE_PLAN.md`.
   - **On weber:** `devshare share --keep FILE --duration none` shares the Redis under a name, for
