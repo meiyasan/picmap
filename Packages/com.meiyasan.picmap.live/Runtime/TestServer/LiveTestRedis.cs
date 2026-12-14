@@ -14,6 +14,8 @@ namespace Picmap.Live
     /// streams, served over RESP2 on a port (one thread a client). It answers what Picmap Live asks (AUTH, PING,
     /// GET, SET, HGETALL, HGET, HSET, EXISTS, ZADD, ZRANGEBYSCORE, ZCARD, XADD, XLEN, XRANGE, XREVRANGE,
     /// XREAD with BLOCK), and MONITOR as Redis does, so redis-cli can watch it. Ids are "&lt;ms&gt;-&lt;seq&gt;".
+    /// An entry of a stream or a member of a sorted set can be kept (Keep): the trims (XADD's MAXLEN, ZTrimBelow)
+    /// pass over it until it is let go, so the seconds round a detection outlive the rolling window.
     /// </summary>
     public sealed class LiveTestRedis : IDisposable
     {
@@ -22,6 +24,14 @@ namespace Picmap.Live
             public long Ms, Seq;
             public string Id;
             public List<KeyValuePair<string, byte[]>> Fields;
+            public long Bytes;                                          // its fields' names and values
+        }
+
+        // a kept entry or member: kept as many times as Keep was called for it, and the bytes it held when first kept
+        sealed class Hold
+        {
+            public int Count;
+            public long Bytes;
         }
 
         sealed class Client
@@ -37,8 +47,10 @@ namespace Picmap.Live
         readonly Dictionary<string, Dictionary<string, byte[]>> hashes = new Dictionary<string, Dictionary<string, byte[]>>();
         readonly Dictionary<string, List<Entry>> streams = new Dictionary<string, List<Entry>>();
         readonly Dictionary<string, List<KeyValuePair<double, string>>> zsets = new Dictionary<string, List<KeyValuePair<double, string>>>();
+        readonly Dictionary<string, Dictionary<string, Hold>> kept = new Dictionary<string, Dictionary<string, Hold>>();   // per stream its kept ids, per sorted set its kept members
         readonly List<Client> clients = new List<Client>();
         long lastMs, lastSeq;
+        long streamBytes, stringBytes, keptBytes;
         TcpListener listener;
         Thread accepting;
         volatile bool running;
@@ -55,10 +67,23 @@ namespace Picmap.Live
         public bool Running { get { return running; } }
         public int Port { get; private set; }
 
+        /// <summary>About how many bytes the streams' entries hold (their fields' names and values), kept ones
+        /// included.</summary>
+        public long StreamBytes { get { lock (gate) return streamBytes; } }
+
+        /// <summary>About how many bytes of the streams' entries are kept from the trims (Keep).</summary>
+        public long KeptBytes { get { lock (gate) return keptBytes; } }
+
+        /// <summary>How many bytes the strings (SET keys) hold, expired ones not yet let go included.</summary>
+        public long StringBytes { get { lock (gate) return stringBytes; } }
+
         static double Now { get { return (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds; } }
 
         // ---- the store, for the producer ----------------------------------------------------------------------
 
+        /// <summary>An entry added to a stream, its id returned. With maxLen, the stream is cut back to its newest
+        /// maxLen entries once it holds 100 more (as MAXLEN ~ does): kept entries (Keep) are passed over and do
+        /// not count.</summary>
         public string XAdd(string stream, List<KeyValuePair<string, byte[]>> fields, int maxLen = 0)
         {
             lock (gate)
@@ -66,18 +91,44 @@ namespace Picmap.Live
                 long ms = (long)(Now * 1000);
                 if (ms <= lastMs) { ms = lastMs; lastSeq++; }
                 else { lastMs = ms; lastSeq = 0; }
-                Entry e = new Entry { Ms = ms, Seq = lastSeq, Id = ms + "-" + lastSeq, Fields = fields };
+                long bytes = 0;
+                foreach (var f in fields) bytes += f.Key.Length + (f.Value != null ? f.Value.Length : 0);
+                Entry e = new Entry { Ms = ms, Seq = lastSeq, Id = ms + "-" + lastSeq, Fields = fields, Bytes = bytes };
                 if (!streams.TryGetValue(stream, out List<Entry> l)) streams[stream] = l = new List<Entry>();
                 l.Add(e);
-                if (maxLen > 0 && l.Count > maxLen + 100) l.RemoveRange(0, l.Count - maxLen);
+                streamBytes += bytes;
+                if (maxLen > 0) TrimLocked(stream, l, maxLen);
                 System.Threading.Monitor.PulseAll(gate);
                 return e.Id;
             }
         }
 
+        // the oldest entries that are not kept dropped, down to maxLen of them, once more than maxLen + 100 are
+        // there (each kept id is one of the stream's: the producer keeps only what it finds)
+        void TrimLocked(string stream, List<Entry> l, int maxLen)
+        {
+            kept.TryGetValue(stream, out var k);
+            int held = k != null ? k.Count : 0;
+            if (l.Count - held <= maxLen + 100) return;
+            int drop = l.Count - held - maxLen, w = 0;
+            for (int i = 0; i < l.Count; i++)
+            {
+                if (drop > 0 && (k == null || !k.ContainsKey(l[i].Id))) { drop--; streamBytes -= l[i].Bytes; continue; }
+                l[w++] = l[i];
+            }
+            l.RemoveRange(w, l.Count - w);
+        }
+
         public void Set(string key, byte[] value, double expireSeconds = 0)
         {
-            lock (gate) kv[key] = new KeyValuePair<byte[], double>(value, expireSeconds > 0 ? Now + expireSeconds : 0);
+            lock (gate) SetLocked(key, value, expireSeconds > 0 ? Now + expireSeconds : 0);
+        }
+
+        void SetLocked(string key, byte[] value, double expireAt)
+        {
+            if (kv.TryGetValue(key, out var old) && old.Key != null) stringBytes -= old.Key.Length;
+            kv[key] = new KeyValuePair<byte[], double>(value, expireAt);
+            if (value != null) stringBytes += value.Length;
         }
 
         public byte[] Get(string key)
@@ -88,8 +139,154 @@ namespace Picmap.Live
         byte[] GetLocked(string key)
         {
             if (!kv.TryGetValue(key, out var v)) return null;
-            if (v.Value > 0 && Now > v.Value) { kv.Remove(key); return null; }
+            if (v.Value > 0 && Now > v.Value) { kv.Remove(key); if (v.Key != null) stringBytes -= v.Key.Length; return null; }
             return v.Key;
+        }
+
+        /// <summary>A key taken away, whatever it holds (a string, a hash, a stream, a sorted set), and what of it
+        /// was kept; whether there was one.</summary>
+        public bool Del(string key)
+        {
+            lock (gate)
+            {
+                bool any = false;
+                if (kv.TryGetValue(key, out var v)) { if (v.Key != null) stringBytes -= v.Key.Length; kv.Remove(key); any = true; }
+                if (hashes.Remove(key)) any = true;
+                if (streams.TryGetValue(key, out var l)) { foreach (Entry e in l) streamBytes -= e.Bytes; streams.Remove(key); any = true; }
+                if (zsets.Remove(key)) any = true;
+                if (kept.TryGetValue(key, out var k)) { foreach (Hold h in k.Values) keptBytes -= h.Bytes; kept.Remove(key); }
+                return any;
+            }
+        }
+
+        // ---- kept from the trims -------------------------------------------------------------------------------
+
+        /// <summary>An entry of a stream (by its id), or a member of a sorted set, kept from the trims until it is
+        /// let go as many times as it was kept (two detections may keep the same second).</summary>
+        public void Keep(string key, string id) { lock (gate) KeepLocked(key, id); }
+
+        void KeepLocked(string key, string id)
+        {
+            if (!kept.TryGetValue(key, out var k)) kept[key] = k = new Dictionary<string, Hold>();
+            if (k.TryGetValue(id, out Hold h)) { h.Count++; return; }
+            h = new Hold { Count = 1 };
+            if (streams.TryGetValue(key, out var l)) { Entry e = Find(l, id); if (e != null) h.Bytes = e.Bytes; }
+            k[id] = h;
+            keptBytes += h.Bytes;
+        }
+
+        /// <summary>A kept entry or member let go once; trimmed as any other once let go as often as it was kept.</summary>
+        public void LetGo(string key, string id)
+        {
+            lock (gate)
+            {
+                if (!kept.TryGetValue(key, out var k) || !k.TryGetValue(id, out Hold h)) return;
+                if (--h.Count > 0) return;
+                k.Remove(id);
+                keptBytes -= h.Bytes;
+                if (k.Count == 0) kept.Remove(key);
+            }
+        }
+
+        /// <summary>The members of the sorted set `index` scored lo to hi (both in) kept, and the entries of
+        /// `stream` they name: a stream's seconds kept through its index (index:&lt;stream&gt;, scored by their
+        /// time). The ids kept, by score.</summary>
+        public List<string> KeepByScore(string index, string stream, double lo, double hi)
+        {
+            lock (gate)
+            {
+                List<string> got = RangeByScoreLocked(index, lo, hi);
+                foreach (string id in got) { KeepLocked(index, id); KeepLocked(stream, id); }
+                return got;
+            }
+        }
+
+        /// <summary>Whether an entry of a stream, or a member of a sorted set, is kept.</summary>
+        public bool IsKept(string key, string id)
+        {
+            lock (gate) return kept.TryGetValue(key, out var k) && k.ContainsKey(id);
+        }
+
+        /// <summary>How many entries of a stream, or members of a sorted set, are kept.</summary>
+        public int KeptIn(string key)
+        {
+            lock (gate) return kept.TryGetValue(key, out var k) ? k.Count : 0;
+        }
+
+        // the entry of that id, by a binary search: a stream's ids only grow
+        static Entry Find(List<Entry> l, string id)
+        {
+            if (!IdKey(id, out long ms, out long seq)) return null;
+            int lo = 0, hi = l.Count - 1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2, c = CmpId(l[mid], ms, seq);
+                if (c == 0) return l[mid];
+                if (c < 0) lo = mid + 1; else hi = mid - 1;
+            }
+            return null;
+        }
+
+        // ---- read back, as a client would (and a test does) ----------------------------------------------------
+
+        /// <summary>How many entries a stream holds (XLEN).</summary>
+        public int XLen(string stream)
+        {
+            lock (gate) return streams.TryGetValue(stream, out var l) ? l.Count : 0;
+        }
+
+        /// <summary>A stream's entry ids, oldest first.</summary>
+        public List<string> XIds(string stream)
+        {
+            lock (gate)
+            {
+                var ids = new List<string>();
+                if (streams.TryGetValue(stream, out var l)) foreach (Entry e in l) ids.Add(e.Id);
+                return ids;
+            }
+        }
+
+        /// <summary>A stream's entries, oldest first: each id with its fields as they were added.</summary>
+        public List<KeyValuePair<string, List<KeyValuePair<string, byte[]>>>> XEntries(string stream)
+        {
+            lock (gate)
+            {
+                var got = new List<KeyValuePair<string, List<KeyValuePair<string, byte[]>>>>();
+                if (streams.TryGetValue(stream, out var l)) foreach (Entry e in l) got.Add(new KeyValuePair<string, List<KeyValuePair<string, byte[]>>>(e.Id, e.Fields));
+                return got;
+            }
+        }
+
+        /// <summary>The members of a sorted set scored lo to hi (both in), by score (ZRANGEBYSCORE).</summary>
+        public List<string> ZRangeByScore(string key, double lo, double hi)
+        {
+            lock (gate) return RangeByScoreLocked(key, lo, hi);
+        }
+
+        List<string> RangeByScoreLocked(string key, double lo, double hi)
+        {
+            var got = new List<string>();
+            if (zsets.TryGetValue(key, out var z))
+                for (int i = Lower(z, lo, ""); i < z.Count && z[i].Key <= hi; i++) got.Add(z[i].Value);
+            return got;
+        }
+
+        /// <summary>How many members a sorted set holds (ZCARD).</summary>
+        public int ZCard(string key)
+        {
+            lock (gate) return zsets.TryGetValue(key, out var z) ? z.Count : 0;
+        }
+
+        /// <summary>A hash's fields with their values' bytes as stored (a copy); empty when there is none.</summary>
+        public Dictionary<string, byte[]> HGetAll(string key)
+        {
+            lock (gate) return hashes.TryGetValue(key, out var h) ? new Dictionary<string, byte[]>(h) : new Dictionary<string, byte[]>();
+        }
+
+        /// <summary>Whether a key holds anything (EXISTS): a string not expired, a hash, a stream or a sorted set.</summary>
+        public bool Exists(string key)
+        {
+            lock (gate) return GetLocked(key) != null || hashes.ContainsKey(key) || streams.ContainsKey(key) || zsets.ContainsKey(key);
         }
 
         public void HSet(string key, string field, string value) { HSet(key, field, Encoding.UTF8.GetBytes(value ?? "")); }
@@ -126,13 +323,18 @@ namespace Picmap.Live
             }
         }
 
+        /// <summary>The members scored below lo taken away, but for the kept ones (Keep).</summary>
         public void ZTrimBelow(string key, double lo)
         {
             lock (gate)
             {
                 if (!zsets.TryGetValue(key, out var z)) return;
                 int at = Lower(z, lo, "");
-                if (at > 0) z.RemoveRange(0, at);
+                if (at == 0) return;
+                if (!kept.TryGetValue(key, out var k)) { z.RemoveRange(0, at); return; }
+                int w = 0;
+                for (int i = 0; i < at; i++) if (k.ContainsKey(z[i].Value)) z[w++] = z[i];
+                z.RemoveRange(w, at - w);
             }
         }
 
@@ -286,7 +488,7 @@ namespace Picmap.Live
                     double ex = 0;
                     for (int i = 3; i < args.Count - 1; i++)
                         if (Arg(args, i).ToUpperInvariant() == "EX") double.TryParse(Arg(args, i + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out ex);
-                    kv[Arg(args, 1)] = new KeyValuePair<byte[], double>(args[2], ex > 0 ? Now + ex : 0);
+                    SetLocked(Arg(args, 1), args[2], ex > 0 ? Now + ex : 0);
                     Simple(r, "OK");
                     return;
                 }
@@ -336,9 +538,7 @@ namespace Picmap.Live
                 case "ZRANGEBYSCORE":
                 {
                     double lo = Score(Arg(args, 2), double.NegativeInfinity), hi = Score(Arg(args, 3), double.PositiveInfinity);
-                    var got = new List<string>();
-                    if (zsets.TryGetValue(Arg(args, 1), out var z))
-                        for (int i = Lower(z, lo, ""); i < z.Count && z[i].Key <= hi; i++) got.Add(z[i].Value);
+                    List<string> got = RangeByScoreLocked(Arg(args, 1), lo, hi);
                     Array(r, got.Count);
                     foreach (string m in got) Bulk(r, Encoding.UTF8.GetBytes(m));
                     return;

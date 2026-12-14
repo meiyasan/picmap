@@ -19,14 +19,20 @@ namespace Picmap.Live
         public string ifos = "H1,L1,V1,K1,G1";
         [Tooltip("Channels of the bands and the wavelet tiles: 6, six Q planes named as gravityspy_mj6's (Q 1 to Q 316); 3, the three Morse betas (3, 30, 300); any other count, Q planes from 1 to 316.")]
         public int channels = 6;
-        [Tooltip("Glitches a minute, per detector.")]
+        [Tooltip("Glitches a minute, per detector: a Poisson count each second, each glitch at its own time. None comes within 1 s of another detector's, so with several detectors fewer come than asked.")]
         public float rate = 6f;
         [Tooltip("Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector.")]
         public float waveEvery = 60f;
         [Tooltip("GPS time of the first second.")]
         public double gps = 1437300084.0;
-        [Tooltip("Seconds of each stream kept (the oldest dropped).")]
+        [Tooltip("Seconds of each stream kept, rolling (the oldest dropped); the seconds round a detection are kept longer (keepAround).")]
         public int keepSeconds = 600;
+        [Tooltip("Seconds kept on each side of a detection's second, in every stream of its detector (an injected wave's: every detector), after the rolling keepSeconds have passed: its CWT and Q-transform stay at the source while the display shows it (0: none).")]
+        public int keepAround = 4;
+        [Tooltip("Minutes the seconds round a detection are kept at most, from its time: older ones are let go, so what they take stays bounded (0: none kept past keepSeconds).")]
+        public float keepAroundMinutes = 120f;
+        [Tooltip("Megabytes the seconds round the detections may take at most: past it the oldest detections' are let go first, whatever the rate and the detectors (0: no such bound, the minutes alone).")]
+        public float keepAroundMegabytes = 1024f;
         [Tooltip("The Picmap data folder of the reference collection; empty: StreamingAssets/Picmap.")]
         public string dataFolder = "";
         public string dataset = "glitches_ssl";
@@ -47,6 +53,27 @@ namespace Picmap.Live
         public int seconds;
         [Tooltip("The same glitches at the same times every run (-1: different each time).")]
         public int seed = -1;
+
+        /// <summary>The settings the producer reads as it goes, taken from another: the rate, the waves, what is
+        /// kept (keepSeconds, keepAround, keepAroundMinutes, keepAroundMegabytes), the refit's, the proprietary banner, when to stop.
+        /// Set on a running stream's own options (LiveTestServer.Options), they apply at once; the others (port,
+        /// address, password, detectors, channels, strips, the reference collection, the GPS start, the seed) wait
+        /// for the next Start.</summary>
+        public void TakeLive(LiveTestOptions from)
+        {
+            if (from == null || from == this) return;
+            rate = from.rate;
+            waveEvery = from.waveEvery;
+            keepSeconds = from.keepSeconds;
+            keepAround = from.keepAround;
+            keepAroundMinutes = from.keepAroundMinutes;
+            keepAroundMegabytes = from.keepAroundMegabytes;
+            proprietary = from.proprietary;
+            refitAfter = from.refitAfter;
+            autoRefit = from.autoRefit;
+            refitSeconds = from.refitSeconds;
+            seconds = from.seconds;
+        }
     }
 
     /// <summary>
@@ -62,6 +89,8 @@ namespace Picmap.Live
         readonly LiveTestProducer producer;
         readonly List<string> log = new List<string>();
 
+        /// <summary>The options it runs with: the very object the producer reads every second, so that what it reads
+        /// as it goes (LiveTestOptions.TakeLive) changes the running stream when set here.</summary>
         public LiveTestOptions Options { get; }
         public string Collection { get; }
         public int Clients { get { return redis.ClientCount; } }
@@ -72,6 +101,23 @@ namespace Picmap.Live
         public int MapVersion { get { return producer.MapVersion; } }
         public int Strips { get { return producer.Strips; } }
         public bool Running { get { return redis.Running; } }
+
+        /// <summary>About how many bytes it holds: its streams' entries and its strings (each detection's strip
+        /// and views, the refits' reference places); its hashes and sorted sets, small beside them, left out.</summary>
+        public long Bytes { get { return redis.StreamBytes + redis.StringBytes; } }
+
+        /// <summary>About how many bytes its streams' entries hold, those kept round detections included.</summary>
+        public long StreamBytes { get { return redis.StreamBytes; } }
+
+        /// <summary>About how many bytes of its streams are the seconds kept round detections (keepAround), those
+        /// still within the rolling keepSeconds and those past it.</summary>
+        public long KeptBytes { get { return redis.KeptBytes; } }
+
+        /// <summary>How many bytes its strings hold: mostly each detection's own pictures.</summary>
+        public long StringBytes { get { return redis.StringBytes; } }
+
+        /// <summary>How many detections have their seconds kept (keepAround), for at most keepAroundMinutes.</summary>
+        public int KeptDetections { get { return producer.Kept; } }
 
         /// <summary>The newest lines of what it did (requests answered, refits), oldest first.</summary>
         public List<string> Log { get { lock (log) return new List<string>(log); } }

@@ -1072,6 +1072,10 @@ class Mock(MiniRedis):
                      xyz=struct.pack("<3f", *xyz), pcs=self.ref.pcs_of(near if near is not None else g.get("row", 0)), map_version=self.map_version,
                      neighbors=json.dumps(self.ref.nearest(xyz, 10)), coinc=json.dumps([]),
                      strip_url="glitch:%s:strip" % tid, views_url="glitch:%s:view:{view}" % tid)
+        if near is not None and not novel and not wave and 0 <= self.ref.code[near] < len(self.ref.classes):
+            # its true class: the label its source reference glitch has in the field read (the class it was copied
+            # from); none for a wave or a novel glitch, which come from no reference glitch
+            entry["truth_name"] = self.ref.classes[self.ref.code[near]]
         if wave:
             entry["kind"] = "software injection"       # what it is, when it is not the usual thing (a glitch)
         return entry, dict(glitch=g, c=c, near=near, novel=novel, xyz=xyz)

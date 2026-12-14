@@ -396,7 +396,7 @@ namespace Picmap.Live
         {
             LiveTestServer s = LiveTestServer.Current;
             LiveTestOptions o = Options;
-            string holds = s == null ? "stopped" : "port " + o.port + "  ·  " + s.Clients + " client" + (s.Clients == 1 ? "" : "s") + "  ·  " + s.Seconds + " s  ·  " + s.Triggers + " triggers";
+            string holds = s == null ? "stopped" : "port " + o.port + "  ·  " + s.Clients + " client" + (s.Clients == 1 ? "" : "s") + "  ·  " + s.Seconds + " s  ·  " + s.Triggers + " triggers  ·  " + Size(s.Bytes);
             if (!PicmapStyle.Section("live.testserver", "Built-in Test Stream", holds,
                     "A small Redis and a producer of made-up detector data in this editor (the mock's, without Python): connect to it with Source Built-in, or any Redis client.")) return;
             EditorGUILayout.BeginHorizontal();
@@ -406,15 +406,15 @@ namespace Picmap.Live
                 GUILayout.Label(s.Collection + "  ·  " + (s.Strips > 0 ? s.Strips + " real glitch strips" : "drawn stand-ins") + "  ·  map v" + s.MapVersion + (s.Refitting ? ", refitting" : "") + "  ·  " + s.Commands + " commands", EditorStyles.miniLabel);
             EditorGUILayout.EndHorizontal();
             if (problem.Length > 0) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+            GUIStyle note = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true };
 
             EditorGUI.BeginChangeCheck();
+            // what the stream is made of: taken when it starts
             o.port = EditorGUILayout.IntField("Port", o.port);
             o.ifos = EditorGUILayout.TextField(new GUIContent("Detectors", "Comma separated: H1,L1,V1,K1,G1."), o.ifos);
             int planes = EditorGUILayout.Popup(new GUIContent("Channels", "The planes of the bands and the wavelet tiles: the six Q planes of gravityspy_mj6 (Q 1 to Q 316), or the three Morse betas (3, 30, 300)."),
                 o.channels == 3 ? 1 : 0, new[] { new GUIContent("6 Q planes (gravityspy_mj6)"), new GUIContent("3 betas (3, 30, 300)") });
             o.channels = planes == 1 ? 3 : 6;
-            o.rate = EditorGUILayout.Slider(new GUIContent("Rate", "Triggers a minute, per detector."), o.rate, 0.5f, 120f);
-            o.waveEvery = EditorGUILayout.Slider(new GUIContent("Wave Every (s)", "Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector."), o.waveEvery, 0f, 600f);
             EditorGUILayout.BeginHorizontal();
             o.strips = EditorGUILayout.TextField(new GUIContent("Strips", "A folder of real glitch strips (index.json and PNGs); empty: <project>/MockData/strips_128. Without them, drawn stand-ins."), o.strips);
             if (GUILayout.Button("Browse", EditorStyles.miniButton, GUILayout.Width(60f)))
@@ -423,18 +423,45 @@ namespace Picmap.Live
                 if (!string.IsNullOrEmpty(picked)) o.strips = picked;
             }
             EditorGUILayout.EndHorizontal();
+            if (s != null) GUILayout.Label("Port, Detectors, Channels and Strips apply at the next Start.", note);
+
+            // what the producer reads as it goes: the running stream takes it at once (LiveTestOptions.TakeLive)
+            o.rate = EditorGUILayout.Slider(new GUIContent("Rate", "Glitches a minute, per detector: a Poisson count each second, each glitch at its own time. None comes within 1 s of another detector's, so with several detectors fewer come than asked (with four at 6 a minute, about 5 each)."), o.rate, 0.5f, 120f);
+            o.waveEvery = EditorGUILayout.Slider(new GUIContent("Wave Every (s)", "Seconds between injected gravitational waves, on average, seen by every detector at once (0: none). A glitch belongs to one detector."), o.waveEvery, 0f, 600f);
+            int keptMinutes = Mathf.Clamp(Mathf.RoundToInt(o.keepSeconds / 60f), 1, 120);
+            int keep = EditorGUILayout.IntSlider(new GUIContent("Keep (min)", "Minutes of every stream kept, rolling: the oldest seconds dropped (the seconds round a detection are kept longer, Keep Around). About 0.3 MB a second per detector with six Q planes, 0.17 MB with three."), keptMinutes, 1, 120);
+            if (keep != keptMinutes) o.keepSeconds = 60 * keep;
+            o.keepAround = EditorGUILayout.IntSlider(new GUIContent("Keep Around (s)", "Seconds kept on each side of a detection's second, in every stream of its detector (an injected wave's: every detector), after the rolling Keep has passed: its CWT and Q-transform stay at the source while the display shows it (0: none)."), o.keepAround, 0, 30);
+            o.keepAroundMinutes = EditorGUILayout.Slider(new GUIContent("Keep Around For (min)", "Minutes the seconds round a detection are kept at most, from its time: older ones are let go, so what they take stays bounded (0: none kept past Keep)."), o.keepAroundMinutes, 0f, 480f);
+            o.keepAroundMegabytes = EditorGUILayout.Slider(new GUIContent("Keep Around At Most (MB)", "Megabytes the seconds round the detections may take at most: past it the oldest detections' are let go first, whatever the rate and the detectors (0: the minutes alone)."), o.keepAroundMegabytes, 0f, 8192f);
             o.proprietary = EditorGUILayout.Toggle(new GUIContent("Proprietary", "Say the data are proprietary: the display shows its banner."), o.proprietary);
             o.refitAfter = EditorGUILayout.IntField(new GUIContent("Refit After", "New triggers after which a refit is due."), o.refitAfter);
             o.autoRefit = EditorGUILayout.Toggle(new GUIContent("Refit By Itself", "Refit when that many have come, without being asked."), o.autoRefit);
             o.refitSeconds = EditorGUILayout.Slider(new GUIContent("Refit Takes", "Seconds a refit takes; its progress is sent as it goes."), o.refitSeconds, 1f, 120f);
-            if (EditorGUI.EndChangeCheck()) SaveOptions();
-            if (s != null) GUILayout.Label("Changes apply at the next Start.", EditorStyles.miniLabel);
+            if (EditorGUI.EndChangeCheck())
+            {
+                SaveOptions();
+                // the running stream changed at once, without a Stop and a Start (a stream started again at the same
+                // GPS time makes the display let go of all it holds): the very options its producer reads each second
+                if (s != null) s.Options.TakeLive(o);
+            }
             if (s != null)
             {
+                GUILayout.Label("Rate, Wave Every, Keep, Keep Around, Proprietary and the refit's settings apply at once to the running stream.", note);
+                GUILayout.Label("Holds about " + Size(s.Bytes) + ": " + Size(s.StreamBytes) + " of streams, " + Size(s.KeptBytes) + " of them the seconds kept round "
+                    + s.KeptDetections + " detection" + (s.KeptDetections == 1 ? "" : "s") + ", and " + Size(s.StringBytes) + " of each detection's own pictures.", note);
                 List<string> lines = s.Log;
                 for (int i = Mathf.Max(0, lines.Count - 6); i < lines.Count; i++) GUILayout.Label(lines[i], EditorStyles.miniLabel);
             }
             PicmapStyle.End();
+        }
+
+        // a size in bytes, in the unit that reads best
+        static string Size(long bytes)
+        {
+            if (bytes < 1 << 20) return (bytes / 1024.0).ToString("0") + " KB";
+            if (bytes < 1 << 30) return (bytes / 1048576.0).ToString("0.0") + " MB";
+            return (bytes / 1073741824.0).ToString("0.00") + " GB";
         }
 
         static void Streams(PicmapLive live)
